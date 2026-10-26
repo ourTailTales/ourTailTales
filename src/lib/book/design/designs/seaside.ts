@@ -386,6 +386,8 @@ function seasideClosing(page: BookPage, context: DesignContext, setting: Setting
   });
   closingWords(sheet, context, {
     baseline: 0.755,
+    // A long line stays on the sand-coloured sky, above the waves.
+    bottom: 0.772,
     paragraph: {
       font: style.fonts.display,
       size: 34,

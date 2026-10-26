@@ -253,7 +253,14 @@ export function decoratePage(
 export function closingWords(
   sheet: Sheet,
   context: DesignContext,
-  args: { baseline: number; paragraph: Omit<Paragraph, "text" | "leading" | "maxLines" | "shrinkTo" | "fill">; x?: number; minSize?: number },
+  args: {
+    baseline: number;
+    paragraph: Omit<Paragraph, "text" | "leading" | "maxLines" | "shrinkTo" | "fill">;
+    x?: number;
+    minSize?: number;
+    /** Where the room for a long line ends, if above the safe edge (a shore, a drift). */
+    bottom?: number;
+  },
 ): TextBlock {
   const text = closingLineOf(context.meta);
   const x = args.x ?? SAFE + 0.01;
@@ -265,7 +272,7 @@ export function closingWords(
     if (box.minY < args.baseline) clear = Math.max(clear, box.maxY);
   }
   const top = Math.min(clear + 0.014, args.baseline - fromPt(args.paragraph.size));
-  const bottom = 1 - SAFE - 0.006;
+  const bottom = Math.min(args.bottom ?? 1, 1 - SAFE - 0.006);
   const paragraph = { ...args.paragraph, text };
   const centre = args.baseline - fromPt(args.paragraph.size * 0.3);
   const half = Math.max(0.02, Math.min(centre - top, bottom - centre));

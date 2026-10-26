@@ -107,10 +107,20 @@ export function fittedWords(args: {
     if (lines.length <= maxLines && fromPt(tall) <= args.room && widest <= width) break;
   }
   size = Math.max(size, floor);
+  // Centred lines are balanced, never a long line and a word or two left over.
+  let x = args.x;
+  let w = args.w;
+  if (paragraph.align === "center") {
+    const count = wrap(paragraph.text, font, size, width, paragraph.tracking ?? 0).length;
+    let narrow = width;
+    while (count > 1 && narrow > width * 0.5 && wrap(paragraph.text, font, size, narrow - 4, paragraph.tracking ?? 0).length === count) narrow -= 4;
+    w = Math.min(args.w, args.w - fromPt(width - narrow));
+    x = args.x + (args.w - w) / 2;
+  }
   const block: TextBlock = {
-    x: args.x,
+    x,
     y: 0,
-    w: args.w,
+    w,
     h: args.room,
     valign: "top",
     paragraphs: [{ ...paragraph, size, leading: size * ratio, maxLines }],
