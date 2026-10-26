@@ -43,6 +43,18 @@ export const FACE_IDS = [
   "alegreyaSC",
   "jost",
   "jostMedium",
+  "dmSerif",
+  "sacramento",
+  "indieFlower",
+  "sniglet",
+  "cookie",
+  "mali",
+  "pinyon",
+  "shrikhand",
+  "patrickHand",
+  "alegreyaSans",
+  "alegreyaSansItalic",
+  "greatVibes",
 ] as const;
 
 export type FaceId = (typeof FACE_IDS)[number];
@@ -112,6 +124,22 @@ export const FACES: Record<FaceId, FaceSpec> = {
   alegreyaSC: { file: "alegreyaSC", css: { family: local("alegreya-sc"), weight: 700 }, minSize: 6.5 },
   jost: { file: "jost", css: { family: local("jost"), weight: 400 }, minSize: 6.5 },
   jostMedium: { file: "jostMedium", css: { family: local("jost-medium"), weight: 500 }, minSize: 6 },
+  dmSerif: { file: "dmSerif", css: { family: local("dm-serif"), weight: 400 }, minSize: 9 },
+  sacramento: { file: "sacramento", css: { family: local("sacramento"), weight: 400 }, minSize: 24 },
+  indieFlower: { file: "indieFlower", css: { family: local("indie-flower"), weight: 400 }, minSize: 10.5 },
+  sniglet: { file: "sniglet", css: { family: local("sniglet"), weight: 800 }, minSize: 9, fallback: "quicksandBold" },
+  cookie: { file: "cookie", css: { family: local("cookie"), weight: 400 }, minSize: 18, fallback: "quicksandBold" },
+  mali: { file: "mali", css: { family: local("mali"), weight: 500 }, minSize: 8.5 },
+  pinyon: { file: "pinyon", css: { family: local("pinyon"), weight: 400 }, minSize: 20 },
+  shrikhand: { file: "shrikhand", css: { family: local("shrikhand"), weight: 400 }, minSize: 10 },
+  patrickHand: { file: "patrickHand", css: { family: local("patrick-hand"), weight: 400 }, minSize: 10 },
+  alegreyaSans: { file: "alegreyaSans", css: { family: local("alegreya-sans"), weight: 400 }, minSize: 7.5 },
+  alegreyaSansItalic: {
+    file: "alegreyaSansItalic",
+    css: { family: local("alegreya-sans-italic"), weight: 400, style: "italic" },
+    minSize: 7.5,
+  },
+  greatVibes: { file: "greatVibes", css: { family: local("great-vibes"), weight: 400 }, minSize: 20 },
 };
 
 /** The `--font-book-*` variables the theme faces are read from on screen. */

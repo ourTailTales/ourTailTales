@@ -41,8 +41,18 @@ export type Rotated = Box & {
   rotation: number;
 };
 
-/** What washi tape can have printed on it (see `patterns.ts`). */
-export type TapePattern = "dots" | "stripes" | "grid" | "hearts" | "flowers" | "waves" | "leaves" | "gingham";
+/** The prints washi tape comes in out of the box (see `patterns.ts`). */
+export type BuiltinTapePattern = "dots" | "stripes" | "grid" | "hearts" | "flowers" | "waves" | "leaves" | "gingham";
+
+/** A string no built-in name claims: what a theme's own registered pattern is called. */
+type Registered = string & Record<never, never>;
+
+/**
+ * What washi tape can have printed on it: a built-in print, or one a theme
+ * registered with `defineTapePattern` (`patterns.ts`) — stars, ripples,
+ * sprinkles.
+ */
+export type TapePattern = BuiltinTapePattern | Registered;
 
 export type Tape = Rotated & {
   color: string;
@@ -92,16 +102,43 @@ export type Print = Rotated & {
   /**
    * The print's outline — and its photograph's, inset by the border: a
    * plain rectangle, rounded corners (`radius`), an oval (a circle when the
-   * print is square) or an arch, round at the top.
+   * print is square), an arch round at the top, a scalloped or a torn
+   * (deckled) mat round a straight-edged photograph, a perforated stamp, or
+   * a soft heart.
    */
   shape?: PrintShape;
   /** Corner radius for `rounded`, normalized. */
   radius?: number;
   /** The caption's size in points; the default fills the bottom border. */
   captionSize?: number;
+  /**
+   * The point of the photograph to keep in the middle of the window (0..1
+   * across and down the picture) — the pet's face, when something knows
+   * where it is. Needs `photoAspect`; without either, the photograph is
+   * cropped about its centre, as it always was.
+   */
+  focus?: { x: number; y: number };
+  /** The photograph's own width over its height, for placing it by `focus`. */
+  photoAspect?: number;
 };
 
-export type PrintShape = "rect" | "rounded" | "oval" | "arch";
+export type PrintShape =
+  | "rect"
+  | "rounded"
+  | "oval"
+  /** An oval cut to a square window: always round. */
+  | "circle"
+  | "arch"
+  | "scallop"
+  | "deckle"
+  | "stamp"
+  | "heart"
+  /** A puffy cloud, its bumps cutting the photograph too. */
+  | "cloud"
+  /** A round lace doily with a ring of holes round a round photograph. */
+  | "doily"
+  /** A deep, coloured border with rounded corners (a windshield, a frame). */
+  | "thick";
 
 export type RectShape = Rotated & {
   kind: "rect";
@@ -138,8 +175,14 @@ export type LineShape = {
 
 export type TapeShape = Tape & { kind: "tape" };
 
-/** What a patterned paper or label is printed with (see `patterns.ts`). */
-export type PatternId =
+/**
+ * What a patterned paper or label is printed with: a built-in pattern, or
+ * one a theme registered with `definePattern` (`patterns.ts`).
+ */
+export type PatternId = BuiltinPatternId | Registered;
+
+/** The patterns `patterns.ts` draws itself. */
+export type BuiltinPatternId =
   | "gingham"
   | "dots"
   | "stripes"
@@ -150,7 +193,13 @@ export type PatternId =
   | "waves"
   | "hearts"
   | "flowers"
-  | "leaves";
+  | "leaves"
+  | "linen"
+  | "speckle"
+  | "plaid"
+  | "fairisle"
+  | "knit"
+  | "stars";
 
 export type PatternPaint = {
   id: PatternId;
@@ -350,6 +399,17 @@ export type DesignContext = {
   meta: BookMeta;
   chapter: Chapter | undefined;
   orientationOf: (photoId: string) => Orientation | undefined;
+  /**
+   * The photograph's own width over its height, when known — so a frame can
+   * be cut to the picture rather than the picture to the frame.
+   */
+  aspectOf?: (photoId: string) => number | undefined;
+  /**
+   * Where the subject of a photograph is (0..1 across and down it), when
+   * something knows — the AI's read of where the pet's face is. Frames are
+   * then cropped round it rather than round the middle (`Print.focus`).
+   */
+  focusOf?: (photoId: string) => { x: number; y: number } | undefined;
   captionOf: (photoId: string) => string | null;
   /** The book's colors — chosen for this pet (see `palette.ts`). */
   palette: BookPalette;
@@ -405,6 +465,18 @@ export function between(random: () => number, min: number, max: number): number 
 
 export function pick<T>(random: () => number, items: readonly T[]): T {
   return items[Math.floor(random() * items.length) % items.length]!;
+}
+
+/**
+ * Which of `n` things page `turn` takes: stepped by the golden ratio, so two
+ * pages side by side never take the same one (for n ≥ 3), and pages that
+ * recur at a steady interval — every fourth page a full bleed — still do
+ * not all take the same.
+ */
+export function walk(turn: number, n: number, salt = 0): number {
+  if (n <= 1) return 0;
+  const step = (((turn + salt) * 0.6180339887498949) % 1 + 1) % 1;
+  return Math.min(n - 1, Math.floor(step * n));
 }
 
 /* ------------------------------ geometry ------------------------------ */

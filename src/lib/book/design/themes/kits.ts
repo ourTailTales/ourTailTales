@@ -1,6 +1,6 @@
 import { ORN, type OrnamentName } from "@/lib/book/design/ornaments";
 import type { Season } from "@/lib/book/design/theme";
-import type { DecoratedThemeId } from "@/lib/book/design/themes/styles";
+import type { ScrapbookTheme } from "@/lib/book/design/designs/define";
 import type { SceneId } from "@/types/theme";
 
 /**
@@ -20,8 +20,12 @@ export type Spot =
   | "corner"
   /** Growing up from the bottom edge, near a bottom corner. */
   | "foot"
-  /** Hanging from the top edge, near a top corner. */
+  /** Hanging from the top edge, near a top corner, turned upside down (a sprig hanging from its stem). */
   | "head"
+  /** Hanging upright along the top edge: a garland, bunting, a lei. */
+  | "hang"
+  /** The full width of the page along its top or bottom edge, running off both sides: a bank of clouds, a lagoon, hills. */
+  | "band"
   /** Anywhere there is room. */
   | "loose";
 
@@ -33,87 +37,43 @@ export type KitItem = {
   sticker?: boolean;
   /** Turned no more than this either way, degrees. */
   tilt?: number;
+  /**
+   * The seasons it belongs to — snowflakes in winter, fallen leaves in
+   * autumn. A chapter in another season leaves it out, unless its scene is
+   * one of `scenes` (snow in a June chapter on a glacier is still snow). A
+   * chapter with no dates keeps it.
+   */
+  seasons?: readonly Season[];
+  /** Scenes that let it in whatever the season. */
+  scenes?: readonly SceneId[];
+  /** Places it would look wrong in — shells in the mountains, cacti in a forest. */
+  away?: readonly SceneId[];
+  /** For a band: the edge it runs along. Otherwise the edge of the corner it was asked for. */
+  edge?: "top" | "bottom";
 };
 
-const item = (name: OrnamentName, spot: Spot, size: readonly [number, number], extra: Partial<KitItem> = {}): KitItem => ({
+export const item = (name: OrnamentName, spot: Spot, size: readonly [number, number], extra: Partial<KitItem> = {}): KitItem => ({
   art: ORN[name],
   spot,
   size,
   ...extra,
 });
 
-/* ------------------------------ the themes' own ------------------------------ */
+/** Constraints, as a spread — for the themes' kits and the places'. */
+export const WINTRY = { seasons: ["winter"] as Season[], scenes: ["snow"] as SceneId[] };
+export const COLD = { seasons: ["autumn", "winter"] as Season[], scenes: ["snow"] as SceneId[] };
+export const FALL = { seasons: ["autumn"] as Season[] };
+export const GROWING = { seasons: ["spring", "summer", "autumn"] as Season[], away: ["snow"] as SceneId[] };
+export const SHORE = { away: ["mountains", "forest", "snow", "desert", "city"] as SceneId[] };
+export const WOODS = { away: ["beach", "desert", "city"] as SceneId[] };
+export const ARID = { away: ["snow", "forest", "lake", "beach"] as SceneId[] };
+export const EVERGREEN = { away: ["beach", "desert", "lake"] as SceneId[] };
+export const STREET = { away: ["mountains", "forest", "snow", "desert", "beach", "lake"] as SceneId[] };
 
-type Kit = { corner: KitItem[]; loose: KitItem[] };
+/* ------------------------------ kits ------------------------------ */
 
-const THEME_KITS: Record<DecoratedThemeId, { cheerful: Kit; gentle: Kit }> = {
-  garden: {
-    cheerful: {
-      corner: [
-        item("bouquet", "corner", [0.44, 0.24]),
-        item("bouquetB", "corner", [0.44, 0.24]),
-        item("wildflowers", "foot", [0.3, 0.18], { tilt: 6 }),
-      ],
-      loose: [
-        item("peony", "loose", [0.1, 0.06]),
-        item("daisy", "loose", [0.085, 0.05]),
-        item("forgetMeNots", "loose", [0.09, 0.05]),
-        item("butterfly", "loose", [0.08, 0.05]),
-        item("posy", "loose", [0.12, 0.07]),
-      ],
-    },
-    gentle: {
-      corner: [item("bouquetMemorial", "corner", [0.42, 0.24]), item("wildflowers", "foot", [0.28, 0.18], { tilt: 6 })],
-      loose: [item("forgetMeNots", "loose", [0.09, 0.05]), item("daisy", "loose", [0.08, 0.05]), item("posy", "loose", [0.12, 0.07])],
-    },
-  },
-  seaside: {
-    cheerful: {
-      corner: [
-        item("seaGrass", "foot", [0.3, 0.16], { tilt: 4 }),
-        item("shells", "corner", [0.26, 0.14]),
-        item("seaGrassSmall", "foot", [0.22, 0.13], { tilt: 4 }),
-      ],
-      loose: [
-        item("scallop", "loose", [0.09, 0.055]),
-        item("starfish", "loose", [0.085, 0.05]),
-        item("auger", "loose", [0.075, 0.045]),
-        item("sandDollar", "loose", [0.07, 0.045]),
-        item("sun", "loose", [0.1, 0.06]),
-        item("sailboat", "loose", [0.09, 0.055], { tilt: 3 }),
-        item("gulls", "loose", [0.1, 0.06], { tilt: 5 }),
-      ],
-    },
-    gentle: {
-      corner: [item("seaGrass", "foot", [0.3, 0.16], { tilt: 4 }), item("shells", "corner", [0.24, 0.14])],
-      loose: [item("scallop", "loose", [0.08, 0.05]), item("sandDollar", "loose", [0.07, 0.045]), item("forgetMeNots", "loose", [0.08, 0.05])],
-    },
-  },
-  woodland: {
-    cheerful: {
-      corner: [
-        item("fern", "foot", [0.16, 0.09], { tilt: 22 }),
-        item("fernMoss", "foot", [0.16, 0.09], { tilt: 22 }),
-        item("fallenLeaves", "corner", [0.24, 0.13]),
-        item("forestFloorLeft", "foot", [0.4, 0.24], { tilt: 3 }),
-      ],
-      loose: [
-        item("maple", "loose", [0.09, 0.055]),
-        item("mapleGold", "loose", [0.085, 0.05]),
-        item("oak", "loose", [0.055, 0.035]),
-        item("aspen", "loose", [0.055, 0.035]),
-        item("acorn", "loose", [0.07, 0.045]),
-        item("pinecone", "loose", [0.075, 0.045]),
-        item("mushrooms", "loose", [0.1, 0.06], { tilt: 4 }),
-        item("toadstool", "loose", [0.09, 0.055], { tilt: 4 }),
-      ],
-    },
-    gentle: {
-      corner: [item("fern", "foot", [0.16, 0.09], { tilt: 22 }), item("fernMoss", "foot", [0.16, 0.09], { tilt: 22 })],
-      loose: [item("forgetMeNots", "loose", [0.08, 0.05]), item("acorn", "loose", [0.065, 0.045]), item("aspen", "loose", [0.055, 0.035])],
-    },
-  },
-};
+/** A theme's or a place's pieces: those that go in a corner (or at the foot, or the head), and those that go anywhere. */
+export type Kit = { corner: KitItem[]; loose: KitItem[] };
 
 /* ------------------------------ places ------------------------------ */
 
@@ -154,16 +114,16 @@ export const SCENE_KITS: Record<SceneId, Kit> = {
     loose: [item("stamp", "loose", [0.1, 0.065], { tilt: 8 })],
   },
   park: {
-    corner: [item("wildflowers", "foot", [0.28, 0.17], { tilt: 6 })],
-    loose: [item("daisy", "loose", [0.085, 0.05]), item("posy", "loose", [0.12, 0.07]), item("butterfly", "loose", [0.08, 0.05])],
+    corner: [item("wildflowers", "foot", [0.28, 0.17], { tilt: 6, ...GROWING })],
+    loose: [item("daisy", "loose", [0.085, 0.05], GROWING), item("posy", "loose", [0.12, 0.07]), item("butterfly", "loose", [0.08, 0.05], GROWING)],
   },
   countryside: {
-    corner: [item("wildflowers", "foot", [0.28, 0.17], { tilt: 6 })],
-    loose: [item("daisy", "loose", [0.085, 0.05]), item("forgetMeNots", "loose", [0.08, 0.05]), item("berries", "loose", [0.08, 0.05], { tilt: 15 })],
+    corner: [item("wildflowers", "foot", [0.28, 0.17], { tilt: 6, ...GROWING })],
+    loose: [item("daisy", "loose", [0.085, 0.05], GROWING), item("forgetMeNots", "loose", [0.08, 0.05]), item("berries", "loose", [0.08, 0.05], { tilt: 15 })],
   },
   garden: {
     corner: [item("bouquetB", "corner", [0.4, 0.22])],
-    loose: [item("peony", "loose", [0.1, 0.06]), item("daisy", "loose", [0.085, 0.05]), item("butterfly", "loose", [0.08, 0.05])],
+    loose: [item("peony", "loose", [0.1, 0.06]), item("daisy", "loose", [0.085, 0.05]), item("butterfly", "loose", [0.08, 0.05], GROWING)],
   },
   home: {
     corner: [],
@@ -195,25 +155,35 @@ export const STICKERS = {
   star: item("star", "loose", [0.055, 0.035], { sticker: true, tilt: 14 }),
 };
 
+/** Whether an item makes sense in this chapter: its place, and its season. */
+export function fits(entry: KitItem, scene: SceneId, season: Season | null): boolean {
+  if (entry.away?.includes(scene)) return false;
+  if (!entry.seasons || season === null) return true;
+  return entry.seasons.includes(season) || Boolean(entry.scenes?.includes(scene));
+}
+
 /**
  * Everything a page in this theme, scene and season may be decorated with.
  * A memorial book takes the theme's gentle set — forget-me-nots and small
  * white flowers rather than peonies and stickers — and the places still
- * show, quietly.
+ * show, quietly. Anything that would not make sense in the chapter — shells
+ * on a mountain, snowflakes in July — is left out (`fits`).
  */
 export function kitFor(args: {
-  theme: DecoratedThemeId;
+  theme: Pick<ScrapbookTheme, "kits" | "sceneKits" | "seasonSprigs">;
   scene: SceneId;
   season: Season | null;
   memorial: boolean;
 }): { themeCorner: KitItem[]; themeLoose: KitItem[]; sceneCorner: KitItem[]; sceneLoose: KitItem[]; season: KitItem[] } {
-  const own = THEME_KITS[args.theme][args.memorial ? "gentle" : "cheerful"];
-  const scene = SCENE_KITS[args.scene];
+  const own = args.theme.kits[args.memorial ? "gentle" : "cheerful"];
+  const scene = args.theme.sceneKits?.[args.scene] ?? SCENE_KITS[args.scene];
+  const sprigs = args.season ? (args.theme.seasonSprigs?.[args.season] ?? SEASON_SPRIGS[args.season]) : [];
+  const keep = (items: readonly KitItem[]) => items.filter((entry) => fits(entry, args.scene, args.season));
   return {
-    themeCorner: own.corner,
-    themeLoose: own.loose,
-    sceneCorner: scene.corner,
-    sceneLoose: scene.loose,
-    season: args.season ? SEASON_SPRIGS[args.season] : [],
+    themeCorner: keep(own.corner),
+    themeLoose: keep(own.loose),
+    sceneCorner: keep(scene.corner),
+    sceneLoose: keep(scene.loose),
+    season: keep(sprigs),
   };
 }

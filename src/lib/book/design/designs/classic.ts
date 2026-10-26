@@ -1,4 +1,7 @@
 import {
+  captionWords,
+  closingLineOf,
+  fittedWords,
   chapterPlace,
   fromPt,
   heroOf,
@@ -30,7 +33,7 @@ import {
   layoutRegions,
 } from "@/lib/book/layouts";
 import { mixHex } from "@/lib/book/palette";
-import { CLOSING_LINE, titlePageHeading } from "@/lib/book/pagination";
+import { titlePageHeading } from "@/lib/book/pagination";
 import type { BookPage, PhotoLayoutId, Slot } from "@/types/book";
 import type { Orientation } from "@/types/photo";
 
@@ -233,9 +236,14 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
       design.prints = [framedPrint(fitted({ x: 0.14, y: 0.1, w: 0.72, h: 0.64 }, orientation), photoId, context)];
       design.under = [rule(0.815, 0.03, context)];
       design.texts = [
-        lineAt({
-          baseline: 0.875,
-          paragraph: { text: CLOSING_LINE, font: "serifItalic", size: 24, color: palette.ink, align: "center" },
+        fittedWords({
+          paragraph: { text: closingLineOf(context.meta), font: "serifItalic", size: 24, color: palette.ink, align: "center" },
+          minSize: 14,
+          x: SAFE,
+          w: 1 - SAFE * 2,
+          centre: 0.873,
+          room: 0.086,
+          maxLines: 2,
         }),
       ];
       return design;
@@ -255,6 +263,8 @@ function photoPage(page: BookPage, context: DesignContext, design: PageDesign): 
   if (page.photoIds.length === 0) return design;
 
   if (isCaptionLayout(page.layoutId)) return captionPage(page, context, design);
+  const written = page.caption?.replace(/\s+/g, " ").trim();
+  if (written) return captionedPlate(page, context, design, written);
 
   if (page.layoutId === "full-bleed") {
     // The one place Classic lets a photo off the leash: a single, edge to edge.
@@ -280,6 +290,46 @@ function photoPage(page: BookPage, context: DesignContext, design: PageDesign): 
       ];
     }
   }
+  return design;
+}
+
+/**
+ * A page of photographs alone with the line written for it: the plate's
+ * caption, centred in italic under a short rule below the photographs, with
+ * the date in small capitals under it. A single still runs to the edge,
+ * above a white foot that holds the words.
+ */
+function captionedPlate(page: BookPage, context: DesignContext, design: PageDesign, written: string): PageDesign {
+  const { palette } = context;
+  const date = (page.photoIds[0] ? context.captionOf(page.photoIds[0]) : null) ?? context.chapter?.dateLabel ?? null;
+  const words = captionWords({
+    caption: written,
+    date,
+    x: FRAME.x,
+    w: FRAME.w,
+    top: 0,
+    bottom: 0.11,
+    body: { font: "serifItalic", size: 15, color: palette.ink, minSize: 12 },
+    meta: { font: "jostMedium", size: 7.5, tracking: 3, uppercase: true, color: palette.inkSoft },
+  });
+  const foot = 1 - SAFE - 0.008;
+  let top: number;
+  if (page.layoutId === "full-bleed") {
+    const h = foot - words.h - 0.05;
+    design.prints = [flatPrint({ x: 0, y: 0, w: 1, h }, page.photoIds[0])];
+    top = h + 0.045;
+  } else {
+    const area = { ...FRAME, h: FRAME.h - words.h - 0.05 };
+    const slots = gridSlots(page.layoutId as PhotoLayoutId, area, GRID);
+    design.prints = page.photoIds.flatMap((id, index) => {
+      const slot = slots[index];
+      return slot ? [framedPrint(slot, id, context)] : [];
+    });
+    const lowest = Math.max(...design.prints.map((print) => print.cy + print.h / 2));
+    top = Math.min(lowest + 0.045, foot - words.h);
+  }
+  design.under.push({ kind: "line", x1: 0.472, y1: top - fromPt(11), x2: 0.528, y2: top - fromPt(11), color: palette.accent, width: 0.75, opacity: 0.7 });
+  design.texts.push({ ...words, y: top });
   return design;
 }
 

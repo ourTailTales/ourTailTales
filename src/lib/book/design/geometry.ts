@@ -2,10 +2,19 @@ import { FACE_METRICS } from "@/lib/book/design/font-metrics";
 import { artOf, inkOf } from "@/lib/book/design/ornaments/art";
 import {
   archPath,
+  artRandom,
+  cloudPath,
+  decklePath,
+  doilyPath,
   ellipsePath,
+  heartPath,
   normalizePath,
+  pathBounds,
+  pathThrough,
   rectPath,
   roundedRectPath,
+  scallopRectPath,
+  stampPath,
 } from "@/lib/book/design/paths";
 import {
   PAGE_PT,
@@ -14,6 +23,7 @@ import {
   type FontRole,
   type OrnamentShape,
   type Print,
+  type PrintShape,
   type Rotated,
   type TextBlock,
 } from "@/lib/book/design/primitives";
@@ -53,15 +63,32 @@ function artHull(id: string, sticker: boolean): Vec[] {
   if (hull) return hull;
   const def = artOf(id);
   const points: Vec[] = [];
+  // Shapes under a clip are seen only inside it: their points are pulled
+  // into the clip's box, so hatching cut to a body never widens the
+  // footprint, and a clip larger than what it holds does not either.
+  const clips: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
   for (const layer of def.layers) {
-    if (layer.kind !== "shape") continue;
+    if (layer.kind === "clip") {
+      const box = pathBounds(normalizePath(layer.d));
+      const outer = clips[clips.length - 1];
+      const own = { minX: box.x, minY: box.y, maxX: box.x + box.w, maxY: box.y + box.h };
+      clips.push(outer ? { minX: Math.max(own.minX, outer.minX), minY: Math.max(own.minY, outer.minY), maxX: Math.min(own.maxX, outer.maxX), maxY: Math.min(own.maxY, outer.maxY) } : own);
+      continue;
+    }
+    if (layer.kind === "unclip") {
+      clips.pop();
+      continue;
+    }
+    const clip = clips[clips.length - 1];
+    const keep = (x: number, y: number): Vec =>
+      clip ? [Math.min(Math.max(x, clip.minX), clip.maxX), Math.min(Math.max(y, clip.minY), clip.maxY)] : [x, y];
     const pad = layer.stroke ? (layer.width ?? 1) / 2 : 0;
     for (const command of normalizePath(layer.d)) {
       if (command.op === "Z") continue;
       const all: Vec[] = command.op === "C" ? [[command.x1, command.y1], [command.x2, command.y2], [command.x, command.y]] : [[command.x, command.y]];
       for (const [x, y] of all) {
-        if (pad) points.push([x - pad, y - pad], [x + pad, y - pad], [x + pad, y + pad], [x - pad, y + pad]);
-        else points.push([x, y]);
+        if (pad) points.push(keep(x - pad, y - pad), keep(x + pad, y - pad), keep(x + pad, y + pad), keep(x - pad, y + pad));
+        else points.push(keep(x, y));
       }
     }
   }
@@ -111,6 +138,29 @@ export function ornamentPoint(shape: OrnamentShape, x: number, y: number): Vec {
 /** Where an ornament's ink lands on the page, as a convex outline. */
 export function ornamentPolygon(shape: OrnamentShape): Polygon {
   return artHull(shape.art, Boolean(shape.sticker)).map(([x, y]) => ornamentPoint(shape, x, y));
+}
+
+/**
+ * The words written on a label ornament — a tag, a pennant, a cloud — set
+ * in one of its writing areas (`ArtDef.textBoxes`), placed and turned with
+ * the ornament. A mirrored label keeps its words the right way round. Null
+ * when the drawing has no such area.
+ */
+export function labelBlock(
+  shape: OrnamentShape,
+  name: string,
+  paragraphs: TextBlock["paragraphs"],
+  valign: TextBlock["valign"] = "middle",
+): TextBlock | null {
+  const def = artOf(shape.art);
+  const box = def.textBoxes?.[name];
+  if (!box) return null;
+  const k = shape.size / def.w;
+  const [cx, cy] = ornamentPoint(shape, box.x + box.w / 2, box.y + box.h / 2);
+  const w = box.w * k;
+  const h = box.h * k;
+  const turn = (box.rotation ?? 0) * (shape.flip ? -1 : 1);
+  return { x: cx - w / 2, y: cy - h / 2, w, h, valign, rotation: shape.rotation + turn, paragraphs };
 }
 
 /** The height of an ornament's box on the page. */
@@ -257,28 +307,111 @@ export function insidePage(polygon: Polygon, edge: number): boolean {
 
 /* ------------------------------ shaped prints ------------------------------ */
 
-/** A print's outline (`which: "outer"`) or its photograph's (`"window"`), in points from the print's own top-left. */
+/** A stable number from a print's own facts, so a torn edge tears the same way every time it is drawn. */
+function printSeed(print: Print): number {
+  const text = `${print.photoId ?? ""}|${print.w.toFixed(4)}|${print.h.toFixed(4)}`;
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 100000 || 1;
+}
+
+const OUTLINES = new Map<string, string>();
+
+/**
+ * A print's outline (`which: "outer"`) or its photograph's (`"window"`), in
+ * points from the print's own top-left.
+ *
+ * A scalloped, torn or perforated print is a mat of that edge round a
+ * straight-edged photograph — the picture is never nibbled — while an oval,
+ * an arch, rounded corners and a heart cut the photograph too.
+ */
 export function printOutline(print: Print, which: "outer" | "window"): string {
   const shape = print.shape ?? "rect";
+  const key = `${shape}|${which}|${print.w}|${print.h}|${print.side}|${print.bottom}|${print.radius ?? ""}|${shape === "deckle" ? print.photoId : ""}`;
+  const cached = OUTLINES.get(key);
+  if (cached) return cached;
+  const outline = buildOutline(print, which, shape);
+  if (OUTLINES.size > 4000) OUTLINES.clear();
+  OUTLINES.set(key, outline);
+  return outline;
+}
+
+function buildOutline(print: Print, which: "outer" | "window", shape: PrintShape): string {
   const window = photoWindow(print);
   const x = which === "outer" ? 0 : window.x * PAGE_PT;
   const y = which === "outer" ? 0 : window.y * PAGE_PT;
   const w = (which === "outer" ? print.w : window.w) * PAGE_PT;
   const h = (which === "outer" ? print.h : window.h) * PAGE_PT;
+  const side = print.side * PAGE_PT;
   switch (shape) {
     case "oval":
+    case "circle":
       return ellipsePath(x + w / 2, y + h / 2, w / 2, h / 2);
+    case "cloud": {
+      const depth = Math.min(w, h) * (which === "outer" ? 0.075 : 0.06);
+      return cloudPath(w, h, depth, x, y);
+    }
+    case "doily": {
+      if (which === "outer") return doilyPath(w, h, x, y);
+      const r = Math.min(w, h) / 2;
+      return ellipsePath(x + w / 2, y + h / 2, r, r);
+    }
+    case "thick": {
+      const r = which === "outer" ? Math.min(w, h) * 0.08 : Math.min(w, h) * 0.05;
+      return roundedRectPath(w, h, r, x, y);
+    }
     case "arch": {
       const foot = which === "outer" ? 6 : 3;
       return archPath(w, h, foot, x, y);
     }
     case "rounded": {
-      const r = (print.radius ?? 0.012) * PAGE_PT - (which === "window" ? print.side * PAGE_PT * 0.6 : 0);
+      const r = (print.radius ?? 0.012) * PAGE_PT - (which === "window" ? side * 0.6 : 0);
       return roundedRectPath(w, h, Math.max(1, r), x, y);
+    }
+    case "heart":
+      return heartPath(w, h, x, y);
+    case "scallop": {
+      if (which === "window") return rectPath(w, h, x, y);
+      // Bites about as deep as the mat is wide, so they never reach the photograph.
+      const r = Math.max(2.2, Math.min(side * 0.42, 6));
+      return pathThrough(scallopRectPath(w, h, r));
+    }
+    case "stamp": {
+      if (which === "window") return rectPath(w, h, x, y);
+      const r = Math.max(1.6, Math.min(side * 0.3, 3.2));
+      return stampPath(w, h, r, r * 2.5);
+    }
+    case "deckle": {
+      if (which === "window") return rectPath(w, h, x, y);
+      return decklePath(w, h, Math.max(1.4, Math.min(side * 0.35, 3)), artRandom(printSeed(print)));
     }
     default:
       return rectPath(w, h, x, y);
   }
+}
+
+/**
+ * Where a print's photograph is drawn, normalized from the print's own
+ * top-left. Usually its window, cropped about the middle. When the design
+ * knows the photograph's shape and where its subject is (`Print.focus`),
+ * the whole photograph, just big enough to cover the window and slid so
+ * the subject sits as near the window's middle as the picture allows —
+ * `whole` says so, and the renderers clip it to the window.
+ */
+export function photoPlacement(print: Print): { x: number; y: number; w: number; h: number; whole: boolean } {
+  const window = photoWindow(print);
+  const aspect = print.photoAspect;
+  if (!print.focus || !aspect || !(aspect > 0) || window.w <= 0 || window.h <= 0) return { ...window, whole: false };
+  const fits = window.w / window.h;
+  const w = aspect > fits ? window.h * aspect : window.w;
+  const h = aspect > fits ? window.h : window.w / aspect;
+  const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+  const x = clamp(window.x + window.w / 2 - print.focus.x * w, window.x + window.w - w, window.x);
+  const y = clamp(window.y + window.h / 2 - print.focus.y * h, window.y + window.h - h, window.y);
+  return { x, y, w, h, whole: true };
 }
 
 /* ------------------------------ captions on prints ------------------------------ */

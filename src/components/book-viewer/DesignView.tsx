@@ -3,7 +3,7 @@
 import { memo, useId, useMemo, type CSSProperties, type ReactNode } from "react";
 
 import { FACES } from "@/lib/book/design/faces";
-import { layoutArc, printCaption, printOutline } from "@/lib/book/design/geometry";
+import { layoutArc, photoPlacement, printCaption, printOutline } from "@/lib/book/design/geometry";
 import { artImage, artOf } from "@/lib/book/design/ornaments";
 import { paperTile, tapeTile, tileKey, type Tile } from "@/lib/book/design/patterns";
 import {
@@ -356,9 +356,27 @@ function RectPhoto({ print, url }: { print: Print; url: string | null }) {
     width: pct(window.w / print.w),
     height: pct(window.h / print.h),
   };
+  const placed = photoPlacement(print);
   return (
     <>
-      {url ? (
+      {url && placed.whole ? (
+        // The whole photograph, slid to keep its subject in the window — as the PDF draws it.
+        <div className="absolute overflow-hidden" style={inner}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- object-URL of a file the customer just picked */}
+          <img
+            src={url}
+            alt=""
+            draggable={false}
+            className="absolute max-w-none"
+            style={{
+              left: pct((placed.x - window.x) / window.w),
+              top: pct((placed.y - window.y) / window.h),
+              width: pct(placed.w / window.w),
+              height: pct(placed.h / window.h),
+            }}
+          />
+        </div>
+      ) : url ? (
         // eslint-disable-next-line @next/next/no-img-element -- object-URL of a file the customer just picked
         <img src={url} alt="" draggable={false} className="absolute object-cover" style={inner} />
       ) : (
@@ -384,6 +402,7 @@ function ShapedPhoto({ print, url }: { print: Print; url: string | null }) {
   const w = print.w * PAGE_PT;
   const h = print.h * PAGE_PT;
   const window = photoWindow(print);
+  const placed = photoPlacement(print);
   const outer = printOutline(print, "outer");
   const inner = printOutline(print, "window");
   const clipId = defId("w", reactId, `${inner}${url ?? ""}`);
@@ -404,11 +423,11 @@ function ShapedPhoto({ print, url }: { print: Print; url: string | null }) {
         {url ? (
           <image
             href={url}
-            x={window.x * PAGE_PT}
-            y={window.y * PAGE_PT}
-            width={window.w * PAGE_PT}
-            height={window.h * PAGE_PT}
-            preserveAspectRatio="xMidYMid slice"
+            x={placed.x * PAGE_PT}
+            y={placed.y * PAGE_PT}
+            width={placed.w * PAGE_PT}
+            height={placed.h * PAGE_PT}
+            preserveAspectRatio={placed.whole ? "none" : "xMidYMid slice"}
           />
         ) : (
           <rect x={window.x * PAGE_PT} y={window.y * PAGE_PT} width={window.w * PAGE_PT} height={window.h * PAGE_PT} fill={brand.colors.memoryBlue} fillOpacity={0.6} />

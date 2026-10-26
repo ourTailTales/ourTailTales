@@ -12,21 +12,31 @@ import type { ThemeId } from "@/types/theme";
 export type { BookDesign } from "@/lib/book/design/common";
 export {
   DECORATED_THEMES,
+  THEME_GROUPS,
   THEME_OPTIONS,
   isDecorated,
   isThemeId,
+  placeSignals,
   resolveTheme,
   sceneOf,
+  sceneRule,
   seasonOfChapter,
   suggestTheme,
+  SUGGESTION_RULES,
   withTheme,
+  type PlaceSignals,
+  type SuggestionRule,
+  type ThemeGroup,
+  type ThemeOption,
 } from "@/lib/book/design/theme";
 
 /**
- * How a book looks: one of five themes (`theme.ts`).
+ * How a book looks: one of ten themes (`theme.ts`).
  *
- * Garden Party, Seaside Summer and Cozy Woodland are the scrapbook themes,
- * drawn by one page builder in three looks (`designs/scrapbook.ts`); Clean
+ * Garden Party, Seaside Summer, Cozy Woodland, Wildflower Meadow, Cozy
+ * Winter, Café in the City, Desert Bloom and Forget-Me-Not are the
+ * scrapbook themes, drawn by one page builder in eight looks
+ * (`designs/scrapbook.ts`); Clean
  * Classic and Clean Bold are the quiet ones (`designs/classic.ts`,
  * `designs/modern.ts`). The owner's choice of theme always wins; otherwise
  * the book works one out from where its chapters happened and what the AI
@@ -139,8 +149,15 @@ export function designContext(args: {
     latitude: chapter ? latitudeOf(chapter, photos) : null,
     palette: resolvePalette(meta),
     orientationOf: (id) => photos.get(id)?.orientation,
+    aspectOf: (id) => aspectOfPhoto(photos.get(id)),
     captionOf: (id) => photoCaption(photos.get(id)?.capturedAt),
   };
+}
+
+/** A photograph's width over its height, or undefined when its size is unknown. */
+export function aspectOfPhoto(photo: Pick<PhotoAsset, "width" | "height"> | undefined): number | undefined {
+  if (!photo || !(photo.width > 0) || !(photo.height > 0)) return undefined;
+  return photo.width / photo.height;
 }
 
 /** The average latitude of a chapter's photographs that carry one, or null. */

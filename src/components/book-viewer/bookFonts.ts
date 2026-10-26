@@ -188,6 +188,114 @@ const bookJostMedium = localFont({
   adjustFontFallback: false,
 });
 
+const bookDmSerif = localFont({
+  src: "../../../public/fonts/DMSerifDisplay-Regular.ttf",
+  variable: "--font-book-dm-serif",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookSacramento = localFont({
+  src: "../../../public/fonts/Sacramento-Regular.ttf",
+  variable: "--font-book-sacramento",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookIndieFlower = localFont({
+  src: "../../../public/fonts/IndieFlower-Regular.ttf",
+  variable: "--font-book-indie-flower",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookSniglet = localFont({
+  src: "../../../public/fonts/Sniglet-ExtraBold.ttf",
+  variable: "--font-book-sniglet",
+  weight: "800",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookCookie = localFont({
+  src: "../../../public/fonts/Cookie-Regular.ttf",
+  variable: "--font-book-cookie",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookMali = localFont({
+  src: "../../../public/fonts/Mali-Medium.ttf",
+  variable: "--font-book-mali",
+  weight: "500",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookPinyon = localFont({
+  src: "../../../public/fonts/PinyonScript-Regular.ttf",
+  variable: "--font-book-pinyon",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookShrikhand = localFont({
+  src: "../../../public/fonts/Shrikhand-Regular.ttf",
+  variable: "--font-book-shrikhand",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookPatrickHand = localFont({
+  src: "../../../public/fonts/PatrickHand-Regular.ttf",
+  variable: "--font-book-patrick-hand",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookAlegreyaSans = localFont({
+  src: "../../../public/fonts/AlegreyaSans-Regular.ttf",
+  variable: "--font-book-alegreya-sans",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookAlegreyaSansItalic = localFont({
+  src: "../../../public/fonts/AlegreyaSans-Italic.ttf",
+  variable: "--font-book-alegreya-sans-italic",
+  weight: "400",
+  style: "italic",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookGreatVibes = localFont({
+  src: "../../../public/fonts/GreatVibes-Regular.ttf",
+  variable: "--font-book-great-vibes",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
 /** Every theme face's variable class, for `<html>`. */
 export const bookFontVariables = [
   bookFraunces.variable,
@@ -209,4 +317,16 @@ export const bookFontVariables = [
   bookAlegreyaSc.variable,
   bookJost.variable,
   bookJostMedium.variable,
+  bookDmSerif.variable,
+  bookSacramento.variable,
+  bookIndieFlower.variable,
+  bookSniglet.variable,
+  bookCookie.variable,
+  bookMali.variable,
+  bookPinyon.variable,
+  bookShrikhand.variable,
+  bookPatrickHand.variable,
+  bookAlegreyaSans.variable,
+  bookAlegreyaSansItalic.variable,
+  bookGreatVibes.variable,
 ].join(" ");

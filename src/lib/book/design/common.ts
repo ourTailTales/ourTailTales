@@ -7,10 +7,11 @@ import {
   type Paragraph,
   type TextBlock,
 } from "@/lib/book/design/primitives";
-import { faceFor, layoutTextBlock } from "@/lib/book/design/text";
+import { FACES } from "@/lib/book/design/faces";
+import { faceFor, layoutTextBlock, measure, wrap } from "@/lib/book/design/text";
 import { isPhotoLayout, layoutNoteCount } from "@/lib/book/layouts";
-import { possessivePetName } from "@/lib/book/pagination";
-import type { BookPage, Chapter, DesignId } from "@/types/book";
+import { CLOSING_LINE, possessivePetName } from "@/lib/book/pagination";
+import type { BookMeta, BookPage, Chapter, DesignId } from "@/types/book";
 
 /**
  * A book design: how every kind of page looks.
@@ -61,6 +62,126 @@ export function lineAt(args: {
     valign: "top",
     rotation: args.rotation,
     paragraphs: [{ ...paragraph, leading: content }],
+  };
+}
+
+/**
+ * The book's last line: the one written for this pet with its last chapter,
+ * or, for a book written before there were such lines, the standing one.
+ */
+export function closingLineOf(meta: Pick<BookMeta, "closingLine">): string {
+  return meta.closingLine?.replace(/\s+/g, " ").trim() || CLOSING_LINE;
+}
+
+/**
+ * Words that may run long — a closing line written for the book, a caption
+ * — set as large as they will go: on one line at `size` when they fit,
+ * otherwise wrapped over up to `maxLines`, stepping down towards `minSize`
+ * (never below what the face reads at) until they fit the room. The block
+ * is centred on `centre` and exactly as tall as what it sets, so nothing
+ * placed after it has to guess where the words end.
+ */
+export function fittedWords(args: {
+  paragraph: Omit<Paragraph, "leading" | "maxLines" | "shrinkTo" | "fill">;
+  minSize?: number;
+  x: number;
+  w: number;
+  centre: number;
+  /** The most height the words may take, normalized. */
+  room: number;
+  maxLines?: number;
+  /** Line spacing as a share of the size. */
+  leading?: number;
+}): TextBlock {
+  const { paragraph } = args;
+  const maxLines = args.maxLines ?? 3;
+  const ratio = args.leading ?? 1.18;
+  const floor = Math.max(args.minSize ?? paragraph.size * 0.55, FACES[paragraph.font].minSize);
+  const width = args.w * PAGE_PT - (paragraph.outline ? paragraph.outline.width * 2 : 0) - 2;
+  const font = faceFor(paragraph.font, paragraph.text);
+  let size = paragraph.size;
+  for (; size > floor; size -= 0.5) {
+    const lines = wrap(paragraph.text, font, size, width, paragraph.tracking ?? 0);
+    const tall = lines.length * size * ratio;
+    const widest = Math.max(0, ...lines.map((line) => measure(line, font, size, paragraph.tracking ?? 0)));
+    if (lines.length <= maxLines && fromPt(tall) <= args.room && widest <= width) break;
+  }
+  size = Math.max(size, floor);
+  const block: TextBlock = {
+    x: args.x,
+    y: 0,
+    w: args.w,
+    h: args.room,
+    valign: "top",
+    paragraphs: [{ ...paragraph, size, leading: size * ratio, maxLines }],
+  };
+  const used = fromPt(layoutTextBlock(block).used);
+  return { ...block, y: args.centre - used / 2, h: Math.max(used, fromPt(size * ratio)) };
+}
+
+/**
+ * The line the book wrote about a page of photographs alone — a page whose
+ * layout keeps no column for words — set in the band a design leaves for
+ * it: the caption on up to two lines, as large as it will go between
+ * `body.size` and what the face reads at, with the date under it when the
+ * page has not already printed one. The block is exactly as tall as what
+ * it sets and centred between `top` and `bottom`, so a label can be cut
+ * round it.
+ */
+export function captionWords(args: {
+  caption: string;
+  date: string | null;
+  x: number;
+  w: number;
+  top: number;
+  bottom: number;
+  body: { font: FontRole; size: number; color: string; minSize?: number; leading?: number };
+  meta: { font: FontRole; size: number; color: string; tracking?: number; uppercase?: boolean };
+  align?: "left" | "center";
+  rotation?: number;
+}): TextBlock {
+  const { body, meta } = args;
+  const align = args.align ?? "center";
+  const ratio = body.leading ?? 1.22;
+  const text = args.caption.replace(/\s+/g, " ").trim();
+  const floor = Math.max(body.minSize ?? body.size * 0.75, FACES[body.font].minSize);
+  const width = args.w * PAGE_PT - 2;
+  const font = faceFor(body.font, text);
+  const room = args.bottom - args.top;
+  const paragraphsAt = (size: number): Paragraph[] => [
+    { text, font: body.font, size, leading: size * ratio, color: body.color, align, maxLines: 2 },
+    ...(args.date
+      ? [{ text: args.date, font: meta.font, size: meta.size, color: meta.color, tracking: meta.tracking, uppercase: meta.uppercase, align, gap: size * 0.3 }]
+      : []),
+  ];
+  let size = body.size;
+  for (; size > floor; size -= 0.5) {
+    const lines = wrap(text, font, size, width, 0);
+    if (lines.length > 2) continue;
+    const used = fromPt(layoutTextBlock({ x: args.x, y: 0, w: args.w, h: 1, valign: "top", paragraphs: paragraphsAt(size) }).used);
+    if (used <= room) break;
+  }
+  size = Math.max(size, floor);
+  const paragraphs = paragraphsAt(size);
+  // Two lines are balanced rather than one long and a word left over: the
+  // block narrows for as long as the words still take the same lines.
+  const count = wrap(text, font, size, width, 0).length;
+  let narrow = width;
+  if (count > 1) {
+    while (narrow > width * 0.5 && wrap(text, font, size, narrow - 4, 0).length === count) narrow -= 4;
+  }
+  const w = Math.min(args.w, fromPt(narrow + 2));
+  const x = align === "center" ? args.x + (args.w - w) / 2 : args.x;
+  const used = fromPt(layoutTextBlock({ x, y: 0, w, h: room, valign: "top", paragraphs }).used);
+  const h = Math.min(Math.max(used, fromPt(size * ratio)), Math.max(room, fromPt(size * ratio)));
+  return {
+    x,
+    y: (args.top + args.bottom) / 2 - h / 2,
+    w,
+    h,
+    valign: "top",
+    ...(args.rotation ? { rotation: args.rotation } : {}),
+    paragraphs,
   };
 }
 

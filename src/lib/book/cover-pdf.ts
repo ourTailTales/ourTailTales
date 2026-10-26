@@ -39,7 +39,8 @@ import {
   plateGeometry,
 } from "@/lib/book/coverLayouts";
 import { coverContext, designBackCover, designFrontCover } from "@/lib/book/design/cover";
-import { PAGE_PT as DESIGN_PAGE_PT, photoWindow, type DesignContext, type PageDesign, type Print } from "@/lib/book/design/primitives";
+import { photoPlacement } from "@/lib/book/design/geometry";
+import { PAGE_PT as DESIGN_PAGE_PT, type DesignContext, type PageDesign, type Print } from "@/lib/book/design/primitives";
 import { drawDesign, hex } from "@/lib/book/design-pdf";
 import { DOODLE_PATHS, DOODLE_STROKE, lifespanText } from "@/lib/book/design/primitives";
 import { verticalAlphaRampPng } from "@/lib/book/gradient-png";
@@ -434,7 +435,7 @@ async function drawFront(
       fonts: args.fonts,
       imageFor: async (print) => {
         if (!print.photoId) return null;
-        const window = photoWindow(print);
+        const window = photoPlacement(print);
         const image = await printPhoto(pdf, args.coverPhoto, args.targetPpi, {
           x: 0,
           y: 0,

@@ -46,17 +46,63 @@ chapters happened. The owner sees the suggestion first and can switch with one
 tap. Code: `src/lib/book/design/` (`resolveTheme`, `suggestTheme`, `sceneOf`),
 vocabulary in `src/types/theme.ts`.
 
-Themes:
+Themes, grouped in the picker as "Florals & seasons", "Places we've been" and
+"Simple", the suggested one always shown first with the reason:
 - **Garden Party** (the default): soft peonies, daisies, lavender and leafy
   sprigs; blush, sage, lilac and butter on cream; dotted or ditsy-floral paper.
+- **Wildflower Meadow**: for parks and countryside. Poppies, cornflowers,
+  buttercups, chamomile, bees and a little blue butterfly; linen and kraft
+  paper; a seed packet names each chapter's place. Sunny and airy, never
+  Garden Party's roses and gingham.
+- **Cozy Winter**: for the snow. Knitted snowflakes, fair-isle and plaid,
+  mittens, cocoa, a sled, pine with red berries; cranberry, navy and cream; a
+  knitted label names the place. Snug, never cold: snow only falls in
+  chapters that had some.
+- **Forget-Me-Not**: made for remembering (the book suggests it when the pet
+  has died, unless two thirds of the chapters are in one kind of place). A
+  soft watercolour sky, clouds, forget-me-nots, a faint rainbow, little stars,
+  a feather, paw prints; an envelope sealed with a heart names the place. No
+  churches, graves or wings. Gentle enough for a pet who is still here.
 - **Seaside Summer**: for books mostly by the water. Shells, starfish, sea
   grass, little waves; coral, seafoam and sand; gingham and cabana stripes;
   postcards, "admit one" tickets, postmarks.
-- **Cozy Woodland**: for trails, mountains, forests and autumn. Ferns, pine,
+- **Cozy Woodland**: for trails, mountains and forests. Ferns, pine,
   mushrooms, acorns and leaves; moss, rust and mustard; grid and topographic
   papers; trail passes, wooden signs.
+- **Café in the City**: for towns. Striped awnings, café cups, a croissant, a
+  bicycle with flowers, a street lamp, café lights, a metro ticket; blush,
+  black and warm gold. Every street is invented: no landmarks, shops or logos.
+- **Desert Bloom**: for the desert. Flowering cacti and succulents, a big soft
+  sun, mesas, a hummingbird, a road sign naming the place; terracotta, peach
+  and sage.
 - **Clean Classic** and **Clean Bold**: for owners who want no ornament.
   Never the default.
+
+The book suggests a theme from where its chapters happened (water → Seaside,
+mountains and forests → Woodland, snow → Cozy Winter, desert → Desert Bloom,
+city → Café, parks and countryside → Wildflower Meadow), then from the pet,
+and otherwise Garden Party.
+
+**No two pages alike.** Every page of photographs is printed on a background
+in its theme's character (a painted wash, petals or snow drifting, a torn
+strip of patterned paper, a soft sky), and the next page takes the next one
+along; ornaments gather in another corner and the kit is walked page by page.
+Photographs are framed to their own shape (a portrait stands tall, a
+landscape lies wide, cropped by at most a sixth about the middle) and cut to
+the theme's frames: polaroid, rounded, oval, arch, scalloped, torn, stamp,
+and now and then a soft heart.
+
+**Every written line prints.** A page of photographs alone carries the line
+written for it on a small label in the theme's card and hand face, along the
+edge away from its flowers, with the date under it (just the date when nothing
+was written). On a page of two with words, each photograph's line sits beside
+that photograph. The closing page and the back cover end on the line written
+for this pet (or "Always part of the story."), set smaller over two or three
+lines when it runs long.
+
+**Decoration fits the chapter.** Shells stay off mountains, snowflakes out of
+July, cacti out of forests; where a theme's own pieces do not belong, the
+chapter's place and season decorate it instead.
 
 Every chapter also gets a small accent kit from its own scene (a beach chapter
 in a Woodland book still gets shells and a postmark) and a sprig for its season.

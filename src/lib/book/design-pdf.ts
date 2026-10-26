@@ -42,7 +42,7 @@ import {
 } from "pdf-lib";
 
 import { FACES } from "@/lib/book/design/faces";
-import { layoutArc, printCaption, printOutline } from "@/lib/book/design/geometry";
+import { layoutArc, photoPlacement, printCaption, printOutline } from "@/lib/book/design/geometry";
 import { artOf, layersFor, paintOf, tintKey, type ArtLayer } from "@/lib/book/design/ornaments/art";
 import { IDENTITY, multiply, normalizePath, type Matrix, type PathCommand } from "@/lib/book/design/paths";
 import { paperTile, tapeTile, type Tile } from "@/lib/book/design/patterns";
@@ -646,6 +646,14 @@ export function drawPrint(
   };
   const shaped = print.shape && print.shape !== "rect";
   const toFrame: Mapper = (x, y) => [x - w / 2, h / 2 - y];
+  // The photograph itself: the window, or the whole picture slid to keep its subject in it.
+  const placed = photoPlacement(print);
+  const imagePt = {
+    x: -w / 2 + placed.x * pagePt,
+    y: h / 2 - (placed.y + placed.h) * pagePt,
+    width: placed.w * pagePt,
+    height: placed.h * pagePt,
+  };
 
   inFrame(frame, print, print.rotation, () => {
     if (shaped) {
@@ -670,7 +678,7 @@ export function drawPrint(
         page.pushOperators(pushGraphicsState(), setFillingRgbColor(...rgbOperands(print.border)), ...pathOperators(outer, toFrame), fill(), popGraphicsState());
       }
       page.pushOperators(pushGraphicsState(), ...pathOperators(inner, toFrame), clip(), endPath());
-      if (args.image) page.drawImage(args.image, windowPt);
+      if (args.image) page.drawImage(args.image, imagePt);
       else page.drawRectangle({ ...windowPt, color: PLACEHOLDER, opacity: 0.6 });
       page.pushOperators(popGraphicsState());
       if (print.keyline) {
@@ -689,7 +697,11 @@ export function drawPrint(
       if (print.side > 0 || print.bottom > 0) {
         page.drawRectangle({ x: -w / 2, y: -h / 2, width: w, height: h, color: hex(print.border) });
       }
-      if (args.image) {
+      if (args.image && placed.whole) {
+        page.pushOperators(pushGraphicsState(), ...pathOperators(commandsOf(rectPathPt(windowPt)), (x, y) => [x, y]), clip(), endPath());
+        page.drawImage(args.image, imagePt);
+        page.pushOperators(popGraphicsState());
+      } else if (args.image) {
         page.drawImage(args.image, windowPt);
       } else {
         page.drawRectangle({ ...windowPt, color: PLACEHOLDER, opacity: 0.6 });
@@ -719,6 +731,12 @@ export function drawPrint(
       });
     }
   });
+}
+
+/** A rectangle given PDF-style (bottom-left origin) as a path in the same frame. */
+function rectPathPt(rect: { x: number; y: number; width: number; height: number }): string {
+  const { x, y, width, height } = rect;
+  return `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
 }
 
 function drawCorners(frame: Frame, print: Print): void {

@@ -429,6 +429,92 @@ export function archPath(w: number, h: number, foot = 0, x = 0, y = 0): string {
   );
 }
 
+/**
+ * A soft, plump heart filling a w × h box: two round lobes and a gently
+ * rounded point, so a photograph cut to it keeps most of the picture.
+ */
+export function heartPath(w: number, h: number, x = 0, y = 0): string {
+  const X = (u: number) => num(x + u * w);
+  const Y = (v: number) => num(y + v * h);
+  return (
+    `M${X(0.5)} ${Y(0.2)}` +
+    `C${X(0.6)} ${Y(0.02)} ${X(0.98)} ${Y(-0.01)} ${X(1)} ${Y(0.3)}` +
+    `C${X(1.01)} ${Y(0.55)} ${X(0.72)} ${Y(0.78)} ${X(0.53)} ${Y(0.98)}` +
+    `C${X(0.51)} ${Y(1)} ${X(0.49)} ${Y(1)} ${X(0.47)} ${Y(0.98)}` +
+    `C${X(0.28)} ${Y(0.78)} ${X(-0.01)} ${Y(0.55)} ${X(0)} ${Y(0.3)}` +
+    `C${X(0.02)} ${Y(-0.01)} ${X(0.4)} ${Y(0.02)} ${X(0.5)} ${Y(0.2)}Z`
+  );
+}
+
+/**
+ * A puffy cloud filling a w × h box: round bumps all the way round an
+ * oval, bigger along the top, flatter along the bottom, bulging out by
+ * about `depth`.
+ */
+export function cloudPath(w: number, h: number, depth: number, x = 0, y = 0, bumps = 11): string {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const rx = w / 2 - depth;
+  const ry = h / 2 - depth;
+  const at = (a: number, push: number): Point => [cx + Math.cos(a) * (rx + push), cy + Math.sin(a) * (ry + push)];
+  const step = (Math.PI * 2) / bumps;
+  let d = "";
+  for (let i = 0; i < bumps; i += 1) {
+    const a0 = -Math.PI / 2 + i * step;
+    const a1 = a0 + step;
+    const mid = (a0 + a1) / 2;
+    // Bumps along the bottom (sin > 0) are lower, so the cloud sits flat.
+    const lift = depth * (Math.sin(mid) > 0.3 ? 1.1 : 2.1);
+    const [x0, y0] = at(a0, 0);
+    const [x1, y1] = at(a1, 0);
+    const [c1x, c1y] = at(a0 + step * 0.12, lift * 1.15);
+    const [c2x, c2y] = at(a1 - step * 0.12, lift * 1.15);
+    if (i === 0) d += `M${num(x0)} ${num(y0)}`;
+    d += `C${num(c1x)} ${num(c1y)} ${num(c2x)} ${num(c2y)} ${num(x1)} ${num(y1)}`;
+  }
+  return `${d}Z`;
+}
+
+/**
+ * A lace doily round a w × h box: a finely scalloped round edge and a ring
+ * of small holes, cut as reverse-wound circles so the paper under shows.
+ */
+export function doilyPath(w: number, h: number, x = 0, y = 0): string {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const r = Math.min(w, h) / 2;
+  const n = Math.max(24, Math.round(r / 3.2));
+  let d = "";
+  for (let i = 0; i < n; i += 1) {
+    const a0 = (i / n) * Math.PI * 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2;
+    const mid = (a0 + a1) / 2;
+    const inner = r * 0.94;
+    const p0: Point = [cx + Math.cos(a0) * inner, cy + Math.sin(a0) * inner];
+    const p1: Point = [cx + Math.cos(a1) * inner, cy + Math.sin(a1) * inner];
+    const c: Point = [cx + Math.cos(mid) * r * 1.07, cy + Math.sin(mid) * r * 1.07];
+    if (i === 0) d += `M${num(p0[0])} ${num(p0[1])}`;
+    d += `C${num(p0[0] + (c[0] - p0[0]) * 0.9)} ${num(p0[1] + (c[1] - p0[1]) * 0.9)} ${num(p1[0] + (c[0] - p1[0]) * 0.9)} ${num(p1[1] + (c[1] - p1[1]) * 0.9)} ${num(p1[0])} ${num(p1[1])}`;
+  }
+  d += "Z";
+  // The holes: small circles drawn the other way round, so they cut through.
+  const holes = Math.max(16, Math.round(n * 0.75));
+  const hr = r * 0.035;
+  for (let i = 0; i < holes; i += 1) {
+    const a = ((i + 0.5) / holes) * Math.PI * 2;
+    const hx = cx + Math.cos(a) * r * 0.84;
+    const hy = cy + Math.sin(a) * r * 0.84;
+    const k = hr * 0.5523;
+    d +=
+      `M${num(hx + hr)} ${num(hy)}` +
+      `C${num(hx + hr)} ${num(hy - k)} ${num(hx + k)} ${num(hy - hr)} ${num(hx)} ${num(hy - hr)}` +
+      `C${num(hx - k)} ${num(hy - hr)} ${num(hx - hr)} ${num(hy - k)} ${num(hx - hr)} ${num(hy)}` +
+      `C${num(hx - hr)} ${num(hy + k)} ${num(hx - k)} ${num(hy + hr)} ${num(hx)} ${num(hy + hr)}` +
+      `C${num(hx + k)} ${num(hy + hr)} ${num(hx + hr)} ${num(hy + k)} ${num(hx + hr)} ${num(hy)}Z`;
+  }
+  return d;
+}
+
 /** Paper with a scalloped edge all round: half-round bites of about `r`. */
 export function scallopRectPath(w: number, h: number, r: number): string {
   const across = Math.max(2, Math.round(w / (r * 2)));

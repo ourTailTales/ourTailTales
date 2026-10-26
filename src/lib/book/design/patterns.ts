@@ -1,5 +1,5 @@
 import { circlePath, ellipsePath, num, rectPath, rotate, pathThrough } from "@/lib/book/design/paths";
-import type { PatternPaint, TapePattern } from "@/lib/book/design/primitives";
+import type { BuiltinPatternId, BuiltinTapePattern, PatternPaint, PatternId, TapePattern } from "@/lib/book/design/primitives";
 
 /**
  * The patterns papers and tape are printed with, as one repeating tile each.
@@ -86,12 +86,50 @@ function smallFlower(cx: number, cy: number, r: number, petal: string, centre: s
 const HEART = (x: number, y: number, k: number) =>
   pathThrough("M13 16 C6 11 6 6 9.5 6 C11.5 6 13 8 13 8 C13 8 14.5 6 16.5 6 C20 6 20 11 13 16Z", [k, 0, 0, k, x, y]);
 
+/* ------------------------------ registered patterns ------------------------------ */
+
+const PAPERS = new Map<string, (paint: PatternPaint) => Tile>();
+const TAPES = new Map<string, (ink: string) => Tile>();
+
+const BUILTIN_PAPERS: ReadonlySet<string> = new Set<BuiltinPatternId>([
+  "gingham", "dots", "stripes", "pinstripe", "grid", "ditsy", "cabana", "waves", "hearts", "flowers", "leaves",
+  "linen", "speckle", "plaid", "fairisle", "knit", "stars",
+]);
+const BUILTIN_TAPES: ReadonlySet<string> = new Set<BuiltinTapePattern>(["dots", "stripes", "grid", "hearts", "flowers", "waves", "leaves", "gingham"]);
+
+/**
+ * Adds a paper pattern a theme brings with it — a quilt, ripples, sprinkles.
+ * The tile follows the same rules as the built-in ones: a few flat shapes,
+ * every one inside the tile.
+ */
+export function definePattern(id: PatternId, tile: (paint: PatternPaint) => Tile): PatternId {
+  if (BUILTIN_PAPERS.has(id) || PAPERS.has(id)) throw new Error(`Pattern ${id} is defined twice.`);
+  PAPERS.set(id, tile);
+  return id;
+}
+
+/** Adds a print for washi tape, drawn in `ink` (white, mostly) over the tape's colour. */
+export function defineTapePattern(id: TapePattern, tile: (ink: string) => Tile): TapePattern {
+  if (BUILTIN_TAPES.has(id) || TAPES.has(id)) throw new Error(`Tape pattern ${id} is defined twice.`);
+  TAPES.set(id, tile);
+  return id;
+}
+
+/** A tile with nothing on it: what an unknown pattern prints, rather than failing a whole book. */
+const EMPTY: Tile = { w: 10, h: 10, shapes: [] };
+
 /** A paper pattern's tile. */
 export function paperTile(paint: PatternPaint): Tile {
+  if (!BUILTIN_PAPERS.has(paint.id)) return PAPERS.get(paint.id)?.(paint) ?? EMPTY;
+  return builtinPaperTile({ ...paint, id: paint.id as BuiltinPatternId });
+}
+
+function builtinPaperTile(paint: PatternPaint & { id: BuiltinPatternId }): Tile {
   const k = paint.scale ?? 1;
   const ink = paint.ink;
   const op = paint.opacity;
-  switch (paint.id) {
+  const id: BuiltinPatternId = paint.id;
+  switch (id) {
     case "gingham": {
       const s = 14 * k;
       return {
@@ -176,12 +214,102 @@ export function paperTile(paint: PatternPaint): Tile {
       const s = 13 * k;
       return { w: s, h: s * 0.77, shapes: [{ d: pathThrough(`M${num(2.5 * k)} ${num(7 * k)} Q${num(5.5 * k)} ${num(1 * k)} ${num(10.5 * k)} ${num(3 * k)} Q${num(7.5 * k)} ${num(8 * k)} ${num(2.5 * k)} ${num(7 * k)}Z`), fill: ink, op }] };
     }
+    case "linen": {
+      // A loose weave: fine threads both ways, a few slubbed thicker.
+      const s = 12 * k;
+      const t = 0.55 * k;
+      return {
+        w: s,
+        h: s,
+        shapes: [
+          { d: rectPath(s, t, 0, s * 0.1), fill: ink, op: 0.8 * (op ?? 1) },
+          { d: rectPath(s, t * 0.8, 0, s * 0.43), fill: ink, op: 0.55 * (op ?? 1) },
+          { d: rectPath(s, t * 1.4, 0, s * 0.74), fill: ink, op: 0.65 * (op ?? 1) },
+          { d: rectPath(t, s, s * 0.22, 0), fill: ink, op: 0.7 * (op ?? 1) },
+          { d: rectPath(t * 1.3, s, s * 0.6, 0), fill: ink, op: 0.5 * (op ?? 1) },
+          { d: rectPath(t * 0.8, s, s * 0.86, 0), fill: ink, op: 0.6 * (op ?? 1) },
+        ],
+      };
+    }
+    case "speckle": {
+      // Kraft paper's flecks: small dots of several sizes, scattered by hand.
+      const s = 26 * k;
+      const flecks: [number, number, number][] = [
+        [0.12, 0.2, 0.7], [0.4, 0.08, 0.45], [0.7, 0.26, 0.9], [0.9, 0.62, 0.5], [0.25, 0.55, 0.55],
+        [0.55, 0.5, 0.4], [0.78, 0.86, 0.75], [0.1, 0.84, 0.45], [0.45, 0.8, 0.6], [0.62, 0.66, 0.35],
+      ];
+      return {
+        w: s,
+        h: s,
+        shapes: flecks.map(([x, y, r]) => ({ d: circlePath(x * s, y * s, r * k), fill: ink, op: (op ?? 1) * 0.85 })),
+      };
+    }
+    case "plaid": {
+      // Tartan: a broad band and a fine line each way, the crossing darker.
+      const s = 24 * k;
+      return {
+        w: s,
+        h: s,
+        shapes: [
+          { d: rectPath(s * 0.34, s, s * 0.08, 0), fill: ink, op: 0.45 * (op ?? 1) },
+          { d: rectPath(s, s * 0.34, 0, s * 0.08), fill: ink, op: 0.45 * (op ?? 1) },
+          { d: rectPath(s * 0.05, s, s * 0.7, 0), fill: ink, op: 0.8 * (op ?? 1) },
+          { d: rectPath(s, s * 0.05, 0, s * 0.7), fill: ink, op: 0.8 * (op ?? 1) },
+        ],
+      };
+    }
+    case "fairisle": {
+      // A fair-isle row: a little eight-point star between dotted bands.
+      const s = 22 * k;
+      const c = s / 2;
+      const r = s * 0.24;
+      const star = pathThrough(
+        `M${num(c)} ${num(c - r)} L${num(c + r * 0.3)} ${num(c - r * 0.3)} L${num(c + r)} ${num(c)} L${num(c + r * 0.3)} ${num(c + r * 0.3)} L${num(c)} ${num(c + r)} L${num(c - r * 0.3)} ${num(c + r * 0.3)} L${num(c - r)} ${num(c)} L${num(c - r * 0.3)} ${num(c - r * 0.3)}Z`,
+      );
+      return {
+        w: s,
+        h: s,
+        shapes: [
+          { d: star, fill: ink, op },
+          { d: rectPath(s * 0.12, s * 0.12, s * 0.06, s * 0.06), fill: ink, op: 0.7 * (op ?? 1) },
+          { d: rectPath(s * 0.12, s * 0.12, s * 0.56, s * 0.06), fill: ink, op: 0.7 * (op ?? 1) },
+        ],
+      };
+    }
+    case "knit": {
+      // Stockinette: rows of little Vs, as a sweater looks close up.
+      const w = 10 * k;
+      const h = 9 * k;
+      const v = (x: number) =>
+        pathThrough(
+          `M${num(x)} ${num(h * 0.15)} L${num(x + w * 0.25)} ${num(h * 0.85)} L${num(x + w * 0.5)} ${num(h * 0.15)} L${num(x + w * 0.38)} ${num(h * 0.15)} L${num(x + w * 0.25)} ${num(h * 0.55)} L${num(x + w * 0.12)} ${num(h * 0.15)}Z`,
+        );
+      return { w, h, shapes: [{ d: v(0), fill: ink, op }, { d: v(w * 0.5), fill: ink, op: 0.75 * (op ?? 1) }] };
+    }
+    case "stars": {
+      const s = 24 * k;
+      const star = (cx: number, cy: number, r: number) =>
+        pathThrough(
+          `M${num(cx)} ${num(cy - r)} C${num(cx + r * 0.12)} ${num(cy - r * 0.12)} ${num(cx + r * 0.12)} ${num(cy - r * 0.12)} ${num(cx + r)} ${num(cy)} C${num(cx + r * 0.12)} ${num(cy + r * 0.12)} ${num(cx + r * 0.12)} ${num(cy + r * 0.12)} ${num(cx)} ${num(cy + r)} C${num(cx - r * 0.12)} ${num(cy + r * 0.12)} ${num(cx - r * 0.12)} ${num(cy + r * 0.12)} ${num(cx - r)} ${num(cy)} C${num(cx - r * 0.12)} ${num(cy - r * 0.12)} ${num(cx - r * 0.12)} ${num(cy - r * 0.12)} ${num(cx)} ${num(cy - r)}Z`,
+        );
+      return {
+        w: s,
+        h: s,
+        shapes: [
+          { d: star(s * 0.25, s * 0.3, s * 0.13), fill: ink, op },
+          { d: star(s * 0.75, s * 0.75, s * 0.09), fill: ink, op },
+          { d: circlePath(s * 0.72, s * 0.22, s * 0.03), fill: ink, op },
+          { d: circlePath(s * 0.2, s * 0.8, s * 0.035), fill: ink, op },
+        ],
+      };
+    }
   }
 }
 
 /** Washi tape's printed pattern: the paper patterns, smaller, mostly in white. */
 export function tapeTile(pattern: TapePattern, ink: string): Tile {
-  switch (pattern) {
+  if (!BUILTIN_TAPES.has(pattern)) return TAPES.get(pattern)?.(ink) ?? EMPTY;
+  switch (pattern as BuiltinTapePattern) {
     case "stripes": {
       const s = 7.2;
       return { w: s, h: s, shapes: diagonalBands(s, s * 0.36, ink) };

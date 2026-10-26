@@ -1,10 +1,11 @@
-import { fromPt, lineAt, noteParagraphs, textHeight, toPt, type PageNote } from "@/lib/book/design/common";
+import { captionWords, fromPt, lineAt, noteParagraphs, textHeight, toPt, type PageNote } from "@/lib/book/design/common";
 import { boxPolygon, insidePage, printPolygon, textPolygon, type Polygon } from "@/lib/book/design/geometry";
 import { ORN } from "@/lib/book/design/ornaments";
 import {
   decklePath,
   passPath,
   rectPath,
+  roundedRectPath,
   scallopRectPath,
   stampPath,
   tagPath,
@@ -26,9 +27,9 @@ import {
   type Tape,
   type TextBlock,
 } from "@/lib/book/design/primitives";
-import { measure } from "@/lib/book/design/text";
+import { layoutTextBlock, measure } from "@/lib/book/design/text";
 import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
-import type { ThemeStyle } from "@/lib/book/design/themes/styles";
+import type { CardStyle, ThemeStyle } from "@/lib/book/design/themes/styles";
 import type { Orientation } from "@/types/photo";
 
 /**
@@ -53,7 +54,7 @@ export type Piece = {
 
 /* ------------------------------ tape ------------------------------ */
 
-type TapeStyle = "top" | "corners" | "diagonal";
+export type TapeStyle = "top" | "corners" | "diagonal";
 
 export function tapesFor(
   print: Rotated,
@@ -106,9 +107,71 @@ export function heroWindow(orientation: Orientation | undefined, sizes: HeroSize
   return sizes.landscape;
 }
 
+/** A photograph's own width over its height: the context's, or a fair guess from which way it faces. */
+export function photoAspect(context: DesignContext, photoId: string | undefined): number {
+  const known = photoId ? context.aspectOf?.(photoId) : undefined;
+  if (known && Number.isFinite(known) && known > 0) return Math.min(Math.max(known, 0.4), 2.6);
+  const orientation = photoId ? context.orientationOf(photoId) : undefined;
+  return orientation === "portrait" ? 3 / 4 : orientation === "square" ? 1 : 4 / 3;
+}
+
+/**
+ * The largest window inside `room` whose shape is the photograph's own, give
+ * or take `crop` — so a tall photograph gets a tall frame and loses at most
+ * a sliver off its edges, rather than having its head cut off to fill a
+ * wide slot. Pictures are always cropped about their middle (the print
+ * renderer and the screen both centre-crop), so the less is cropped the
+ * safer the pet's face.
+ */
+export function fitWindow(room: readonly [number, number], aspect: number, crop = 0.16): [number, number] {
+  const [w, h] = room;
+  if (w <= 0 || h <= 0) return [Math.max(w, 0.01), Math.max(h, 0.01)];
+  const roomAspect = w / h;
+  const target = Math.min(Math.max(roomAspect, aspect * (1 - crop)), aspect / (1 - crop));
+  return target > roomAspect ? [w, w / target] : [h * target, h];
+}
+
+/**
+ * The outline a photograph can be cut to here: an arch over a wide picture
+ * reads as a squashed dome, so a landscape photograph that drew one gets
+ * rounded corners instead.
+ */
+export function shapeFor(shape: PrintShape | undefined, aspect: number): PrintShape {
+  if (shape === "arch" && aspect > 1.12) return "rounded";
+  return shape ?? "rect";
+}
+
+/** The window shape a cut needs: a heart, a circle or a doily is only kind to a nearly square picture. */
+function aspectFor(shape: PrintShape, aspect: number): { aspect: number; crop: number } {
+  if (shape === "heart") return { aspect: 1.04, crop: 0 };
+  if (shape === "circle" || shape === "doily") return { aspect: 1, crop: 0 };
+  return { aspect, crop: 0.16 };
+}
+
+/** The mat a shaped edge needs, so a scallop, a torn edge or lace has paper to bite into. */
+function borderFor(shape: PrintShape, base: number): number {
+  if (shape === "scallop" || shape === "deckle") return Math.max(base, 0.019);
+  if (shape === "stamp") return Math.max(base, 0.016);
+  if (shape === "doily") return Math.max(base * 2.2, 0.04);
+  if (shape === "thick") return Math.max(base * 1.8, 0.03);
+  return base;
+}
+
+/** Outlines with no corners for tape to hold: one strip over the top does. */
+const ROUND: ReadonlySet<PrintShape> = new Set(["oval", "circle", "heart", "cloud", "doily"]);
+
+/** What a print knows about its photograph's subject, so it can be cropped round it. */
+function focusFor(context: DesignContext, photoId: string | undefined, aspect: number): Pick<Print, "focus" | "photoAspect"> {
+  const focus = photoId ? context.focusOf?.(photoId) : undefined;
+  if (!focus) return {};
+  return { focus: { x: Math.min(Math.max(focus.x, 0), 1), y: Math.min(Math.max(focus.y, 0), 1) }, photoAspect: aspect };
+}
+
 /**
  * A print: a photograph in a cream border, a polaroid's deep foot where
- * there is room for a caption, tilted a little and taped down.
+ * there is room for a caption, tilted a little and taped down. With `fit`,
+ * `window` is the most room it may take, and the photograph's own shape
+ * decides the frame inside it.
  */
 export function themedPrint(args: {
   photoId: string | undefined;
@@ -124,16 +187,21 @@ export function themedPrint(args: {
   shape?: PrintShape;
   caption?: string | null;
   edge?: number;
+  fit?: boolean;
 }): Print {
-  const [windowW, windowH] = args.window;
-  const side = Math.min(Math.max(Math.min(windowW, windowH) * 0.045, 0.012), 0.022);
-  const bottom = args.polaroid ? side * 3.6 : side;
+  const aspect = photoAspect(args.context, args.photoId);
+  const shape = args.fit ? shapeFor(args.shape, aspect) : (args.shape ?? "rect");
+  const polaroid = args.polaroid && shape === "rect";
+  const wanted = aspectFor(shape, aspect);
+  const [windowW, windowH] = args.fit ? fitWindow(args.window, wanted.aspect, wanted.crop) : args.window;
+  const side = borderFor(shape, Math.min(Math.max(Math.min(windowW, windowH) * 0.045, 0.012), 0.022));
+  const bottom = polaroid ? side * 3.6 : side;
   const base = keepOnPage(
     { cx: args.cx, cy: args.cy, w: windowW + side * 2, h: windowH + side + bottom, rotation: args.rotation },
     args.edge ?? DECOR_EDGE,
   );
   const caption =
-    args.caption !== undefined ? args.caption : args.polaroid && args.photoId ? args.context.captionOf(args.photoId) : null;
+    args.caption !== undefined ? args.caption : polaroid && args.photoId ? args.context.captionOf(args.photoId) : null;
   return {
     ...base,
     side,
@@ -141,16 +209,22 @@ export function themedPrint(args: {
     border: args.style.colors.card,
     shadow: true,
     photoId: args.photoId,
-    caption: args.polaroid ? caption : null,
+    caption: polaroid ? caption : null,
     captionFont: args.style.fonts.hand,
     captionColor: args.style.colors.inkSoft,
     captionSize: Math.min(toPt(bottom) * 0.42, args.style.handSize * 1.25),
     tapes: args.tape === "none" ? [] : tapesFor(base, args.random, args.style, args.tape),
-    ...(args.shape && args.shape !== "rect" ? { shape: args.shape } : {}),
+    ...(shape !== "rect" ? { shape } : {}),
+    ...(shape === "rounded" ? { radius: 0.016 } : {}),
+    ...focusFor(args.context, args.photoId, aspect),
   };
 }
 
-/** A print filling a layout slot, set slightly unevenly and leaning, as a hand lays them down. */
+/**
+ * A print filling a layout slot, set slightly unevenly and leaning, as a
+ * hand lays them down — its frame cut to the photograph's own shape, so a
+ * portrait stands tall in its slot and a landscape lies wide.
+ */
 export function slotPrint(args: {
   slot: { x: number; y: number; w: number; h: number };
   photoId: string | undefined;
@@ -159,21 +233,34 @@ export function slotPrint(args: {
   random: () => number;
   index: number;
   polaroid: boolean;
+  shape?: PrintShape;
+  tape?: TapeStyle;
 }): Print {
   const { slot, random } = args;
-  const inset = Math.min(slot.w, slot.h) * between(random, 0.04, 0.085);
-  const w = slot.w - inset * 2;
-  const h = slot.h - inset * 2;
-  const side = Math.min(Math.max(Math.min(w, h) * 0.045, 0.011), 0.02);
-  const bottom = args.polaroid ? side * 3.4 : side;
+  const aspect = photoAspect(args.context, args.photoId);
+  const shape = shapeFor(args.shape, aspect);
+  const polaroid = args.polaroid && shape === "rect";
+  const inset = Math.min(slot.w, slot.h) * between(random, 0.035, 0.07);
+  const roomW = slot.w - inset * 2;
+  const roomH = slot.h - inset * 2;
+  const side = borderFor(shape, Math.min(Math.max(Math.min(roomW, roomH) * 0.045, 0.011), 0.02));
+  const bottom = polaroid ? side * 3.4 : side;
+  const wanted = aspectFor(shape, aspect);
+  const [windowW, windowH] = fitWindow([roomW - side * 2, roomH - side - bottom], wanted.aspect, wanted.crop);
+  const w = windowW + side * 2;
+  const h = windowH + side + bottom;
   const lean = (args.index % 2 === 0 ? 1 : -1) * (random() < 0.5 ? 1 : -1);
+  // Where the frame is narrower than its slot, it leans to one side of it
+  // rather than floating in the middle: prints laid by hand line up loosely.
+  const slackX = (roomW - w) / 2;
+  const slackY = (roomH - h) / 2;
   const base = keepOnPage(
     {
-      cx: slot.x + slot.w / 2 + between(random, -0.006, 0.006),
-      cy: slot.y + slot.h / 2 + between(random, -0.006, 0.006),
+      cx: slot.x + slot.w / 2 + slackX * between(random, -0.6, 0.6) + between(random, -0.005, 0.005),
+      cy: slot.y + slot.h / 2 + slackY * between(random, -0.6, 0.6) + between(random, -0.005, 0.005),
       w,
       h,
-      rotation: lean * between(random, 0.8, 2.6),
+      rotation: lean * between(random, 0.8, 2.6) * (ROUND.has(shape) ? 0.5 : 1),
     },
     DECOR_EDGE,
   );
@@ -184,11 +271,14 @@ export function slotPrint(args: {
     border: args.style.colors.card,
     shadow: true,
     photoId: args.photoId,
-    caption: args.polaroid && args.photoId ? args.context.captionOf(args.photoId) : null,
+    caption: polaroid && args.photoId ? args.context.captionOf(args.photoId) : null,
     captionFont: args.style.fonts.hand,
     captionColor: args.style.colors.inkSoft,
     captionSize: Math.min(toPt(bottom) * 0.42, args.style.handSize * 1.2),
-    tapes: tapesFor(base, random, args.style),
+    tapes: tapesFor(base, random, args.style, ROUND.has(shape) ? "top" : args.tape),
+    ...(shape !== "rect" ? { shape } : {}),
+    ...(shape === "rounded" ? { radius: 0.014 } : {}),
+    ...focusFor(args.context, args.photoId, aspect),
   };
 }
 
@@ -287,11 +377,12 @@ export function noteCard(args: {
   const { slot, note, style, random, index } = args;
   const written = Boolean(note.text);
   const { colors, fonts } = style;
-  const header = style.id === "woodland" ? 24 : 0;
-  const postcard = style.id === "seaside";
+  const look = style.card;
+  const header = look.header ? 24 : 0;
+  const postcard = Boolean(look.postcard);
 
   const paragraphs = noteParagraphs(note, {
-    body: { font: fonts.body, size: 10.5, leading: 17, color: colors.ink, maxLines: 11 },
+    body: { font: fonts.body, size: style.bodySize ?? 10.5, leading: (style.bodySize ?? 10.5) * 1.62, color: colors.ink, maxLines: 11 },
     meta: { font: fonts.hand, size: Math.max(style.handSize, 10), color: colors.title },
     alone: { font: fonts.hand, size: style.handSize * 1.3, color: colors.title },
     align: written ? "left" : "center",
@@ -314,12 +405,17 @@ export function noteCard(args: {
   const under: Shape[] = [];
   const over: Shape[] = [];
   const texts: TextBlock[] = [];
-  under.push({ kind: "path", ...card, d: rectPath(w, h), fill: colors.card, shadow: true });
-  if (style.id === "woodland") {
-    under.push({ kind: "path", ...card, d: rectPath(w, h), pattern: { id: "grid", ink: colors.rule, opacity: 0.7 } });
+  const outline = cardOutline(look.outline, w, h);
+  under.push({ kind: "path", ...card, d: outline, fill: colors.card, shadow: true });
+  if (look.texture === "linen") under.push({ kind: "path", ...card, d: outline, pattern: { id: "linen", ink: colors.rule, opacity: 0.6 } });
+  if (look.texture === "grid") under.push({ kind: "path", ...card, d: outline, pattern: { id: "grid", ink: colors.rule, opacity: 0.7 } });
+  if (look.keyline) {
+    under.push({ kind: "path", ...card, w: card.w - fromPt(8), h: card.h - fromPt(8), d: rectPath(w - 8, h - 8), stroke: { color: colors.ink, width: 0.7, opacity: 0.8 } });
+  }
+  if (look.header) {
     const bar = rotateAround(card.cx, card.cy, 0, -card.h / 2 + fromPt(header / 2), rotation);
     under.push({ kind: "path", cx: bar.x, cy: bar.y, w: card.w, h: fromPt(header), rotation, d: rectPath(w, header), fill: colors.deep });
-    const label = args.place ? `FIELD NOTES · ${args.place}` : "FIELD NOTES";
+    const label = args.place ? `${look.header} · ${args.place}` : look.header;
     const line = lineAt({
       baseline: 0,
       w: card.w - pad * 2,
@@ -361,7 +457,7 @@ export function noteCard(args: {
     h: card.h - top - pad,
     valign: written ? "top" : "middle",
     rotation,
-    ...(written && style.id !== "woodland" ? { ruled: { color: colors.rule, opacity: 1 } } : {}),
+    ...(written && look.ruled ? { ruled: { color: colors.rule, opacity: 1 } } : {}),
     paragraphs,
   };
   // A text block turns about its own centre; the card about its own. Put the
@@ -371,6 +467,113 @@ export function noteCard(args: {
   texts.push(placed);
   const blocks = [boxPolygon(card)];
   return { under, over, texts, blocks };
+}
+
+/** A note card's outline, in points: straight, scalloped, softly or roundly cornered. */
+function cardOutline(outline: CardStyle["outline"], w: number, h: number): string {
+  switch (outline) {
+    case "scallop":
+      return scallopRectPath(w, h, 5);
+    case "round":
+      return roundedRectPath(w, h, 10);
+    case "soft":
+      return roundedRectPath(w, h, 4);
+    default:
+      return rectPath(w, h);
+  }
+}
+
+/* ------------------------------ a page's caption ------------------------------ */
+
+const LABEL_PAD_X = 14;
+const LABEL_PAD_Y = 8;
+
+/** The words on a caption label, set for a label at most `w` wide. */
+function labelWords(caption: string, date: string | null, style: ThemeStyle, w: number, rotation = 0): TextBlock {
+  const { colors, fonts } = style;
+  return captionWords({
+    caption,
+    date,
+    x: 0,
+    w: w - fromPt(LABEL_PAD_X * 2),
+    top: 0,
+    bottom: 0.12,
+    body: { font: fonts.hand, size: Math.max(style.handSize * 1.5, 15), color: colors.ink, minSize: style.handSize },
+    meta: { font: fonts.label, size: 8, color: colors.title, tracking: 1.6, uppercase: true },
+    rotation,
+  });
+}
+
+/** How tall a page's caption label stands, so the photographs can leave room for it. */
+export function captionLabelHeight(caption: string, date: string | null, style: ThemeStyle, w: number): number {
+  return labelWords(caption, date, style, w).h + fromPt(LABEL_PAD_Y * 2);
+}
+
+/**
+ * The line the book wrote about a page of photographs alone, on a slip of
+ * the theme's card taped along one edge of the page — the edge away from
+ * its flowers — with the date under it when no polaroid foot already
+ * carries one. As wide as its words, never wider than the photographs.
+ */
+export function captionLabel(args: {
+  caption: string;
+  date: string | null;
+  style: ThemeStyle;
+  random: () => number;
+  x: number;
+  w: number;
+  /** Which edge of the photographs' frame it sits on, and where that edge is. */
+  edge: "top" | "bottom";
+  at: number;
+}): Piece {
+  const { style, random, x, w, edge, at } = args;
+  const { colors } = style;
+  const look = style.card;
+  const rotation = (random() < 0.5 ? -1 : 1) * between(random, 0.4, 1.3);
+  const words = labelWords(args.caption, args.date, style, w, rotation);
+  const laid = layoutTextBlock(words);
+  const widest = Math.max(...laid.lines.map((line) => line.textWidth), 0);
+  const padX = fromPt(LABEL_PAD_X);
+  const padY = fromPt(LABEL_PAD_Y);
+  const cardW = Math.min(w, Math.max(fromPt(widest) + padX * 2, Math.min(w, 0.3)));
+  const cardH = words.h + padY * 2;
+  const slack = (w - cardW) / 2;
+  const card = keepOnPage(
+    {
+      cx: x + w / 2 + slack * between(random, -0.5, 0.5),
+      cy: edge === "bottom" ? at - cardH / 2 : at + cardH / 2,
+      w: cardW,
+      h: cardH,
+      rotation,
+    },
+    DECOR_EDGE,
+  );
+  const pw = toPt(card.w);
+  const ph = toPt(card.h);
+  const outline = cardOutline(look.outline === "round" ? "soft" : look.outline, pw, ph);
+  const under: Shape[] = [{ kind: "path", ...card, d: outline, fill: colors.card, shadow: true }];
+  if (look.texture === "linen") under.push({ kind: "path", ...card, d: outline, pattern: { id: "linen", ink: colors.rule, opacity: 0.6 } });
+  if (look.texture === "grid") under.push({ kind: "path", ...card, d: outline, pattern: { id: "grid", ink: colors.rule, opacity: 0.7 } });
+  if (look.keyline) {
+    under.push({ kind: "path", ...card, w: card.w - fromPt(6), h: card.h - fromPt(6), d: rectPath(pw - 6, ph - 6), stroke: { color: colors.ink, width: 0.6, opacity: 0.7 } });
+  }
+  // A strip of tape across one end, clear of the words.
+  const end = random() < 0.5 ? -1 : 1;
+  const tapeAt = rotateAround(card.cx, card.cy, end * (card.w / 2 - 0.002), 0, rotation);
+  const roll = pick(random, style.tapes);
+  const tape = {
+    kind: "tape" as const,
+    cx: tapeAt.x,
+    cy: tapeAt.y,
+    w: 0.026,
+    h: Math.min(card.h + 0.03, 0.1),
+    rotation: rotation + end * between(random, 4, 10),
+    color: roll.color,
+    opacity: 0.85,
+    pattern: { id: roll.pattern, ink: "#ffffff" },
+  };
+  const text: TextBlock = { ...words, x: card.cx - words.w / 2, y: card.cy - words.h / 2 };
+  return { under, over: [tape], texts: [text], blocks: [boxPolygon(card), boxPolygon(tape)] };
 }
 
 /* ------------------------------ the date in hand ------------------------------ */

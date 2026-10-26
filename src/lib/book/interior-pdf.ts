@@ -10,7 +10,8 @@ import {
 
 import { drawFrontCoverPage, drawPreviewKeptNote } from "@/lib/book/cover-pdf";
 import { designContext, designPage } from "@/lib/book/design";
-import { photoWindow, type Print } from "@/lib/book/design/primitives";
+import { photoPlacement } from "@/lib/book/design/geometry";
+import { type Print } from "@/lib/book/design/primitives";
 import { drawDesign, hex } from "@/lib/book/design-pdf";
 import { BLEED_INCHES, PAGE_INCHES, TRIM_INCHES } from "@/lib/book/layouts";
 import { resolvePalette, type BookPalette } from "@/lib/book/palette";
@@ -400,7 +401,9 @@ async function embedPrintPhoto(
   };
   if (!photo || !file) return failed();
 
-  const window = photoWindow(print);
+  // The window — or, when the print is cropped round its subject, the whole
+  // photograph at the size it is drawn (`photoPlacement`).
+  const window = photoPlacement(print);
   const widthInches = (window.w * PAGE_PT) / PT_PER_INCH;
   const heightInches = (window.h * PAGE_PT) / PT_PER_INCH;
 

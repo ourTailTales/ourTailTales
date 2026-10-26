@@ -137,7 +137,7 @@ export function CoverCanvas({
       className="relative aspect-square w-full overflow-hidden bg-white"
       style={{ containerType: "inline-size" }}
     >
-      <CoverFrontArt meta={meta} photoUrl={photoUrl} chapters={chapters ?? editing} />
+      <CoverFrontArt meta={meta} photoUrl={photoUrl} chapters={chapters ?? editing} photos={photos} />
     </div>
   );
 }

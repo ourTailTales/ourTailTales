@@ -260,6 +260,8 @@ export function huckleberry(pen: Pen, x: number, y: number, length: number, angl
 }
 
 export const WOOD = {
+  mossWash: defineArt("moss-wash", 200, 160, (pen) => pen.washBlob(100, 80, 92, 70, "leafLight", 37, 0.35)),
+  rustWash: defineArt("rust-wash", 200, 160, (pen) => pen.washBlob(100, 80, 92, 70, "petalLight", 39, 0.45)),
   fern: defineArt("fern", 140, 320, (pen) => pen.at(56, 316, 0, () => fern(pen, 300, 7))),
   fernMoss: defineArt("fern-moss", 140, 320, (pen) => pen.at(56, 316, 0, () => fern(pen, 300, 8, "moss", 0.22))),
   pinecone: defineArt("pinecone", 100, 100, (pen) => pinecone(pen)),

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DECORATED_THEMES,
   DESIGNS,
+  SUGGESTION_RULES,
+  THEME_GROUPS,
   THEME_OPTIONS,
+  placeSignals,
+  sceneRule,
   designContext,
   designPage,
   resolveDesign,
@@ -21,6 +26,7 @@ import {
   photoPolygon,
   polygonBounds,
   polygonsTouch,
+  printPolygon,
   textPolygon,
 } from "@/lib/book/design/geometry";
 import {
@@ -46,7 +52,8 @@ import type { PhotoAsset } from "@/types/photo";
 import type { SceneId, ThemeId } from "@/types/theme";
 
 const ORIENTATIONS = ["portrait", "landscape", "square"] as const;
-const THEMES: ThemeId[] = ["garden", "seaside", "woodland", "classic", "bold"];
+const THEMES: ThemeId[] = THEME_OPTIONS.map((option) => option.id);
+const DECORATED = DECORATED_THEMES;
 const SCENES: SceneId[] = ["beach", "mountains", "home", "lake", "forest", "city", "snow", "park", "desert", "mixed"];
 
 function chapterAt(index: number, scene?: SceneId, city = "Portland"): Chapter {
@@ -124,7 +131,7 @@ function wordsOf(design: PageDesign): string {
 
 /** Wreaths ring a photograph by design; they are checked on their own below. */
 function isFrame(shape: OrnamentShape): boolean {
-  return shape.art.startsWith("wreath");
+  return /wreath/.test(shape.art);
 }
 
 function overOrnaments(design: PageDesign): OrnamentShape[] {
@@ -231,10 +238,10 @@ describe("every theme", () => {
 });
 
 describe("ornaments", () => {
-  const decorated: ThemeId[] = ["garden", "seaside", "woodland"];
+  const decorated: readonly ThemeId[] = DECORATED;
 
-  it("never cover a photograph or a word", () => {
-    for (const theme of decorated) {
+  for (const theme of decorated) {
+    it(`never cover a photograph or a word in ${theme}`, () => {
       for (const memorial of [false, true]) {
         const { pages, contextFor } = book(theme, memorial ? { stillHere: false } : {});
         for (const page of everyPage(pages)) {
@@ -250,10 +257,10 @@ describe("ornaments", () => {
           }
         }
       }
-    }
-  });
+    });
+  }
 
-  it("stay inside the decorative edge unless they are meant to run off it", () => {
+  it("stay inside the decorative edge unless they are meant to run off it", { timeout: 60000 }, () => {
     for (const theme of decorated) {
       const { pages, contextFor } = book(theme);
       for (const page of everyPage(pages)) {
@@ -272,8 +279,8 @@ describe("ornaments", () => {
       for (const page of pages.filter((entry) => entry.kind === "chapter-opener")) {
         const design = designPage(page, contextFor(page));
         for (const wreath of design.over.filter((shape): shape is OrnamentShape => shape.kind === "ornament" && isFrame(shape))) {
-          // The wreath's leaves start ~210 units out on its 600 box.
-          const inner = (wreath.size * 210) / 600;
+          // The wreath's leaves start ~210 units out on its 600 box (a pine wreath's boughs ~175).
+          const inner = (wreath.size * (/winter/.test(wreath.art) ? 175 : 210)) / 600;
           for (const print of design.prints) {
             const { minX, maxX } = polygonBounds(photoPolygon(print));
             expect((maxX - minX) / 2).toBeLessThanOrEqual(inner + 1e-6);
@@ -316,12 +323,126 @@ describe("ornaments", () => {
   });
 
   it("keep a memorial book gentle: no stickers on its pages", () => {
-    const { pages, contextFor } = book("garden", { stillHere: false });
-    for (const page of everyPage(pages).filter((entry) => entry.kind === "photos")) {
-      for (const shape of overOrnaments(designPage(page, contextFor(page)))) {
-        expect(shape.sticker ?? false, `${page.id} ${shape.art}`).toBe(false);
+    for (const theme of decorated) {
+      const { pages, contextFor } = book(theme, { stillHere: false });
+      for (const page of everyPage(pages).filter((entry) => entry.kind === "photos")) {
+        for (const shape of overOrnaments(designPage(page, contextFor(page)))) {
+          expect(shape.sticker ?? false, `${theme} ${page.id} ${shape.art}`).toBe(false);
+        }
       }
     }
+  });
+});
+
+/** What a page is made of, as a set of short descriptions: its background, its ornaments and roughly where, its frames and tape. */
+function signature(design: PageDesign): Set<string> {
+  const where = (cx: number, cy: number) => `${cx < 0.5 ? "l" : "r"}${cy < 0.5 ? "t" : "b"}`;
+  const out = new Set<string>();
+  for (const shape of design.under) {
+    if (shape.kind === "ornament") out.add(`under:${shape.art}`);
+    else if (shape.kind === "path") out.add(`under:path:${shape.pattern?.id ?? shape.fill ?? ""}:${where(shape.cx, shape.cy)}`);
+    else if (shape.kind === "gradient") out.add(`under:sky:${shape.from}`);
+    else out.add(`under:${shape.kind}`);
+  }
+  for (const shape of design.over) if (shape.kind === "ornament") out.add(`over:${shape.art}:${where(shape.cx, shape.cy)}`);
+  for (const print of design.prints) {
+    out.add(`print:${print.shape ?? "rect"}:${where(print.cx, print.cy)}`);
+    for (const tape of print.tapes) out.add(`tape:${tape.pattern?.id}:${tape.color}`);
+  }
+  return out;
+}
+
+function similarity(a: Set<string>, b: Set<string>): number {
+  const shared = [...a].filter((entry) => b.has(entry)).length;
+  return shared / Math.max(1, new Set([...a, ...b]).size);
+}
+
+describe("variety", () => {
+  for (const theme of DECORATED) {
+    it(`never prints two pages of photographs alike in ${theme}`, () => {
+      const { pages, contextFor } = book(theme);
+      const photoPages = pages.filter((page) => page.kind === "photos");
+      expect(photoPages.length).toBeGreaterThan(10);
+      for (let i = 1; i < pages.length; i += 1) {
+        const before = pages[i - 1]!;
+        const page = pages[i]!;
+        if (before.kind !== "photos" || page.kind !== "photos") continue;
+        const a = designPage(before, contextFor(before));
+        const b = designPage(page, contextFor(page));
+        const close = similarity(signature(a), signature(b));
+        expect(close, `${theme} ${before.id} → ${page.id}: ${[...signature(b)].join(" ")}`).toBeLessThan(0.6);
+        // Never on the same background twice running.
+        const backgroundOf = (design: PageDesign) => [...signature(design)].filter((entry) => entry.startsWith("under:")).sort().join("|");
+        expect(backgroundOf(a), `${theme} ${page.id} background`).not.toBe(backgroundOf(b));
+      }
+    });
+  }
+
+  it("cuts frames to the photograph's own shape", () => {
+    const { contextFor } = book("garden");
+    const single = PHOTO_LAYOUTS.find((layout) => layout.id === "single-framed")!;
+    for (const [aspect, tall] of [[0.7, true], [1.5, false]] as const) {
+      const page = { ...photoPage(single), pageNumber: 4 };
+      const print = designPage(page, { ...contextFor(page), aspectOf: () => aspect }).prints[0]!;
+      const window = photoWindow(print);
+      expect(window.h > window.w, `aspect ${aspect}`).toBe(tall);
+      // Cropped by no more than a sixth either way.
+      expect(Math.abs(Math.log(window.w / window.h / aspect))).toBeLessThan(Math.log(1 / 0.84) + 1e-6);
+    }
+  });
+
+  it("mixes frame shapes through a book", () => {
+    for (const theme of DECORATED) {
+      const { pages, contextFor } = book(theme);
+      const shapes = new Set(pages.flatMap((page) => designPage(page, contextFor(page)).prints.map((print) => print.shape ?? "rect")));
+      expect(shapes.size, `${theme}: ${[...shapes].join(", ")}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe("decoration that makes sense", () => {
+  const artsOf = (theme: ThemeId, chapter: Chapter) => {
+    const meta: BookMeta = { petName: "Biscuit", birthYear: "", deathYear: "", coverPhotoId: null, themeId: theme };
+    const arts = new Set<string>();
+    for (const layout of PHOTO_LAYOUTS) {
+      for (const pageNumber of [3, 4, 5, 6]) {
+        const page: BookPage = { ...photoPage(layout, 0), id: `p-${layout.id}-${pageNumber}`, pageNumber, chapterId: chapter.id };
+        const design = designPage(page, {
+          meta,
+          chapter,
+          chapters: [chapter],
+          orientationOf: () => "landscape",
+          captionOf: () => "July 2019",
+          palette: BRAND_PALETTE,
+        });
+        for (const shape of [...design.over, ...design.under]) if (shape.kind === "ornament") arts.add(shape.art);
+      }
+    }
+    return [...arts];
+  };
+  const july = (scene: SceneId) => ({ ...chapterAt(0, scene), dateLabel: "July 2019", startAt: Date.UTC(2019, 6, 1), endAt: Date.UTC(2019, 6, 30) });
+
+  it("keeps shells off the mountains", { timeout: 60000 }, () => {
+    for (const theme of DECORATED) expect(artsOf(theme, july("mountains")).filter((art) => /scallop|starfish|shells|auger|sand-dollar|sea-grass|sailboat|gulls/.test(art)), theme).toEqual([]);
+  });
+
+  it("keeps snow out of July unless the chapter is in the snow", { timeout: 60000 }, () => {
+    for (const theme of DECORATED) {
+      expect(artsOf(theme, july("home")).filter((art) => /flake|snowfall|sled|winter-pine|drift/.test(art)), theme).toEqual([]);
+    }
+    expect(artsOf("winter", july("snow")).some((art) => /flake|sled|winter-pine/.test(art))).toBe(true);
+  });
+
+  it("keeps cacti out of forests and autumn leaves out of spring", { timeout: 60000 }, () => {
+    for (const theme of DECORATED) expect(artsOf(theme, july("forest")).filter((art) => /cactus|desert-pear|saguaro|barrel/.test(art)), theme).toEqual([]);
+    const spring = { ...chapterAt(0, "forest"), dateLabel: "Spring 2019" };
+    expect(artsOf("woodland", spring).filter((art) => /maple|fallen-leaves|oak|aspen/.test(art))).toEqual([]);
+  });
+
+  it("uses each theme's own drawings of its home ground", { timeout: 60000 }, () => {
+    expect(artsOf("meadow", july("park")).some((art) => art.startsWith("meadow-"))).toBe(true);
+    expect(artsOf("cafe", july("city")).some((art) => /cafe-(lights|lamp|bicycle|ticket|croissant)/.test(art))).toBe(true);
+    expect(artsOf("desert", july("desert")).some((art) => /desert-(foot|saguaro|barrel|road-sign)/.test(art))).toBe(true);
   });
 });
 
@@ -331,7 +452,7 @@ describe("covers", () => {
       const { meta, chapters } = book(theme);
       const context = coverContext({ meta, chapters });
       const front = designFrontCover(context);
-      expect(Boolean(front), theme).toBe(theme === "garden" || theme === "seaside" || theme === "woodland");
+      expect(Boolean(front), theme).toBe(theme !== "classic" && theme !== "bold");
       if (front) {
         expect(wordsOf(front)).toMatch(/Biscuit/);
         expect(front.prints[0]?.photoId).toBe("p-0-0");
@@ -360,24 +481,40 @@ describe("covers", () => {
 describe("choosing a theme", () => {
   const meta: BookMeta = { petName: "Biscuit", birthYear: "", deathYear: "", coverPhotoId: null };
 
-  it("offers five, named for the picker", () => {
+  it("offers ten, named and grouped for the picker", () => {
     expect(THEME_OPTIONS.map((option) => option.name)).toEqual([
       "Garden Party",
+      "Wildflower Meadow",
+      "Cozy Winter",
+      "Forget-Me-Not",
       "Seaside Summer",
       "Cozy Woodland",
+      "Café in the City",
+      "Desert Bloom",
       "Clean Classic",
       "Clean Bold",
     ]);
-    for (const option of THEME_OPTIONS) expect(option.swatches.length).toBeGreaterThan(2);
+    for (const option of THEME_OPTIONS) {
+      expect(option.swatches.length).toBeGreaterThan(2);
+      expect(option.blurb.length).toBeLessThan(90);
+      expect(THEME_GROUPS.map((group) => group.id)).toContain(option.group);
+    }
+    expect(THEME_OPTIONS.filter((option) => option.group === "simple").map((option) => option.id)).toEqual(["classic", "bold"]);
+    expect([...DECORATED_THEMES].sort()).toEqual(THEME_OPTIONS.filter((option) => option.group !== "simple").map((option) => option.id).sort());
   });
 
-  it("lets the owner's choice win, then the water, then the woods, then the pet", () => {
+  it("lets the owner's choice win, then where the chapters happened, then the pet", () => {
     const beach = [chapterAt(0, "beach"), chapterAt(1, "lake"), chapterAt(2, "home")];
     const hills = [chapterAt(0, "mountains"), chapterAt(1, "forest"), chapterAt(2, "beach")];
     expect(resolveTheme({ ...meta, themeId: "classic" }, beach)).toBe("classic");
+    expect(resolveTheme({ ...meta, themeId: "desert" }, beach)).toBe("desert");
     expect(resolveTheme(meta, beach)).toBe("seaside");
     expect(resolveTheme(meta, hills)).toBe("woodland");
-    expect(resolveTheme(meta, [chapterAt(0, "home"), chapterAt(1, "city")])).toBe("garden");
+    expect(resolveTheme(meta, [chapterAt(0, "snow"), chapterAt(1, "snow"), chapterAt(2, "home")])).toBe("winter");
+    expect(resolveTheme(meta, [chapterAt(0, "city"), chapterAt(1, "home"), chapterAt(2, "city")])).toBe("cafe");
+    expect(resolveTheme(meta, [chapterAt(0, "desert"), chapterAt(1, "desert"), chapterAt(2, "beach")])).toBe("desert");
+    expect(resolveTheme(meta, [chapterAt(0, "park"), chapterAt(1, "countryside"), chapterAt(2, "home")])).toBe("meadow");
+    expect(resolveTheme(meta, [chapterAt(0, "home"), chapterAt(1, "garden"), chapterAt(2, "mixed")])).toBe("garden");
     expect(resolveTheme(meta, [])).toBe("garden");
     const vibe = {
       ...meta,
@@ -390,8 +527,54 @@ describe("choosing a theme", () => {
   it("says why it suggests what it does", () => {
     const beach = [chapterAt(0, "beach"), chapterAt(1, "beach"), chapterAt(2, "home")];
     expect(suggestTheme(meta, beach)).toEqual({ id: "seaside", reason: "2 of 3 chapters are by the water" });
-    expect(suggestTheme(meta, [chapterAt(0, "snow"), chapterAt(1, "mountains")]).reason).toMatch(/2 of 2 chapters are in the mountains/);
+    // Snowy summits are still the hills: the woods win a tie with the snow.
+    expect(suggestTheme(meta, [chapterAt(0, "snow"), chapterAt(1, "mountains")])).toEqual({ id: "woodland", reason: "1 of 2 chapters are in the mountains or the woods" });
+    expect(suggestTheme(meta, [chapterAt(0, "snow"), chapterAt(1, "snow"), chapterAt(2, "mountains")]).reason).toBe("2 of 3 chapters are in the snow");
+    expect(suggestTheme(meta, [chapterAt(0, "city"), chapterAt(1, "city")]).reason).toBe("2 of 2 chapters are in the city");
+    expect(suggestTheme(meta, [chapterAt(0, "desert")]).reason).toBe("1 of 1 chapter is in the desert");
+    expect(suggestTheme(meta, [chapterAt(0, "park"), chapterAt(1, "countryside")]).reason).toBe("2 of 2 chapters are in parks and open country");
     expect(suggestTheme(meta, []).id).toBe("garden");
+  });
+
+  it("starts a book for a pet who has died in Forget-Me-Not, unless its places speak much louder", () => {
+    const gone: BookMeta = { ...meta, stillHere: false };
+    const mixed = [chapterAt(0, "beach"), chapterAt(1, "home"), chapterAt(2, "park")];
+    expect(suggestTheme(gone, mixed)).toEqual({ id: "forgetmenot", reason: "A gentle look for remembering Biscuit" });
+    expect(suggestTheme(gone, []).id).toBe("forgetmenot");
+    // Half the book by the water is not enough to leave Forget-Me-Not…
+    expect(suggestTheme(gone, [chapterAt(0, "beach"), chapterAt(1, "home")]).id).toBe("forgetmenot");
+    // …two thirds and more is.
+    expect(suggestTheme(gone, [chapterAt(0, "beach"), chapterAt(1, "lake"), chapterAt(2, "home")])).toEqual({ id: "seaside", reason: "2 of 3 chapters are by the water" });
+    expect(suggestTheme(gone, [chapterAt(0, "snow")]).id).toBe("forgetmenot");
+    // A living pet never gets it unasked.
+    expect(suggestTheme(meta, mixed).id).not.toBe("forgetmenot");
+  });
+
+  it("reads lake and beach apart, counts the places and notices the tropics", () => {
+    const at = (index: number, scene: SceneId, city: string, country = "United States") => ({ ...chapterAt(index, scene, city), places: [{ city, region: "", country }] });
+    const signals = placeSignals([
+      at(0, "beach", "Cannon Beach"),
+      at(1, "lake", "Lake Tahoe"),
+      at(2, "beach", "Kaanapali", "Hawaii"),
+      at(3, "beach", "Cannon Beach"),
+      at(4, "city", "Seattle"),
+    ]);
+    expect(signals.total).toBe(5);
+    expect(signals.scenes.beach).toBe(3);
+    expect(signals.scenes.lake).toBe(1);
+    expect(signals.places).toBe(4);
+    expect(signals.tropicalBeaches).toBe(1);
+    // By latitude too, when the photographs carry one.
+    expect(placeSignals([at(0, "beach", "Somewhere")], { latitudeOf: () => 9.5 }).tropicalBeaches).toBe(1);
+    expect(placeSignals([at(0, "beach", "Somewhere")], { latitudeOf: () => 45.5 }).tropicalBeaches).toBe(0);
+    // A later theme plugs in a rule of its own: here, a road trip of many places.
+    const roadTrip = {
+      id: "desert" as const,
+      claim: (s: ReturnType<typeof placeSignals>) => (s.places >= 4 ? { count: s.places, reason: `${s.places} places in ${s.total} chapters`, strong: true } : null),
+    };
+    expect(suggestTheme(meta, [at(0, "home", "A"), at(1, "home", "B"), at(2, "home", "C"), at(3, "home", "D")], { rules: [roadTrip, ...SUGGESTION_RULES] })).toEqual({ id: "desert", reason: "4 places in 4 chapters" });
+    const lakeOnly = sceneRule("woodland", ["lake"], "on a lake");
+    expect(suggestTheme(meta, [at(0, "lake", "Tahoe"), at(1, "home", "Home")], { rules: [lakeOnly] }).reason).toBe("1 of 2 chapters are on a lake");
   });
 
   it("keeps the old designs' books looking as they did", () => {
@@ -554,6 +737,128 @@ describe("layouts that hold words", () => {
       expect(own).not.toMatch(/Back at the lake/);
       expect(written(base)).toMatch(/June 2019/);
       expect(isCaptionLayout(base.layoutId)).toBe(true);
+    }
+  });
+});
+
+describe("the book's own last line", () => {
+  const SHORT = "First to every door, still";
+  const LONG = "Thank you for every walk, every muddy paw and every warm evening by the fire, Biscuit";
+  const flat = (design: PageDesign) => wordsOf(design).replace(/\s+/g, " ");
+
+  for (const theme of THEMES) {
+    it(`prints it on ${theme}'s closing page and back cover, long or short, clear of everything`, { timeout: 30000 }, () => {
+      for (const line of [SHORT, LONG]) {
+        const { pages, contextFor, meta, chapters } = book(theme, { closingLine: `  ${line} ` });
+        const page = pages.find((entry) => entry.kind === "closing")!;
+        const design = designPage(page, contextFor(page));
+        expect(flat(design), theme).toContain(line);
+        expect(flat(design)).not.toMatch(/Always part of the story/);
+        const prints = design.prints.map((print) => printPolygon(print));
+        const ornaments = design.over.filter((shape): shape is OrnamentShape => shape.kind === "ornament").map((shape) => ornamentPolygon(shape));
+        for (const block of design.texts) {
+          const polygon = textPolygon(block);
+          if (!polygon) continue;
+          expect(insidePage(polygon, SAFE), `${theme}: ${block.paragraphs[0]?.text}`).toBe(true);
+          for (const other of [...prints, ...ornaments]) expect(polygonsTouch(polygon, other, 0), `${theme} ${line.length}`).toBe(false);
+        }
+        for (const lines of design.texts.map((block) => layoutTextBlock(block).lines)) {
+          for (const entry of lines) expect(entry.size).toBeGreaterThanOrEqual(FACES[entry.font].minSize - 1e-6);
+        }
+        // The back cover, with places on it and without.
+        for (const back of [designBackCover(coverContext({ meta, chapters })), designBackCover(coverContext({ meta, chapters: [] }))]) {
+          expect(flat(back), theme).toContain(line);
+          const start = line.split(" ").slice(0, 2).join(" ");
+          const own = back.texts.find((block) => layoutTextBlock(block).lines.map((entry) => entry.text).join(" ").includes(start))!;
+          expect(own, theme).toBeTruthy();
+          const mine = textPolygon(own)!;
+          for (const other of back.texts) {
+            const polygon = other === own ? null : textPolygon(other);
+            if (polygon) expect(polygonsTouch(mine, polygon, 0), theme).toBe(false);
+          }
+          for (const arc of back.arcs ?? []) expect(polygonsTouch(arcPolygon(arc), mine, 0), theme).toBe(false);
+        }
+      }
+      // Without one, the standing line.
+      const { pages, contextFor } = book(theme);
+      const page = pages.find((entry) => entry.kind === "closing")!;
+      expect(flat(designPage(page, contextFor(page)))).toMatch(/Always part of the story/);
+    });
+  }
+
+  it("keeps a full back cover's postmarks above the line", () => {
+    for (const theme of DECORATED) {
+      const { meta } = book(theme, { closingLine: "Thank you for every walk, every muddy paw and every warm evening by the fire" });
+      const chapters = Array.from({ length: 9 }, (_, index) => chapterAt(index, "beach", `Town ${index + 1}`));
+      const back = designBackCover(coverContext({ meta, chapters }));
+      const line = back.texts.find((block) => block.paragraphs[0]?.text.startsWith("Thank you"))!;
+      for (const arc of back.arcs ?? []) expect(polygonsTouch(arcPolygon(arc), textPolygon(line)!, 0), theme).toBe(false);
+    }
+  });
+});
+
+describe("captions on pages of photographs alone", () => {
+  const CAPTION = "Asleep in the sun by the back door, exactly where he always is";
+  const photoOnly = PHOTO_LAYOUTS.filter((spec) => !isCaptionLayout(spec.id));
+
+  for (const theme of THEMES) {
+    it(`prints the page's line in ${theme}, with its date, clear of the photographs`, { timeout: 30000 }, () => {
+      const { contextFor } = book(theme);
+      for (const spec of photoOnly) {
+        for (const chapter of [0, 1]) {
+          const base = { ...photoPage(spec, chapter), pageNumber: 4 + chapter * 3 };
+          const design = designPage({ ...base, caption: CAPTION }, contextFor(base));
+          const words = wordsOf(design).replace(/\s+/g, " ");
+          expect(words, `${theme} ${spec.id}`).toContain(CAPTION);
+          const dated = /june 2019/i.test(words) || design.prints.some((print) => print.caption === "June 2019");
+          expect(dated, `${theme} ${spec.id}`).toBe(true);
+          expect(design.prints.map((print) => print.photoId)).toEqual(base.photoIds);
+          const prints = design.prints.map((print) => printPolygon(print));
+          for (const block of design.texts) {
+            const polygon = textPolygon(block);
+            if (!polygon) continue;
+            expect(insidePage(polygon, SAFE), `${theme} ${spec.id}`).toBe(true);
+            for (const print of prints) expect(polygonsTouch(polygon, print, 0), `${theme} ${spec.id}`).toBe(false);
+          }
+          // An empty caption still prints just the date.
+          const plain = designPage({ ...base, caption: "  " }, contextFor(base));
+          expect(wordsOf(plain)).not.toContain("Asleep");
+          if (DECORATED.includes(theme)) {
+            expect(/june 2019/i.test(wordsOf(plain)) || plain.prints.some((print) => print.caption === "June 2019"), `${theme} ${spec.id} ${chapter}`).toBe(true);
+          }
+        }
+      }
+    });
+  }
+});
+
+describe("a line for each photograph of a pair", () => {
+  const FIRST = "Nose deep in the tide pool";
+  const SECOND = "Then fast asleep on the warm sand";
+  const pairs = PHOTO_LAYOUTS.filter((spec) => isCaptionLayout(spec.id) && spec.photoCount === 2);
+
+  it("sets each line beside its own photograph, in every theme", () => {
+    expect(pairs.length).toBe(3);
+    for (const theme of THEMES) {
+      const { contextFor } = book(theme);
+      for (const spec of pairs) {
+        for (const chapter of [0, 1, 2]) {
+          const base = photoPage(spec, chapter);
+          const page = { ...base, caption: "A line about the pair", notes: [FIRST, SECOND], aiNotes: [true, true] };
+          const design = designPage(page, contextFor(page));
+          const centreOf = (text: string) => {
+            const block = design.texts.find((entry) => layoutTextBlock(entry).lines.map((line) => line.text).join(" ").includes(text.split(" ")[0]!))!;
+            expect(block, `${theme} ${spec.id} ${text}`).toBeTruthy();
+            return { x: block.x + block.w / 2, y: block.y + block.h / 2 };
+          };
+          const near = (at: { x: number; y: number }, index: number) => Math.hypot(at.x - design.prints[index]!.cx, at.y - design.prints[index]!.cy);
+          const first = centreOf(FIRST);
+          const second = centreOf(SECOND);
+          expect(near(first, 0), `${theme} ${spec.id}`).toBeLessThan(near(first, 1));
+          expect(near(second, 1), `${theme} ${spec.id}`).toBeLessThan(near(second, 0));
+          expect(wordsOf(design)).not.toMatch(/A line about the pair/);
+        }
+      }
     }
   });
 });

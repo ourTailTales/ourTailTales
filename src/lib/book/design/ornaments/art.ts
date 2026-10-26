@@ -129,7 +129,17 @@ export type ArtDef = {
   ink: { x: number; y: number; w: number; h: number };
   /** Every role the layers paint with, for cache keys. */
   roles: readonly TintRole[];
+  /**
+   * Where a label's words go, in the art's own units — the writing area of
+   * a luggage tag, a pennant, a cloud label. A design fills one with
+   * `labelBlock` (`geometry.ts`), which turns and mirrors it with the
+   * placement.
+   */
+  textBoxes?: Readonly<Record<string, TextBox>>;
 };
+
+/** A label's writing area, in its art's units: top-left, size, and a turn about its own centre. */
+export type TextBox = { x: number; y: number; w: number; h: number; rotation?: number };
 
 /* ------------------------------ the builder ------------------------------ */
 
@@ -212,16 +222,36 @@ export class Pen {
 
 /* ------------------------------ the registry ------------------------------ */
 
-type Builder = { w: number; h: number; draw: (pen: Pen) => void };
+type Builder = { w: number; h: number; draw: (pen: Pen) => void; textBoxes?: Readonly<Record<string, TextBox>> };
 
 const BUILDERS = new Map<string, Builder>();
 const BUILT = new Map<string, ArtDef>();
 
-/** Adds a drawing to the library. Built lazily, the first time a page asks for it. */
-export function defineArt(id: string, w: number, h: number, draw: (pen: Pen) => void): string {
+/**
+ * Adds a drawing to the library. Built lazily, the first time a page asks
+ * for it. A label passes its writing areas as `textBoxes`.
+ */
+export function defineArt(
+  id: string,
+  w: number,
+  h: number,
+  draw: (pen: Pen) => void,
+  options: { textBoxes?: Readonly<Record<string, TextBox>> } = {},
+): string {
   if (BUILDERS.has(id)) throw new Error(`Ornament ${id} is defined twice.`);
-  BUILDERS.set(id, { w, h, draw });
+  BUILDERS.set(id, { w, h, draw, ...(options.textBoxes ? { textBoxes: options.textBoxes } : {}) });
   return id;
+}
+
+/**
+ * Gives a drawing already in the library its writing areas — for labels
+ * defined in a file that predates them.
+ */
+export function setTextBoxes(id: string, textBoxes: Readonly<Record<string, TextBox>>): void {
+  const builder = BUILDERS.get(id);
+  if (!builder) throw new Error(`No ornament called ${id}.`);
+  builder.textBoxes = { ...builder.textBoxes, ...textBoxes };
+  BUILT.delete(id);
 }
 
 export function hasArt(id: string): boolean {
@@ -240,6 +270,7 @@ export function artOf(id: string): ArtDef {
   const pen = new Pen();
   builder.draw(pen);
   def = finish(id, builder.w, builder.h, pen.layers);
+  if (builder.textBoxes) def = { ...def, textBoxes: builder.textBoxes };
   BUILT.set(id, def);
   return def;
 }
@@ -250,32 +281,47 @@ function finish(id: string, w: number, h: number, layers: ArtLayer[]): ArtDef {
   let maxX = -Infinity;
   let maxY = -Infinity;
   const roles = new Set<TintRole>();
-  let clipDepth = 0;
+  // Ink under a clip lands only inside the clip, so a clipped layer counts
+  // no further than its clip's outline: long hatching cut to a body does not
+  // inflate the box the placer keeps clear.
+  const clips: { x: number; y: number; w: number; h: number }[] = [];
   for (const layer of layers) {
     if (layer.kind === "clip") {
-      clipDepth += 1;
+      const box = pathBounds(normalizePath(layer.d));
+      const outer = clips[clips.length - 1];
+      clips.push(outer ? intersect(box, outer) : box);
       continue;
     }
     if (layer.kind === "unclip") {
-      clipDepth -= 1;
+      clips.pop();
       continue;
     }
     for (const paint of [layer.fill, layer.stroke]) {
       if (paint && !paint.startsWith("#")) roles.add(paint as TintRole);
     }
-    // Ink under a clip is bounded by the clip; the clip's own outline is
-    // counted from the shapes it holds, which is conservative enough.
-    void clipDepth;
-    const box = pathBounds(normalizePath(layer.d));
     const pad = layer.stroke ? (layer.width ?? 1) / 2 : 0;
-    minX = Math.min(minX, box.x - pad);
-    minY = Math.min(minY, box.y - pad);
-    maxX = Math.max(maxX, box.x + box.w + pad);
-    maxY = Math.max(maxY, box.y + box.h + pad);
+    const raw = pathBounds(normalizePath(layer.d));
+    let box = { x: raw.x - pad, y: raw.y - pad, w: raw.w + pad * 2, h: raw.h + pad * 2 };
+    const clip = clips[clips.length - 1];
+    if (clip) box = intersect(box, clip);
+    if (box.w <= 0 || box.h <= 0) continue;
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.w);
+    maxY = Math.max(maxY, box.y + box.h);
   }
   const ink =
     minX === Infinity ? { x: 0, y: 0, w, h } : { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   return { id, w, h, layers, ink, roles: [...roles].sort() };
+}
+
+function intersect(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+): { x: number; y: number; w: number; h: number } {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return { x, y, w: Math.min(a.x + a.w, b.x + b.w) - x, h: Math.min(a.y + a.h, b.y + b.h) - y };
 }
 
 /* ------------------------------ painting ------------------------------ */
@@ -294,19 +340,46 @@ export function tintKey(def: ArtDef, tint: Tint): string {
 export const STICKER_EDGE = 7;
 
 /**
- * The die-cut edge behind a sticker: every filled shape again, in white,
- * with a thick white stroke — and under that, a faint offset copy for the
- * lift. Flat layers, so the print file draws exactly what the screen does.
+ * The die-cut edge behind a sticker: every filled shape again in white with
+ * a thick white stroke, every stroked line again thicker in white — and
+ * under that, a faint offset copy for the lift. Shapes drawn under a clip
+ * are cut out by the clip, so the clip's own outline stands in for them:
+ * the edge follows what is seen, never past it. Flat layers, so the print
+ * file draws exactly what the screen does.
  */
 export function stickerBacking(def: ArtDef): ArtLayer[] {
   const edge = (STICKER_EDGE * def.w) / 100;
   const shadow: ArtLayer[] = [];
   const white: ArtLayer[] = [];
   const offset = translateLayer(def.w * 0.012, def.w * 0.02);
+  const add = (d: string, filled: boolean, width: number) => {
+    shadow.push({
+      kind: "shape",
+      d: offset(d),
+      ...(filled ? { fill: "#4a3a30" as Paint, op: 0.16 } : {}),
+      stroke: "#4a3a30",
+      sop: 0.16,
+      width: width + edge * 2,
+      join: "round",
+      cap: "round",
+    });
+    white.push({ kind: "shape", d, ...(filled ? { fill: "#ffffff" as Paint } : {}), stroke: "#ffffff", width: width + edge * 2, join: "round", cap: "round" });
+  };
+  let depth = 0;
   for (const layer of def.layers) {
-    if (layer.kind !== "shape" || !layer.fill) continue;
-    shadow.push({ kind: "shape", d: offset(layer.d), fill: "#4a3a30", op: 0.16, stroke: "#4a3a30", sop: 0.16, width: edge * 2, join: "round" });
-    white.push({ kind: "shape", d: layer.d, fill: "#ffffff", stroke: "#ffffff", width: edge * 2, join: "round" });
+    if (layer.kind === "clip") {
+      if (depth === 0) add(layer.d, true, 0);
+      depth += 1;
+      continue;
+    }
+    if (layer.kind === "unclip") {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (depth > 0) continue;
+    // A see-through silhouette (op 0) is drawn only to shape the edge.
+    if (layer.fill) add(layer.d, true, layer.stroke ? (layer.width ?? 0) : 0);
+    else if (layer.stroke) add(layer.d, false, layer.width ?? 1);
   }
   return [...shadow, ...white];
 }

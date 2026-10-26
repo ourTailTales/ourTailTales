@@ -165,6 +165,16 @@ export class Decorator {
           const lean = 180 + between(this.random, 0.2, 1) * tilt * inX;
           attempts.push(this.shape(item, x0 + inX * (along + size * 0.3), -0.012 + h / 2, size, lean, inX > 0, true));
         }
+      } else if (item.spot === "hang") {
+        if (y0 !== 0) return false;
+        const centres = [0.04, 0.1, 0.18].map((along) => x0 + inX * (along + size * 0.5));
+        centres.push(0.5);
+        for (const cx of centres) {
+          attempts.push(this.shape(item, cx, -0.008 + h / 2, size, between(this.random, -1, 1) * Math.min(tilt, 4), inX < 0, true));
+        }
+      } else if (item.spot === "band") {
+        const top = (item.edge ?? (y0 === 0 ? "top" : "bottom")) === "top";
+        attempts.push(this.shape(item, 0.5, top ? -0.012 + h / 2 : 1.012 - h / 2, size, 0, inX < 0, true));
       } else {
         for (const reach of [0.3, 0.24, 0.17, 0.1]) {
           const rotation = between(this.random, -25, 25) + (corner === 1 || corner === 2 ? 90 : 0) * (this.random() < 0.5 ? 1 : 0);

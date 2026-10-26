@@ -56,15 +56,22 @@ export function CoverFrontArt({
   meta,
   photoUrl,
   chapters,
+  photos,
 }: {
   meta?: BookMeta;
   photoUrl?: string | null;
   /** The book's chapters, for the theme it is in when the owner has not chosen one. */
   chapters?: readonly Chapter[];
+  /**
+   * The book's photographs, so a themed cover cuts its frame to the cover
+   * photograph's own shape — as the print file does.
+   */
+  photos?: readonly PhotoAsset[];
 }) {
+  const byId = useMemo(() => (photos ? new Map(photos.map((photo) => [photo.id, photo])) : undefined), [photos]);
   const themed = useMemo(
-    () => (meta && photoUrl ? designFrontCover(coverContext({ meta, chapters })) : null),
-    [meta, chapters, photoUrl],
+    () => (meta && photoUrl ? designFrontCover(coverContext({ meta, chapters, photos: byId })) : null),
+    [meta, chapters, photoUrl, byId],
   );
   const imageFor = useCallback(() => photoUrl ?? null, [photoUrl]);
   if (themed) {

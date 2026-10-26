@@ -1,10 +1,10 @@
-import { lineAt } from "@/lib/book/design/common";
+import { closingLineOf, fittedWords, lineAt } from "@/lib/book/design/common";
 import { designScrapbookBack, designScrapbookCover, placesVisited } from "@/lib/book/design/designs/scrapbook";
-import { themeOf } from "@/lib/book/design/index";
+import { aspectOfPhoto, themeOf } from "@/lib/book/design/index";
 import { emptyDesign, photoCaption, type DesignContext, type PageDesign } from "@/lib/book/design/primitives";
 import { isDecorated } from "@/lib/book/design/theme";
+import { isScrapbookTheme } from "@/lib/book/design/designs/registry";
 import { DEFAULT_COVER_LAYOUT } from "@/lib/book/coverLayouts";
-import { CLOSING_LINE } from "@/lib/book/pagination";
 import { resolvePalette } from "@/lib/book/palette";
 import { brand } from "@/lib/brand";
 import type { BookMeta, Chapter } from "@/types/book";
@@ -15,7 +15,11 @@ import type { PhotoAsset } from "@/types/photo";
  *
  * A scrapbook-theme book wears its theme on the front: the cover photograph
  * in a floral arch (Garden Party), a postcard snapshot over the shore
- * (Seaside Summer), a stitched round patch among ferns (Cozy Woodland). That
+ * (Seaside Summer), a stitched round patch among ferns (Cozy Woodland), a
+ * torn kraft print among poppies (Wildflower Meadow), a pine wreath in the
+ * snow (Cozy Winter), a shop window under an awning (Café in the City), an
+ * arch against a big soft sun (Desert Bloom), a ring of forget-me-nots under
+ * a faint rainbow (Forget-Me-Not). That
  * is what the cover's first style, "Classic", now means for those books; the
  * other styles the cover editor offers are the owner's choice and are drawn
  * as they always were (`cover-pdf.ts`, `CoverLayoutChrome`), as is every
@@ -42,6 +46,7 @@ export function coverContext(args: {
     chapters,
     palette: resolvePalette(meta),
     orientationOf: (id) => photos?.get(id)?.orientation,
+    aspectOf: (id) => aspectOfPhoto(photos?.get(id)),
     captionOf: (id) => photoCaption(photos?.get(id)?.capturedAt),
   };
   return { ...context, theme: themeOf(context) };
@@ -57,14 +62,14 @@ export function hasThemedFront(context: DesignContext): boolean {
 export function designFrontCover(context: DesignContext): PageDesign | null {
   if (!hasThemedFront(context)) return null;
   const theme = themeOf(context);
-  if (theme !== "garden" && theme !== "seaside" && theme !== "woodland") return null;
+  if (!isScrapbookTheme(theme)) return null;
   return designScrapbookCover(theme, context);
 }
 
 /** The back cover: the places they've been, the closing line and the colophon. */
 export function designBackCover(context: DesignContext): PageDesign {
   const theme = themeOf(context);
-  if (theme === "garden" || theme === "seaside" || theme === "woodland") return designScrapbookBack(theme, context);
+  if (isScrapbookTheme(theme)) return designScrapbookBack(theme, context);
   return cleanBack(context);
 }
 
@@ -75,16 +80,21 @@ function cleanBack(context: DesignContext): PageDesign {
   const places = placesVisited(context.chapters ?? []).slice(0, 10);
   const bold = themeOf(context) === "bold";
   design.texts.push(
-    lineAt({
-      baseline: places.length > 0 ? 0.36 : 0.48,
-      x: 0.12,
+    fittedWords({
       paragraph: {
-        text: `“${CLOSING_LINE}”`,
+        text: `“${closingLineOf(context.meta)}”`,
         font: bold ? "displayBold" : "serifItalic",
         size: bold ? 20 : 22,
         color: palette.ink,
         align: "center",
       },
+      minSize: 13,
+      x: 0.12,
+      w: 0.76,
+      // Above the rule and the places; on its own, the middle of the page.
+      centre: places.length > 0 ? 0.33 : 0.47,
+      room: places.length > 0 ? 0.16 : 0.3,
+      maxLines: 3,
     }),
   );
   if (places.length > 0) {

@@ -58,6 +58,23 @@ export const FONT_FILES = {
   /* Clean Classic */
   jost: "Jost-Regular.ttf",
   jostMedium: "Jost-Medium.ttf",
+  /* Wildflower Meadow */
+  dmSerif: "DMSerifDisplay-Regular.ttf",
+  sacramento: "Sacramento-Regular.ttf",
+  indieFlower: "IndieFlower-Regular.ttf",
+  /* Cozy Winter */
+  sniglet: "Sniglet-ExtraBold.ttf",
+  cookie: "Cookie-Regular.ttf",
+  mali: "Mali-Medium.ttf",
+  /* Café in the City */
+  pinyon: "PinyonScript-Regular.ttf",
+  /* Desert Bloom */
+  shrikhand: "Shrikhand-Regular.ttf",
+  patrickHand: "PatrickHand-Regular.ttf",
+  alegreyaSans: "AlegreyaSans-Regular.ttf",
+  alegreyaSansItalic: "AlegreyaSans-Italic.ttf",
+  /* Forget-Me-Not */
+  greatVibes: "GreatVibes-Regular.ttf",
 } as const;
 
 export type FontRoleName = keyof typeof FONT_FILES;

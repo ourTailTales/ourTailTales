@@ -408,6 +408,29 @@ export function garland(pen: Pen, W: number, seed = 1): void {
   }
 }
 
+/** Rose petals — round, notched at the tip — with leaves and lilac buds, scattered over a 600 box. */
+function petalDrift(pen: Pen, seed: number): void {
+  const random = artRandom(seed);
+  for (let i = 0; i < 42; i += 1) {
+    const x = 14 + random() * 572;
+    const y = 14 + random() * 572;
+    const r = 7 + random() * 7;
+    const a = random() * 360;
+    if (i % 4 === 3) {
+      pen.at(x, y, a, () => pen.path(leafPath(r * 1.6, r * 0.8, seed + i), { fill: "leafLight", op: 0.55 }));
+    } else if (i % 5 === 4) {
+      pen.circle(x, y, 2.4, { fill: "lilac", op: 0.6 });
+    } else {
+      pen.at(x, y, a, () =>
+        pen.path(`M0 ${f(r)} C${f(-r * 1.1)} ${f(r * 0.2)} ${f(-r * 0.8)} ${f(-r)} ${f(-r * 0.15)} ${f(-r * 0.75)} L0 ${f(-r * 0.45)} L${f(r * 0.15)} ${f(-r * 0.75)} C${f(r * 0.8)} ${f(-r)} ${f(r * 1.1)} ${f(r * 0.2)} 0 ${f(r)}Z`, {
+          fill: i % 3 ? "petalLight" : "petal",
+          op: 0.6,
+        }),
+      );
+    }
+  }
+}
+
 /* ------------------------------ the library ------------------------------ */
 
 export const GARDEN = {
@@ -456,6 +479,8 @@ export const GARDEN = {
   }),
   /** A soft wash of colour to set something on, 200 × 160. */
   wash: defineArt("wash", 200, 160, (pen) => pen.washBlob(100, 80, 92, 70, "petalLight", 21, 0.8)),
+  /** Rose petals and tiny leaves drifting over a page, 600 box. */
+  gardenPetals: defineArt("garden-petals", 600, 600, (pen) => petalDrift(pen, 7)),
   washLeaf: defineArt("wash-green", 200, 160, (pen) => pen.washBlob(100, 80, 92, 70, "leafLight", 9, 0.45)),
 };
 

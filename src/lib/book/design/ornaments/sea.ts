@@ -227,6 +227,8 @@ export function shore(pen: Pen): void {
 }
 
 export const SEA = {
+  seaWash: defineArt("sea-wash", 200, 160, (pen) => pen.washBlob(100, 80, 92, 70, "sea", 31, 0.4)),
+  sandWash: defineArt("sand-wash", 200, 160, (pen) => pen.washBlob(100, 80, 92, 70, "sand", 33, 0.8)),
   scallop: defineArt("scallop", 100, 100, (pen) => scallop(pen)),
   auger: defineArt("auger", 100, 100, (pen) => auger(pen)),
   starfish: defineArt("starfish", 100, 100, (pen) => starfish(pen)),
