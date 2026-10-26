@@ -1,7 +1,7 @@
 import * as fontkit from "fontkit";
 import { StandardFonts, type PDFDocument, type PDFFont } from "pdf-lib";
 
-import { FONT_FILES, type FontFile } from "@/lib/book/font-files";
+import { FONT_FILES, type FontFile, type FontRoleName } from "@/lib/book/font-files";
 import type { CoverFontId } from "@/types/book";
 
 /**
@@ -25,7 +25,7 @@ import type { CoverFontId } from "@/types/book";
  * through `embedded`; a print file must not, and `prepareOrder` refuses one.
  */
 
-export { FONT_FILES, type FontFile } from "@/lib/book/font-files";
+export { FONT_FILES, type FontFile, type FontRoleName } from "@/lib/book/font-files";
 
 type FontLoader = (file: FontFile) => Promise<Uint8Array>;
 
@@ -56,29 +56,45 @@ function fontBytes(file: FontFile): Promise<Uint8Array> {
   return pending;
 }
 
+/**
+ * The book's faces, embedded into one PDF on demand.
+ *
+ * A book uses five or six of the thirty-odd faces the themes draw on, and
+ * every face pdf-lib is handed ends up in the file whether a letter of it
+ * is set or not. So nothing is embedded up front: the renderer asks for the
+ * faces a page sets (`load`) before drawing it, and reads them back by name
+ * (`face`). The named members are the faces the cover, the spine and the
+ * notice pages set directly; reading one that was never loaded is a bug and
+ * says so.
+ */
 export type BookFonts = {
-  /** Caveat — captions, the title page, handwritten lines. */
-  hand: PDFFont;
-  handBold: PDFFont;
-  /** Cormorant Garamond — titles and running text. */
-  serif: PDFFont;
-  serifItalic: PDFFont;
-  serifBold: PDFFont;
-  merienda: PDFFont;
-  meriendaBold: PDFFont;
-  playfair: PDFFont;
-  playfairBold: PDFFont;
-  /** Arimo, Helvetica's widths — small tracked labels, the imprint, Modern's text. */
-  sans: PDFFont;
-  sansBold: PDFFont;
-  /** Inter — only the cover name, when the customer picks "Inter". */
-  inter: PDFFont;
-  interBold: PDFFont;
   /**
-   * False when the real faces could not be loaded and these are stand-ins:
-   * the standard fonts, which a PDF names but never carries.
+   * False when a real face could not be loaded and a standard font stands in:
+   * one a PDF names but never carries. A preview can live with that; a print
+   * file cannot, and `prepareOrder` refuses one.
    */
-  embedded: boolean;
+  readonly embedded: boolean;
+  /** Embeds these faces, once each, however often asked. */
+  load(names: Iterable<FontRoleName>): Promise<void>;
+  /** A loaded face. */
+  face(name: FontRoleName): PDFFont;
+  /** Caveat — captions, handwritten lines. */
+  readonly hand: PDFFont;
+  readonly handBold: PDFFont;
+  /** Cormorant Garamond — titles, the spine and running text. */
+  readonly serif: PDFFont;
+  readonly serifItalic: PDFFont;
+  readonly serifBold: PDFFont;
+  readonly merienda: PDFFont;
+  readonly meriendaBold: PDFFont;
+  readonly playfair: PDFFont;
+  readonly playfairBold: PDFFont;
+  /** Arimo, Helvetica's widths — small tracked labels, the imprint, Bold's text. */
+  readonly sans: PDFFont;
+  readonly sansBold: PDFFont;
+  /** Inter — only the cover name, when the customer picks "Inter". */
+  readonly inter: PDFFont;
+  readonly interBold: PDFFont;
 };
 
 /**
@@ -123,7 +139,7 @@ const fontkitForPdfLib = {
   },
 };
 
-const documentFonts = new WeakMap<PDFDocument, Promise<BookFonts>>();
+const documentFonts = new WeakMap<PDFDocument, BookFonts>();
 
 /**
  * The parsed face behind each embedded font, kept so `drawable` can ask it
@@ -144,37 +160,85 @@ function parsedFace(file: FontFile, bytes: Uint8Array): fontkit.Font {
   return face;
 }
 
-/** Every face the book uses, embedded into `pdf` once however often asked. */
-export function loadBookFonts(pdf: PDFDocument): Promise<BookFonts> {
+/**
+ * The book's fonts for `pdf`: one set per document, embedding each face the
+ * first time it is loaded. `initial` faces are loaded before it returns.
+ */
+export async function loadBookFonts(
+  pdf: PDFDocument,
+  initial: Iterable<FontRoleName> = [],
+): Promise<BookFonts> {
   let fonts = documentFonts.get(pdf);
   if (!fonts) {
-    fonts = embedBookFonts(pdf);
+    fonts = bookFontsFor(pdf);
     documentFonts.set(pdf, fonts);
   }
+  await fonts.load(initial);
   return fonts;
 }
 
 /**
- * Whether every font file can be fetched right now. Checked before a print
- * render starts, so an order made offline fails in a second rather than
- * after a minute of laying out pages it would then refuse to send.
+ * Whether the font files can be fetched right now — every face the book can
+ * use, or the ones named. Checked before a print render starts, so an order
+ * made offline fails in a second rather than after a minute of laying out
+ * pages it would then refuse to send.
  */
-export async function bookFontsAvailable(): Promise<boolean> {
+export async function bookFontsAvailable(names?: Iterable<FontRoleName>): Promise<boolean> {
+  const wanted = names ? [...names] : (Object.keys(FONT_FILES) as FontRoleName[]);
   try {
-    await Promise.all(Object.values(FONT_FILES).map((file) => fontBytes(file)));
+    await Promise.all(wanted.map((name) => fontBytes(FONT_FILES[name])));
     return true;
   } catch {
     return false;
   }
 }
 
-async function embedBookFonts(pdf: PDFDocument): Promise<BookFonts> {
-  try {
-    pdf.registerFontkit(fontkitForPdfLib as unknown as Parameters<PDFDocument["registerFontkit"]>[0]);
-    // Ligatures off: fontkit lays "Th" and "fi" out as one ligature glyph,
-    // and pdf-lib, which measures and encodes text a character at a time,
-    // then loses a letter of each pair ("The" printed as "T e").
-    const embed = async (file: FontFile): Promise<PDFFont> => {
+const LEGACY_NAMES = [
+  "hand",
+  "handBold",
+  "serif",
+  "serifItalic",
+  "serifBold",
+  "merienda",
+  "meriendaBold",
+  "playfair",
+  "playfairBold",
+  "sans",
+  "sansBold",
+  "inter",
+  "interBold",
+] as const satisfies readonly FontRoleName[];
+
+/** The standard font that stands in for a face that would not load. */
+function standardFor(name: FontRoleName): StandardFonts {
+  if (name === "sansBold" || name === "interBold" || name === "quicksandBold" || name === "alegreyaSC" || name === "jostMedium") {
+    return StandardFonts.HelveticaBold;
+  }
+  if (name === "sans" || name === "inter" || name === "quicksand" || name === "jost") return StandardFonts.Helvetica;
+  if (name === "courierBold") return StandardFonts.CourierBold;
+  if (name === "serif" || name === "lora" || name === "alegreya" || name === "playfair") return StandardFonts.TimesRoman;
+  if (name === "serifBold" || name === "playfairBold" || name === "youngSerif" || name === "alfaSlab") return StandardFonts.TimesRomanBold;
+  return StandardFonts.TimesRomanItalic;
+}
+
+function bookFontsFor(pdf: PDFDocument): BookFonts {
+  const loaded = new Map<FontRoleName, Promise<PDFFont>>();
+  const ready = new Map<FontRoleName, PDFFont>();
+  let embedded = true;
+  let registered = false;
+
+  // Ligatures off: fontkit lays "Th" and "fi" out as one ligature glyph,
+  // and pdf-lib, which measures and encodes text a character at a time,
+  // then loses a letter of each pair ("The" printed as "T e"). Contextual
+  // alternates off too, for the same reason — and the screen turns them off
+  // to match (`PageCanvas`).
+  const embed = async (name: FontRoleName): Promise<PDFFont> => {
+    try {
+      if (!registered) {
+        pdf.registerFontkit(fontkitForPdfLib as unknown as Parameters<PDFDocument["registerFontkit"]>[0]);
+        registered = true;
+      }
+      const file = FONT_FILES[name];
       const bytes = await fontBytes(file);
       const font = await pdf.embedFont(bytes, {
         subset: true,
@@ -182,68 +246,67 @@ async function embedBookFonts(pdf: PDFDocument): Promise<BookFonts> {
       });
       facesOf.set(font, parsedFace(file, bytes));
       return font;
-    };
+    } catch {
+      embedded = false;
+      return pdf.embedFont(standardFor(name));
+    }
+  };
 
-    return {
-      hand: await embed(FONT_FILES.hand),
-      handBold: await embed(FONT_FILES.handBold),
-      serif: await embed(FONT_FILES.serif),
-      serifItalic: await embed(FONT_FILES.serifItalic),
-      serifBold: await embed(FONT_FILES.serifBold),
-      merienda: await embed(FONT_FILES.merienda),
-      meriendaBold: await embed(FONT_FILES.meriendaBold),
-      playfair: await embed(FONT_FILES.playfair),
-      playfairBold: await embed(FONT_FILES.playfairBold),
-      sans: await embed(FONT_FILES.sans),
-      sansBold: await embed(FONT_FILES.sansBold),
-      inter: await embed(FONT_FILES.inter),
-      interBold: await embed(FONT_FILES.interBold),
-      embedded: true,
-    };
-  } catch {
-    const sans = await pdf.embedFont(StandardFonts.Helvetica);
-    const sansBold = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const serif = await pdf.embedFont(StandardFonts.TimesRoman);
-    const serifItalic = await pdf.embedFont(StandardFonts.TimesRomanItalic);
-    const serifBold = await pdf.embedFont(StandardFonts.TimesRomanBold);
-    return {
-      hand: serifItalic,
-      handBold: serifItalic,
-      serif,
-      serifItalic,
-      serifBold,
-      merienda: serifItalic,
-      meriendaBold: serifItalic,
-      playfair: serif,
-      playfairBold: serifBold,
-      sans,
-      sansBold,
-      inter: sans,
-      interBold: sansBold,
-      embedded: false,
-    };
+  const face = (name: FontRoleName): PDFFont => {
+    const font = ready.get(name);
+    if (!font) throw new Error(`The ${name} face was used before it was loaded.`);
+    return font;
+  };
+
+  const fonts = {
+    get embedded() {
+      return embedded;
+    },
+    async load(names: Iterable<FontRoleName>) {
+      const wanted = [...new Set(names)];
+      await Promise.all(
+        wanted.map(async (name) => {
+          let pending = loaded.get(name);
+          if (!pending) {
+            pending = embed(name);
+            loaded.set(name, pending);
+          }
+          ready.set(name, await pending);
+        }),
+      );
+    },
+    face,
+  } as BookFonts;
+  for (const name of LEGACY_NAMES) {
+    Object.defineProperty(fonts, name, { get: () => face(name), enumerable: true });
+  }
+  return fonts;
+}
+
+/** The face file behind each of the cover editor's name fonts. */
+export function coverNameFace(fontId: CoverFontId, bold: boolean): FontRoleName {
+  switch (fontId) {
+    case "sans":
+      return bold ? "interBold" : "inter";
+    case "display":
+      return bold ? "meriendaBold" : "merienda";
+    case "caveat":
+      return bold ? "handBold" : "hand";
+    case "playfair":
+      return bold ? "playfairBold" : "playfair";
+    case "cover":
+    default:
+      return bold ? "serifBold" : "serif";
   }
 }
 
-/** The cover editor's five name fonts, as the real embedded faces. */
+/** The cover editor's five name fonts, as the real embedded faces (load `coverNameFace` first). */
 export function coverNameFont(
   fontId: CoverFontId,
   fonts: BookFonts,
   bold: boolean,
 ): PDFFont {
-  switch (fontId) {
-    case "sans":
-      return bold ? fonts.interBold : fonts.inter;
-    case "display":
-      return bold ? fonts.meriendaBold : fonts.merienda;
-    case "caveat":
-      return bold ? fonts.handBold : fonts.hand;
-    case "playfair":
-      return bold ? fonts.playfairBold : fonts.playfair;
-    case "cover":
-    default:
-      return bold ? fonts.serifBold : fonts.serif;
-  }
+  return fonts.face(coverNameFace(fontId, bold));
 }
 
 /**

@@ -60,21 +60,37 @@ function meanPoint(points: GeoPoint[]): GeoPoint {
   return { lat: total.lat / points.length, lng: total.lng / points.length };
 }
 
-/** Season and time-of-day patterns, described without inventing events. */
-export function describeSeasons(timestamps: number[]): string[] {
+export type Season = "spring" | "summer" | "autumn" | "winter";
+
+/**
+ * The season a month falls in, where the photograph was taken.
+ *
+ * `month` is 0-based, as `Date#getMonth` gives it. South of the equator the
+ * seasons run six months apart from the north — a July photograph in Sydney
+ * is a winter one — so a latitude below zero turns the calendar round. With
+ * no latitude the book assumes the north, which is where it was before it
+ * knew to ask.
+ */
+export function seasonOfMonth(month: number, latitude?: number | null): Season {
+  const shifted = latitude !== undefined && latitude !== null && latitude < 0 ? (month + 6) % 12 : month;
+  if (shifted <= 1 || shifted === 11) return "winter";
+  if (shifted <= 4) return "spring";
+  if (shifted <= 7) return "summer";
+  return "autumn";
+}
+
+/**
+ * Season and time-of-day patterns, described without inventing events.
+ *
+ * Pass the latitude the photographs were taken at (a chapter's place
+ * centroid is plenty) so a southern-hemisphere summer is called summer.
+ */
+export function describeSeasons(timestamps: number[], latitude?: number | null): string[] {
   if (timestamps.length === 0) return [];
 
   const seasons = new Map<string, number>();
   for (const time of timestamps) {
-    const month = new Date(time).getMonth();
-    const season =
-      month <= 1 || month === 11
-        ? "winter"
-        : month <= 4
-          ? "spring"
-          : month <= 7
-            ? "summer"
-            : "autumn";
+    const season = seasonOfMonth(new Date(time).getMonth(), latitude);
     seasons.set(season, (seasons.get(season) ?? 0) + 1);
   }
 

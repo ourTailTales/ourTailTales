@@ -35,7 +35,7 @@ describe("the book's embedded fonts", () => {
 
   it("embeds the real faces, not the standard-font stand-ins", async () => {
     const pdf = await PDFDocument.create();
-    const fonts = await loadBookFonts(pdf);
+    const fonts = await loadBookFonts(pdf, ["hand", "serif", "serifBold", "serifItalic"]);
     expect(fonts.embedded).toBe(true);
 
     // The words that lost letters to ligatures: "The", "first", "left".
@@ -89,7 +89,7 @@ describe("characters the faces do not have", () => {
 
   it("are left out by an embedded face rather than printed as a box", async () => {
     const pdf = await PDFDocument.create();
-    const fonts = await loadBookFonts(pdf);
+    const fonts = await loadBookFonts(pdf, ["serif", "hand", "sans", "inter", "merienda"]);
     expect(fonts.embedded).toBe(true);
     for (const font of [fonts.serif, fonts.hand, fonts.sans, fonts.inter, fonts.merienda]) {
       expect(drawable(font, "Biscuit 🐾")).toBe("Biscuit");
@@ -102,7 +102,7 @@ describe("characters the faces do not have", () => {
 
   it("names the cover's Inter as Inter and the book's sans as Arimo", async () => {
     const pdf = await PDFDocument.create();
-    const fonts = await loadBookFonts(pdf);
+    const fonts = await loadBookFonts(pdf, ["inter", "interBold", "sans", "sansBold"]);
     expect(coverNameFont("sans", fonts, false).name).toMatch(/Inter-Regular/);
     expect(coverNameFont("sans", fonts, true).name).toMatch(/Inter-Bold/);
     expect(fonts.sans.name).toMatch(/Arimo-Regular/);
@@ -128,6 +128,20 @@ describe("characters the faces do not have", () => {
     // Cyrillic is in Cormorant and Inter but not in Merienda.
     expect(unprintableCharacters("Шарик", [FONT_FILES.serif, FONT_FILES.inter])).toEqual([]);
     expect(unprintableCharacters("Шарик", [FONT_FILES.merienda])).not.toEqual([]);
+  });
+
+  it("embed only the faces a book asks for", async () => {
+    const pdf = await PDFDocument.create();
+    const fonts = await loadBookFonts(pdf, ["lora"]);
+    const page = pdf.addPage([200, 200]);
+    page.drawText("Biscuit", { x: 10, y: 100, font: fonts.face("lora"), size: 12 });
+    const saved = await PDFDocument.load(await pdf.save());
+    const { fontEmbedding } = await import("@/lib/book/pdf-embedded-fonts");
+    const embedding = fontEmbedding(saved);
+    expect(embedding.fonts).toHaveLength(1);
+    expect(embedding.fonts[0]).toMatch(/Lora-Regular/);
+    expect(embedding.unembedded).toEqual([]);
+    expect(() => fonts.face("pacifico")).toThrow(/before it was loaded/);
   });
 
   it("are listed from the font files themselves", () => {
@@ -157,7 +171,7 @@ describe("drawable", () => {
     setFontLoader(async () => {
       throw new Error("offline");
     });
-    const fonts = await loadBookFonts(pdf);
+    const fonts = await loadBookFonts(pdf, ["serif"]);
     expect(fonts.embedded).toBe(false);
     expect(drawable(fonts.serif, "Biscuit 🐾")).toBe("Biscuit");
   });

@@ -1,6 +1,9 @@
+import type { FaceId } from "@/lib/book/design/faces";
+import type { Tint } from "@/lib/book/design/ornaments/art";
 import type { BookPalette } from "@/lib/book/palette";
 import type { BookMeta, Chapter } from "@/types/book";
 import type { Orientation } from "@/types/photo";
+import type { ThemeId } from "@/types/theme";
 
 /**
  * What a page is made of, in any design.
@@ -12,6 +15,12 @@ import type { Orientation } from "@/types/photo";
  * primitives, in this order, and nothing else:
  *
  *   paper → under → prints → print tape & corners → over → doodles → texts
+ *
+ * `under` and `over` hold the decoration: plain shapes, patterned papers
+ * (`pattern`), shaped labels (`path`), soft colour fields (`gradient`) and
+ * ornaments from the library (`ornament`) — so a page's own order is
+ * paper, then its patterns and backing papers, then the prints, their tape,
+ * and then the ornaments, stickers and words laid over everything.
  *
  * That split is what lets a new design be added without touching either
  * renderer, and what keeps the page on screen and the page on paper the same
@@ -32,9 +41,14 @@ export type Rotated = Box & {
   rotation: number;
 };
 
+/** What washi tape can have printed on it (see `patterns.ts`). */
+export type TapePattern = "dots" | "stripes" | "grid" | "hearts" | "flowers" | "waves" | "leaves" | "gingham";
+
 export type Tape = Rotated & {
   color: string;
   opacity: number;
+  /** A pattern printed on the tape, in `ink`. */
+  pattern?: { id: TapePattern; ink: string };
 };
 
 /** A photo mount: a small triangle folded over each corner of a print. */
@@ -45,16 +59,12 @@ export type PhotoCorners = {
   size: number;
 };
 
-export type FontRole =
-  | "hand"
-  | "handBold"
-  | "serif"
-  | "serifItalic"
-  | "serifBold"
-  | "display"
-  | "displayBold"
-  | "sans"
-  | "sansBold";
+/**
+ * The face a run of words is set in (see `faces.ts`). Called a role for the
+ * designs written before the book had themes, whose names for their faces —
+ * "hand", "serif", "sans" — are still faces in the registry.
+ */
+export type FontRole = FaceId;
 
 /**
  * A photograph as placed on the page: its paper border (none, for a photo
@@ -79,7 +89,19 @@ export type Print = Rotated & {
   captionColor?: string;
   tapes: Tape[];
   corners?: PhotoCorners;
+  /**
+   * The print's outline — and its photograph's, inset by the border: a
+   * plain rectangle, rounded corners (`radius`), an oval (a circle when the
+   * print is square) or an arch, round at the top.
+   */
+  shape?: PrintShape;
+  /** Corner radius for `rounded`, normalized. */
+  radius?: number;
+  /** The caption's size in points; the default fills the bottom border. */
+  captionSize?: number;
 };
+
+export type PrintShape = "rect" | "rounded" | "oval" | "arch";
 
 export type RectShape = Rotated & {
   kind: "rect";
@@ -116,7 +138,92 @@ export type LineShape = {
 
 export type TapeShape = Tape & { kind: "tape" };
 
-export type Shape = RectShape | CircleShape | LineShape | TapeShape;
+/** What a patterned paper or label is printed with (see `patterns.ts`). */
+export type PatternId =
+  | "gingham"
+  | "dots"
+  | "stripes"
+  | "pinstripe"
+  | "grid"
+  | "ditsy"
+  | "cabana"
+  | "waves"
+  | "hearts"
+  | "flowers"
+  | "leaves";
+
+export type PatternPaint = {
+  id: PatternId;
+  ink: string;
+  /** A second colour, for the patterns that have one (ditsy flowers' centres). */
+  ink2?: string;
+  opacity?: number;
+  /** Tile size multiplier; 1 is the pattern's own size. */
+  scale?: number;
+};
+
+/**
+ * Any outline: a ticket, a luggage tag, a scalloped or deckled scrap, a
+ * stamp. `d` is a normalized path (`paths.ts`) in points, measured from the
+ * box's own top-left — the box being `w` × `h` of the page, turned by
+ * `rotation` about its centre.
+ */
+export type PathShape = Rotated & {
+  kind: "path";
+  d: string;
+  fill?: string;
+  opacity?: number;
+  stroke?: { color: string; width: number; opacity?: number; dash?: readonly [number, number] };
+  /** The same two faint offset copies under it in both renderers — no blur, so they match. */
+  shadow?: boolean;
+  /** Printed inside the outline, over the fill. */
+  pattern?: PatternPaint;
+};
+
+/** A soft vertical wash of colour — a sky — from `from` at the top to `to` at the bottom. */
+export type GradientShape = {
+  kind: "gradient";
+  /** Top-left and size, normalized; may run past the page into the bleed. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  from: string;
+  to: string;
+};
+
+/**
+ * One drawing from the ornament library (`ornaments/`), placed: centred at
+ * (cx, cy), its box `size` wide, turned and perhaps mirrored, painted in
+ * `tint`. A sticker gets the white die-cut edge.
+ */
+export type OrnamentShape = {
+  kind: "ornament";
+  art: string;
+  cx: number;
+  cy: number;
+  /** Width of the drawing's box, normalized; the height follows its proportions. */
+  size: number;
+  rotation: number;
+  flip?: boolean;
+  tint: Tint;
+  opacity?: number;
+  sticker?: boolean;
+  /**
+   * May run off the trim — florals, ferns, grass, waves, the patterns a page
+   * is printed on. Everything else is kept inside the decorative edge.
+   */
+  bleed?: boolean;
+};
+
+export type Shape =
+  | RectShape
+  | CircleShape
+  | LineShape
+  | TapeShape
+  | PathShape
+  | GradientShape
+  | OrnamentShape;
 
 export type DoodleKind =
   | "heart"
@@ -179,6 +286,13 @@ export type Paragraph = {
   insetRight?: number;
   /** A rounded outline around the line, like a date stamp. */
   pill?: { color: string; opacity: number };
+  /**
+   * Letters with a white edge, set behind them — sign-painter style, for
+   * a cover name or a place name. Width in points.
+   */
+  outline?: { color: string; width: number };
+  /** A solid offset copy of the letters (edge included), behind them. Points. */
+  shadow?: { dx: number; dy: number; color: string };
 };
 
 export type TextBlock = {
@@ -195,15 +309,40 @@ export type TextBlock = {
   ruled?: { color: string; opacity: number };
 };
 
+/**
+ * Words set round a circle — the town on a postmark, the name on a patch.
+ * Each letter is placed and turned on its own, from the same widths in both
+ * renderers, so the screen and the paper agree letter by letter.
+ */
+export type ArcText = {
+  /** The circle's centre, normalized. */
+  cx: number;
+  cy: number;
+  /** Radius of the baseline, in points. */
+  r: number;
+  text: string;
+  font: FontRole;
+  size: number;
+  color: string;
+  opacity?: number;
+  tracking?: number;
+  /** Where the words are centred, degrees clockwise from twelve o'clock. */
+  at?: number;
+  /** Along the bottom of the circle, reading left to right with the letters upright. */
+  bottom?: boolean;
+};
+
 export type PageDesign = {
   paper: string;
-  /** Beneath the photos: paper scraps, cards, color fields, frames. */
+  /** Beneath the photos: patterns, paper scraps, cards, color fields, ornaments tucked under. */
   under: Shape[];
   prints: Print[];
-  /** Above the photos: stickers, bands, loose tape. */
+  /** Above the photos: ornaments, stickers, labels, loose tape. */
   over: Shape[];
   doodles: Doodle[];
   texts: TextBlock[];
+  /** Words round a circle, set with the other words. */
+  arcs?: ArcText[];
 };
 
 /** Everything a design may know about the book while drawing one page. */
@@ -214,7 +353,14 @@ export type DesignContext = {
   captionOf: (photoId: string) => string | null;
   /** The book's colors — chosen for this pet (see `palette.ts`). */
   palette: BookPalette;
+  /** The book's theme; worked out from `meta` (and `chapters`) when absent. */
+  theme?: ThemeId;
+  /** Every chapter, for the pages that speak for the whole book (title, closing, back cover). */
+  chapters?: readonly Chapter[];
+  /** Where this chapter's photographs were taken, roughly — for the hemisphere its seasons are in. */
+  latitude?: number | null;
 };
+
 
 /** Page size in points: 8.75in bleed page at 72pt/in. */
 export const PAGE_PT = 630;
@@ -223,7 +369,7 @@ export const PAGE_PT = 630;
 export const CARD = "#ffffff";
 
 export function emptyDesign(paper: string): PageDesign {
-  return { paper, under: [], prints: [], over: [], doodles: [], texts: [] };
+  return { paper, under: [], prints: [], over: [], doodles: [], texts: [], arcs: [] };
 }
 
 /* ------------------------------ randomness ------------------------------ */

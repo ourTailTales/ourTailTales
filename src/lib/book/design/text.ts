@@ -1,4 +1,7 @@
+import { FACES } from "@/lib/book/design/faces";
 import { FACE_METRICS, FALLBACK_WIDTH, MEASURED_CHARS } from "@/lib/book/design/font-metrics";
+import { FONT_FILES } from "@/lib/book/font-files";
+import { faceCovers } from "@/lib/book/printable-text";
 import { PAGE_PT, type FontRole, type Paragraph, type TextBlock } from "@/lib/book/design/primitives";
 
 /**
@@ -17,6 +20,17 @@ const INDEX = new Map([...MEASURED_CHARS].map((character, index) => [character, 
 
 export function faceMetrics(font: FontRole) {
   return FACE_METRICS[font];
+}
+
+/**
+ * The face `text` is actually set in: `font`, or its fallback when `font`
+ * cannot draw every letter (see `FaceSpec.fallback`). Decided here, once,
+ * so the screen and the PDF set the same line in the same face.
+ */
+export function faceFor(font: FontRole, text: string): FontRole {
+  const fallback = FACES[font].fallback;
+  if (!fallback) return font;
+  return faceCovers(FONT_FILES[FACES[font].file], text) ? font : fallback;
 }
 
 /** Width of a run of text, in points. */
@@ -95,6 +109,9 @@ export type LaidLine = {
   baseline: number;
   /** The words' measured width, points. */
   textWidth: number;
+  /** The paragraph's white edge and solid shadow, when it has them. */
+  outline?: Paragraph["outline"];
+  shadow?: Paragraph["shadow"];
 };
 
 export type LaidPill = {
@@ -125,6 +142,8 @@ export type LaidOutBlock = {
 
 type Measured = {
   paragraph: Paragraph;
+  /** The face it is set in: the paragraph's, or that face's fallback. */
+  font: FontRole;
   text: string;
   size: number;
   leading: number;
@@ -142,16 +161,18 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
     if (!raw) continue;
     const text = paragraph.uppercase ? raw.toUpperCase() : raw;
     const tracking = paragraph.tracking ?? 0;
+    const font = faceFor(paragraph.font, text);
     const maxWidth = Math.max(10, width - (paragraph.insetRight ?? 0));
     const baseLeading = paragraph.leading ?? paragraph.size * 1.25;
 
     if (paragraph.shrinkTo !== undefined) {
       let size = paragraph.size;
-      while (size > paragraph.shrinkTo && measure(text, paragraph.font, size, tracking) > maxWidth) {
+      while (size > paragraph.shrinkTo && measure(text, font, size, tracking) > maxWidth) {
         size -= 1;
       }
       measured.push({
         paragraph,
+        font,
         text,
         size,
         leading: baseLeading * (size / paragraph.size),
@@ -161,11 +182,11 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
       continue;
     }
 
-    let lines = wrap(text, paragraph.font, paragraph.size, maxWidth, tracking);
+    let lines = wrap(text, font, paragraph.size, maxWidth, tracking);
     if (paragraph.maxLines !== undefined) {
-      lines = fitLines(lines, paragraph.maxLines, paragraph.font, paragraph.size, maxWidth, tracking);
+      lines = fitLines(lines, paragraph.maxLines, font, paragraph.size, maxWidth, tracking);
     }
-    measured.push({ paragraph, text, size: paragraph.size, leading: baseLeading, lines, maxWidth });
+    measured.push({ paragraph, font, text, size: paragraph.size, leading: baseLeading, lines, maxWidth });
   }
 
   // The one paragraph allowed to fill takes whatever height the rest leave.
@@ -191,7 +212,7 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
       leading = filler.paragraph.leading
         ? filler.paragraph.leading * (size / filler.paragraph.size)
         : size * 1.25;
-      lines = wrap(filler.text, filler.paragraph.font, size, filler.maxWidth, filler.paragraph.tracking ?? 0);
+      lines = wrap(filler.text, filler.font, size, filler.maxWidth, filler.paragraph.tracking ?? 0);
       room = roomAt(leading);
     }
 
@@ -200,7 +221,7 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
     filler.lines = fitLines(
       lines,
       Math.max(0, room),
-      filler.paragraph.font,
+      filler.font,
       size,
       filler.maxWidth,
       filler.paragraph.tracking ?? 0,
@@ -225,16 +246,16 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
   for (const [index, entry] of used.entries()) {
     const { paragraph } = entry;
     if (index > 0) cursor += paragraph.gap ?? 0;
-    const metrics = FACE_METRICS[paragraph.font];
+    const metrics = FACE_METRICS[entry.font];
     const content = (metrics.ascent + metrics.descent) * entry.size;
     const tracking = paragraph.tracking ?? 0;
     const align = paragraph.align ?? "left";
     for (const text of entry.lines) {
       const baseline = cursor + (entry.leading - content) / 2 + metrics.ascent * entry.size;
-      const textWidth = measure(text, paragraph.font, entry.size, tracking);
+      const textWidth = measure(text, entry.font, entry.size, tracking);
       lines.push({
         text,
-        font: paragraph.font,
+        font: entry.font,
         size: entry.size,
         color: paragraph.color,
         opacity: paragraph.opacity ?? 1,
@@ -244,6 +265,8 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
         width: entry.maxWidth,
         baseline,
         textWidth,
+        ...(paragraph.outline ? { outline: paragraph.outline } : {}),
+        ...(paragraph.shadow ? { shadow: paragraph.shadow } : {}),
       });
       if (paragraph.pill) {
         const lineLeft =

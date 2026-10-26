@@ -1,6 +1,9 @@
 "use client";
 
+import { useCallback, useMemo } from "react";
+
 import { CoverLayoutChrome } from "@/components/book-viewer/CoverLayoutChrome";
+import { DesignView } from "@/components/book-viewer/DesignView";
 import {
   DEFAULT_COVER_FONT,
   DEFAULT_COVER_LAYOUT,
@@ -11,9 +14,10 @@ import {
   defaultNameAnchor,
   styleForAnchor,
 } from "@/lib/book/coverLayouts";
+import { coverContext, designFrontCover } from "@/lib/book/design/cover";
 import { lifespanText } from "@/lib/book/design/primitives";
 import { resolvePalette } from "@/lib/book/palette";
-import type { BookMeta } from "@/types/book";
+import type { BookMeta, Chapter } from "@/types/book";
 import { getFullUrl } from "@/lib/photo/assetStore";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -51,10 +55,30 @@ export function coverImageUrl(
 export function CoverFrontArt({
   meta,
   photoUrl,
+  chapters,
 }: {
   meta?: BookMeta;
   photoUrl?: string | null;
+  /** The book's chapters, for the theme it is in when the owner has not chosen one. */
+  chapters?: readonly Chapter[];
 }) {
+  const themed = useMemo(
+    () => (meta && photoUrl ? designFrontCover(coverContext({ meta, chapters })) : null),
+    [meta, chapters, photoUrl],
+  );
+  const imageFor = useCallback(() => photoUrl ?? null, [photoUrl]);
+  if (themed) {
+    return (
+      <div className="relative h-full w-full overflow-hidden" style={{ containerType: "inline-size" }}>
+        <DesignView design={themed} photoUrl={imageFor} />
+      </div>
+    );
+  }
+  return <ChosenCover meta={meta} photoUrl={photoUrl} />;
+}
+
+/** One of the cover editor's styles, with the name where the owner put it. */
+function ChosenCover({ meta, photoUrl }: { meta?: BookMeta; photoUrl?: string | null }) {
   const petName = meta?.petName.trim() ?? "";
   const layoutId = meta?.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
   // A cover built from type and paper is finished the moment there is a name

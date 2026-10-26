@@ -1,4 +1,5 @@
 import {
+  chapterPlace,
   fromPt,
   heroOf,
   imprintTexts,
@@ -19,12 +20,16 @@ import {
   type PageDesign,
   type Print,
 } from "@/lib/book/design/primitives";
+import { ORN } from "@/lib/book/design/ornaments";
+import { solidTint } from "@/lib/book/design/ornaments/art";
 import {
+  SAFE,
   gridSlots,
   isCaptionLayout,
   isPhotoLayout,
   layoutRegions,
 } from "@/lib/book/layouts";
+import { mixHex } from "@/lib/book/palette";
 import { CLOSING_LINE, titlePageHeading } from "@/lib/book/pagination";
 import type { BookPage, PhotoLayoutId, Slot } from "@/types/book";
 import type { Orientation } from "@/types/photo";
@@ -110,8 +115,8 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
           },
         }),
         lineAt({
-          baseline: 0.93,
-          paragraph: { text: "ourTailTales", font: "sans", size: 8.5, tracking: 3.4, color: palette.inkFaint, align: "center" },
+          baseline: 0.912,
+          paragraph: { text: "ourTailTales", font: "jost", size: 8.5, tracking: 3.4, color: palette.inkFaint, align: "center" },
         }),
       ];
       if (years) {
@@ -120,7 +125,7 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
             baseline: 0.3,
             paragraph: {
               text: years,
-              font: "sans",
+              font: "jostMedium",
               size: 9,
               tracking: 3,
               uppercase: true,
@@ -134,58 +139,93 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
     }
 
     case "chapter-opener": {
-      design.prints = [framedPrint(fitted({ x: 0.14, y: 0.5, w: 0.72, h: 0.4 }, "landscape"), photoId, context)];
+      // The split opener: the chapter's photograph down the right half,
+      // running off the page, and its words in a column on the paper —
+      // a large pale numeral, the title, a pin and the place, the dates.
+      design.prints = [flatPrint({ x: 0.5, y: 0, w: 0.5, h: 1 }, photoId)];
       if (!chapter) return design;
-      design.texts = [
-        {
-          x: 0.14,
-          y: 0.1,
-          w: 0.72,
-          h: 0.35,
-          valign: "top",
-          paragraphs: [
-            {
-              text: `Chapter ${numberWord(chapter.index + 1)}`,
-              font: "sans",
-              size: 8.5,
-              leading: 12,
-              tracking: 3,
-              uppercase: true,
-              color: palette.accent,
-              align: "center",
-            },
-            {
-              text: chapter.title,
-              font: "serifBold",
-              size: 32,
-              leading: 35,
-              maxLines: 2,
+      const place = chapterPlace(chapter);
+      const left = SAFE + 0.025;
+      const width = 0.5 - left - 0.05;
+      design.texts.push(
+        lineAt({
+          baseline: 0.27,
+          x: left - 0.006,
+          w: width,
+          paragraph: {
+            text: String(chapter.index + 1).padStart(2, "0"),
+            font: "serif",
+            size: 92,
+            color: mixHex(palette.ink, palette.paper, 0.82),
+          },
+        }),
+      );
+      const head = {
+        x: left,
+        y: 0.32,
+        w: width,
+        h: 0.24,
+        valign: "top" as const,
+        paragraphs: [
+          {
+            text: `Chapter ${numberWord(chapter.index + 1)}`,
+            font: "jostMedium" as const,
+            size: 8,
+            leading: 12,
+            tracking: 3,
+            uppercase: true,
+            color: palette.accent,
+          },
+          { text: chapter.title, font: "serif" as const, size: 31, leading: 34, maxLines: 3, color: palette.ink, gap: 10 },
+        ],
+      };
+      design.texts.push(head);
+      let y = head.y + textHeight(head) + fromPt(16);
+      design.under.push({ kind: "line", x1: left, y1: y, x2: left + 0.05, y2: y, color: palette.ink, width: 0.9, opacity: 0.85 });
+      y += fromPt(22);
+      if (place.name) {
+        design.over.push({
+          kind: "ornament",
+          art: ORN.pin,
+          cx: left + fromPt(4.5),
+          cy: y - fromPt(3.4),
+          size: fromPt(8),
+          rotation: 0,
+          tint: solidTint(palette.accent),
+        });
+        design.texts.push(
+          lineAt({
+            baseline: y,
+            x: left + fromPt(14),
+            w: width - fromPt(14),
+            paragraph: {
+              text: [place.name, place.region?.split(",")[0]].filter(Boolean).join(", "),
+              font: "jost",
+              size: 10,
               color: palette.ink,
-              align: "center",
-              gap: 12,
+              shrinkTo: 7,
             },
-            {
-              text: chapter.dateLabel,
-              font: "serifItalic",
-              size: 15,
-              leading: 19,
-              color: palette.inkSoft,
-              align: "center",
-              gap: 4,
-            },
-            {
-              text: chapter.blurb,
-              font: "serif",
-              size: 13.5,
-              leading: 19,
-              color: palette.inkSoft,
-              align: "center",
-              gap: 12,
-              fill: true,
-            },
-          ],
-        },
-      ];
+          }),
+        );
+        y += fromPt(17);
+      }
+      design.texts.push(
+        lineAt({
+          baseline: y,
+          x: left + (place.name ? fromPt(14) : 0),
+          w: width,
+          paragraph: { text: chapter.dateLabel, font: "jost", size: 10, color: palette.inkSoft },
+        }),
+      );
+      y += fromPt(30);
+      design.texts.push({
+        x: left,
+        y,
+        w: width,
+        h: Math.max(0.05, 1 - SAFE - y),
+        valign: "top",
+        paragraphs: [{ text: chapter.blurb, font: "serifItalic", size: 14, leading: 19.5, color: palette.ink, fill: true }],
+      });
       return design;
     }
 
@@ -263,7 +303,7 @@ function captionPage(page: BookPage, context: DesignContext, design: PageDesign)
 
     const paragraphs = noteParagraphs(note, {
       body: { font: "serifItalic", size: 14, leading: 20, color: palette.ink, maxLines: 11 },
-      meta: { font: "sans", size: 8, tracking: 3, uppercase: true, color: palette.inkSoft },
+      meta: { font: "jostMedium", size: 7.5, tracking: 3, uppercase: true, color: palette.inkSoft },
       alone: { font: "serifItalic", size: 16, color: palette.inkSoft },
       align: "center",
     });

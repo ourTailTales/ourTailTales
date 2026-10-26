@@ -3,6 +3,7 @@
 import { create } from "zustand";
 
 import { proposeChapters } from "@/lib/photo/cluster";
+import { newId } from "@/lib/photo/id";
 import { groupDuplicates, selectablePhotos } from "@/lib/photo/dedupe";
 import {
   addPhotosToPage as placeOnPage,
@@ -16,6 +17,8 @@ import {
 import { isPhotoLayout } from "@/lib/book/layouts";
 import { planFromIndexes } from "@/lib/book/page-plan";
 import { chapterBodyIds } from "@/lib/story/client";
+import { coverPhotoIdFrom } from "@/lib/story/profile";
+import { withTheme } from "@/lib/book/design";
 import * as assetStore from "@/lib/photo/assetStore";
 import { clearCustomCoverFile } from "@/lib/book/customCoverStore";
 import {
@@ -36,7 +39,8 @@ import type {
   PhotoLayoutId,
   PlaceLabel,
 } from "@/types/book";
-import type { StoryDraft } from "@/types/story";
+import type { PetProfile, StoryDraft } from "@/types/story";
+import type { SceneId, ThemeId } from "@/types/theme";
 import type {
   PhotoAsset,
   ProcessedPhoto,
@@ -118,6 +122,27 @@ type State = {
    * touch. Captured once, when generation finishes, and never overwritten.
    */
   originalBook: BookSnapshot | null;
+  /**
+   * The owner chose the cover photograph themselves.
+   *
+   * The profile look picks a cover too — the photo where the pet faces the
+   * camera, sharp and well lit — and it arrives while the chapters are being
+   * written. It may only ever fill in for nobody: a cover somebody tapped on
+   * is theirs, and a model answering late must not quietly undo it.
+   */
+  coverPickedByOwner: boolean;
+  /**
+   * The book has just finished being written and has not been shown yet.
+   *
+   * `first` is the moment the whole flow builds towards: the book revealed,
+   * full screen, with the way to buy it right underneath. `extended` is the
+   * same book coming back from being made longer, which skips the fanfare and
+   * goes straight back to the buy sheet it was extended from. Not persisted —
+   * a reload opens the book, not a celebration of it.
+   */
+  revealPending: "first" | "extended" | null;
+  /** The reveal has been shown for this book, so a later retry does not repeat it. */
+  revealShown: boolean;
 };
 
 /**
@@ -237,6 +262,25 @@ type Actions = {
   ) => void;
   setChapterPlaces: (chapterId: string, places: PlaceLabel[]) => void;
   finishStoryGeneration: () => void;
+  /**
+   * The one look at the pet came back: their appearance, the book's colors,
+   * and which of the photographs it was shown makes the best cover.
+   * `sentPhotoIds` are those photographs, in the order they were sent.
+   */
+  applyPetProfile: (profile: PetProfile, sentPhotoIds: string[]) => void;
+  /** The owner chose the book's look; `null` hands it back to the book. */
+  setTheme: (themeId: ThemeId | null) => void;
+  /** The owner's say on where a chapter happened; `null` hands it back. */
+  setChapterScene: (chapterId: string, scene: SceneId | null) => void;
+  /**
+   * Makes the book longer, at the moment of buying it.
+   *
+   * The album is grouped again at the new length. Every chapter the new
+   * grouping leaves exactly as it was is kept — written, edited, and all —
+   * and only the chapters that changed are written again.
+   */
+  extendBook: (chapters: number) => void;
+  dismissReveal: () => void;
 
   updateChapterText: (
     chapterId: string,
@@ -253,6 +297,20 @@ type Actions = {
     toIndex: number,
   ) => void;
   setCoverPhoto: (photoId: string) => void;
+  /**
+   * Takes a photograph off its page and leaves it in the album, where it can
+   * still be chosen again. Distinct from `removeAlbumPhoto`, which deletes it.
+   */
+  removePhotoFromPage: (chapterId: string, photoId: string) => void;
+  /**
+   * Puts `incomingId` where `outgoingId` is in this chapter.
+   *
+   * Any photograph in the album can be chosen. One already on a page of the
+   * book trades places with the one it replaces, so nothing is printed twice
+   * and nothing the owner placed disappears; one that was not in the book
+   * simply takes the spot, and the one it replaces goes back to the album.
+   */
+  placePhoto: (chapterId: string, outgoingId: string, incomingId: string) => void;
   setChapterHero: (chapterId: string, photoId: string) => void;
   /**
    * Gives one of a chapter's photo pages a layout from the design's
@@ -425,6 +483,9 @@ const initialState: State = {
   saveStatus: "saved",
   customCover: null,
   originalBook: null,
+  coverPickedByOwner: false,
+  revealPending: null,
+  revealShown: false,
 };
 
 export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
@@ -614,6 +675,9 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
           dateLabel: story.dateLabel || chapter.dateLabel,
           blurb: story.blurb || chapter.blurb,
           pagePlan: planned ?? chapter.pagePlan,
+          // Where the model judged the chapter happened. The owner's own
+          // choice lives in `sceneOverride` and is never touched here.
+          scene: story.scene ?? chapter.scene,
           aiStatus: "done" as const,
           aiError: undefined,
         };
@@ -631,9 +695,87 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       ),
     })),
 
+  applyPetProfile: (profile, sentPhotoIds) =>
+    set((state) => {
+      const picked = state.coverPickedByOwner
+        ? null
+        : coverPhotoIdFrom(profile, sentPhotoIds);
+      // Only a photograph that is still in the album: the model answers about
+      // what it was sent, and the owner may have removed one since.
+      const usable =
+        picked && state.photos.some((photo) => photo.id === picked) ? picked : null;
+      const meta: BookMeta = {
+        ...state.meta,
+        petProfile: profile,
+        paletteIndex: 0,
+        ...(usable ? { coverPhotoId: usable } : {}),
+      };
+      return {
+        meta,
+        // The title page prints the cover photograph as well, so a new cover
+        // is a new page list. Before there is a book there is none to build.
+        ...(usable && state.chapters.length > 0
+          ? { pages: paginateBook(meta, state.chapters, photoFactsOf(state.photos)) }
+          : {}),
+      };
+    }),
+
+  setTheme: (themeId) =>
+    set((state) => ({
+      meta:
+        themeId === null
+          ? { ...state.meta, themeId: undefined }
+          : withTheme(state.meta, themeId),
+    })),
+
+  setChapterScene: (chapterId, scene) =>
+    set((state) => ({
+      chapters: state.chapters.map((chapter) =>
+        chapter.id === chapterId
+          ? { ...chapter, sceneOverride: scene ?? undefined }
+          : chapter,
+      ),
+    })),
+
+  extendBook: (chapterCount) =>
+    set((state) => {
+      const supported = maxSupportedChapters(selectablePhotos(state.photos).length);
+      const target = Math.min(
+        Math.max(Math.floor(chapterCount), BASE_CHAPTERS),
+        Math.min(supported, MAX_CHAPTERS),
+      );
+      if (target <= state.chapters.length) return {};
+      const chapters = replanChapters(state.chapters, state.photos, target);
+      return {
+        chapterCount: target,
+        sizeConfirmed: true,
+        chapters,
+        pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)),
+        // The book on paper is a different book now. "Reset to original"
+        // restoring the shorter one would print fewer chapters than were
+        // paid for, so the way back is taken again once the new chapters are
+        // written (`finishStoryGeneration`).
+        originalBook: null,
+        revealPending: "extended",
+        // Not `editing`: from here the flow sees chapters with nothing in
+        // them and writes exactly those, on the same screen as the first time.
+        funnelState: "organizing",
+      };
+    }),
+
+  dismissReveal: () => set({ revealPending: null, revealShown: true }),
+
   finishStoryGeneration: () =>
     set((state) => ({
       funnelState: "editing",
+      // Only a run that actually produced a book is shown off. A run that was
+      // just a retry from inside the editor has nothing to reveal; it sets
+      // nothing, and whatever reveal was already waiting keeps waiting.
+      revealPending:
+        state.funnelState === "ai_generating" &&
+        state.chapters.some((chapter) => chapter.aiStatus === "done")
+          ? (state.revealPending ?? (state.revealShown ? null : "first"))
+          : state.revealPending,
       // The way back. Taken at the last moment the book is purely what we
       // wrote, because everything after it is the customer's own.
       //
@@ -706,7 +848,46 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       const meta = { ...state.meta, coverPhotoId: photoId };
       return {
         meta,
+        coverPickedByOwner: true,
         pages: paginateBook(meta, state.chapters, photoFactsOf(state.photos)),
+      };
+    }),
+
+  removePhotoFromPage: (chapterId, photoId) =>
+    set((state) => {
+      const chapters = state.chapters.map((chapter) => {
+        if (chapter.id !== chapterId || !chapter.photoIds.includes(photoId)) {
+          return chapter;
+        }
+        const photoIds = chapter.photoIds.filter((id) => id !== photoId);
+        return {
+          ...chapter,
+          photoIds,
+          // The opener needs a picture. The next one in the chapter steps up
+          // rather than leaving a blank opener behind.
+          heroPhotoId:
+            chapter.heroPhotoId === photoId ? (photoIds[0] ?? null) : chapter.heroPhotoId,
+        };
+      });
+      return {
+        chapters,
+        pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)),
+      };
+    }),
+
+  placePhoto: (chapterId, outgoingId, incomingId) =>
+    set((state) => {
+      if (outgoingId === incomingId) return {};
+      const chapters = swapPhotosAcrossChapters(
+        state.chapters,
+        chapterId,
+        outgoingId,
+        incomingId,
+      );
+      if (chapters === state.chapters) return {};
+      return {
+        chapters,
+        pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)),
       };
     }),
 
@@ -986,6 +1167,14 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       saveStatus: "saved",
       customCover: restored.customCover ?? null,
       originalBook: restored.originalBook ?? null,
+      // Not saved with the draft. A cover that is not the first chapter's
+      // opening photograph was chosen by somebody, and is kept as theirs.
+      coverPickedByOwner:
+        restored.meta.coverPhotoId !== null &&
+        restored.meta.coverPhotoId !== (restored.chapters[0]?.heroPhotoId ?? null),
+      revealPending: null,
+      // A book coming back from storage has been seen already.
+      revealShown: restored.chapters.length > 0,
       bookExpiresAt: restored.bookExpiresAt
         ? new Date(restored.bookExpiresAt)
         : null,
@@ -1152,4 +1341,153 @@ function photoFactsOf(photos: PhotoAsset[]): PhotoLookup {
       },
     ]),
   );
+}
+
+/* ------------------------------ re-planning ------------------------------ */
+
+/** A chapter's identity as a grouping: which part of the album it covers. */
+function groupingKey(chapter: Pick<Chapter, "candidateIds">): string {
+  return [...chapter.candidateIds].sort().join("|");
+}
+
+/**
+ * The album grouped again at a new length, keeping every chapter that comes
+ * out of it unchanged.
+ *
+ * Chapters are cut at the album's strongest breaks, strongest first, so a
+ * longer book is mostly the shorter one with a few more cuts in it: the
+ * chapters that no new cut falls inside come out covering exactly the same
+ * photographs as before. Those are kept as they are — the words written for
+ * them, the owner's edits, the layouts they chose — because rewriting a
+ * chapter nobody asked to change would cost a paid model call and quietly
+ * throw away whatever they did to it. Only the chapters that were actually
+ * split are new, and only those are written.
+ *
+ * New chapters get ids no chapter has had before. Reusing `chapter-3` for a
+ * different stretch of the album would let anything still keyed on the old
+ * chapter — a panel, a page id, a placement — attach itself to the wrong one.
+ */
+export function replanChapters(
+  current: Chapter[],
+  photos: PhotoAsset[],
+  chapterCount: number,
+): Chapter[] {
+  const proposed = proposeChapters(photos, chapterCount);
+  const byGrouping = new Map(current.map((chapter) => [groupingKey(chapter), chapter]));
+  const taken = new Set(current.map((chapter) => chapter.id));
+
+  return proposed.map((fresh, index) => {
+    const kept = byGrouping.get(groupingKey(fresh));
+    if (kept) {
+      byGrouping.delete(groupingKey(fresh));
+      return { ...kept, index };
+    }
+    let id = fresh.id;
+    while (taken.has(id)) id = `chapter-${index + 1}-${newId().slice(0, 8)}`;
+    taken.add(id);
+    return { ...fresh, id, index };
+  });
+}
+
+/**
+ * The chapters a longer book would write again, and which of them the owner
+ * has changed.
+ *
+ * Edited means different from the book as it was written (`originalBook`):
+ * the words, the photographs, the layouts or the notes. Without that snapshot
+ * only the things nobody but the owner ever sets — chosen layouts, notes, a
+ * scene — count, which can miss a retitled chapter but never invents an edit.
+ * The buy sheet says these out loud before anything is replaced: a longer
+ * book is worth having, but not at the price of something they wrote.
+ */
+export function extensionImpact(
+  state: Pick<State, "chapters" | "photos" | "originalBook">,
+  chapterCount: number,
+): { rewritten: Chapter[]; edited: Chapter[]; kept: number } {
+  const next = replanChapters(state.chapters, state.photos, chapterCount);
+  const keptIds = new Set(next.map((chapter) => chapter.id));
+  const rewritten = state.chapters.filter((chapter) => !keptIds.has(chapter.id));
+  const original = new Map(
+    (state.originalBook?.chapters ?? []).map((chapter) => [chapter.id, chapter]),
+  );
+  const edited = rewritten.filter((chapter) => chapterWasEdited(chapter, original.get(chapter.id)));
+  return { rewritten, edited, kept: state.chapters.length - rewritten.length };
+}
+
+function chapterWasEdited(chapter: Chapter, original: Chapter | undefined): boolean {
+  const ownerOnly =
+    Boolean(chapter.sceneOverride) ||
+    (chapter.pageLayouts ?? []).some(Boolean) ||
+    (chapter.pageNotes ?? []).some((notes) => (notes ?? []).some((note) => Boolean(note?.trim())));
+  if (!original) return ownerOnly;
+  return (
+    ownerOnly ||
+    chapter.title !== original.title ||
+    chapter.blurb !== original.blurb ||
+    chapter.dateLabel !== original.dateLabel ||
+    chapter.heroPhotoId !== original.heroPhotoId ||
+    chapter.photoIds.join("|") !== original.photoIds.join("|")
+  );
+}
+
+/** `from` replaced by `to` everywhere the chapter places a photograph. */
+function replacePhoto(chapter: Chapter, from: string, to: string): Chapter {
+  const swap = (id: string): string => (id === from ? to : id);
+  return {
+    ...chapter,
+    photoIds: chapter.photoIds.map(swap),
+    candidateIds: chapter.candidateIds.includes(to)
+      ? chapter.candidateIds
+      : [...chapter.candidateIds, to],
+    heroPhotoId: chapter.heroPhotoId === from ? to : chapter.heroPhotoId,
+    // The plan is what decides which page a photograph prints on, so the
+    // newcomer takes the outgoing one's place in it — the same page, not
+    // whichever page the book would have dealt it onto.
+    pagePlan: chapter.pagePlan?.map((page) => ({
+      ...page,
+      photos: page.photos.map(swap),
+    })),
+  };
+}
+
+/** Two photographs of one chapter trading places. */
+function exchangePhotos(chapter: Chapter, a: string, b: string): Chapter {
+  const swap = (id: string): string => (id === a ? b : id === b ? a : id);
+  return {
+    ...chapter,
+    photoIds: chapter.photoIds.map(swap),
+    heroPhotoId: chapter.heroPhotoId ? swap(chapter.heroPhotoId) : null,
+    pagePlan: chapter.pagePlan?.map((page) => ({
+      ...page,
+      photos: page.photos.map(swap),
+    })),
+  };
+}
+
+/**
+ * Puts `incomingId` where `outgoingId` is, wherever in the book either is.
+ *
+ * Returns the same array when nothing could be done, so a caller can tell.
+ */
+export function swapPhotosAcrossChapters(
+  chapters: Chapter[],
+  chapterId: string,
+  outgoingId: string,
+  incomingId: string,
+): Chapter[] {
+  const target = chapters.find((chapter) => chapter.id === chapterId);
+  if (!target || !target.photoIds.includes(outgoingId) || outgoingId === incomingId) {
+    return chapters;
+  }
+  const holder = chapters.find(
+    (chapter) => chapter.photoIds.includes(incomingId) || chapter.heroPhotoId === incomingId,
+  );
+  return chapters.map((chapter) => {
+    if (holder && holder.id === target.id && chapter.id === target.id) {
+      return exchangePhotos(chapter, outgoingId, incomingId);
+    }
+    if (chapter.id === target.id) return replacePhoto(chapter, outgoingId, incomingId);
+    if (holder && chapter.id === holder.id) return replacePhoto(chapter, incomingId, outgoingId);
+    return chapter;
+  });
 }

@@ -164,6 +164,8 @@ export async function prepareOrder(args: {
       dimensions,
       targetPpi: 300,
       photos: args.photos,
+      // The theme and the back cover's places come from the chapters.
+      chapters: args.chapters,
     });
     cover = rendered.blob;
     coverFontsEmbedded = rendered.fontsEmbedded;

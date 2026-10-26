@@ -7,10 +7,10 @@ import {
   type Paragraph,
   type TextBlock,
 } from "@/lib/book/design/primitives";
-import { layoutTextBlock } from "@/lib/book/design/text";
+import { faceFor, layoutTextBlock } from "@/lib/book/design/text";
 import { isPhotoLayout, layoutNoteCount } from "@/lib/book/layouts";
 import { possessivePetName } from "@/lib/book/pagination";
-import type { BookPage, DesignId } from "@/types/book";
+import type { BookPage, Chapter, DesignId } from "@/types/book";
 
 /**
  * A book design: how every kind of page looks.
@@ -50,7 +50,7 @@ export function lineAt(args: {
   paragraph: Omit<Paragraph, "leading">;
 }): TextBlock {
   const { paragraph } = args;
-  const metrics = FACE_METRICS[paragraph.font];
+  const metrics = FACE_METRICS[faceFor(paragraph.font, paragraph.text)];
   const content = (metrics.ascent + metrics.descent) * paragraph.size;
   const x = args.x ?? 0;
   return {
@@ -216,4 +216,24 @@ export function noteParagraphs(note: PageNote, style: NoteStyle): Paragraph[] {
 /** How tall the words in a block actually stand, normalized. */
 export function textHeight(block: TextBlock): number {
   return fromPt(layoutTextBlock(block).used);
+}
+
+/* ------------------------------ where and when ------------------------------ */
+
+/**
+ * Where a chapter mostly happened, by its smallest name ("Cannon Beach"),
+ * and the larger place round it ("Oregon, United States"). Null where the
+ * photographs carried no place at all.
+ */
+export function chapterPlace(chapter: Chapter): { name: string | null; region: string | null } {
+  const place = chapter.places?.[0];
+  if (!place) return { name: null, region: null };
+  const name = (place.city || place.region || place.country || "").trim() || null;
+  const region = [place.city ? place.region : null, place.country].filter(Boolean).join(", ").trim() || null;
+  return { name, region };
+}
+
+/** "Summer 2019 · Cannon Beach": the line that tells a reader when and where a chapter was. */
+export function whenAndWhere(chapter: Chapter): string {
+  return [chapter.dateLabel.trim(), chapterPlace(chapter).name].filter(Boolean).join("  ·  ");
 }

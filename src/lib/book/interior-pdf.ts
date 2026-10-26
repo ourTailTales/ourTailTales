@@ -196,7 +196,7 @@ async function renderPages(options: InteriorRenderOptions): Promise<InteriorRend
 
   if (frontCover) {
     const page = addPage();
-    await drawFrontCoverPage(pdf, page, { meta, targetPpi, photos });
+    await drawFrontCoverPage(pdf, page, { meta, targetPpi, photos, chapters });
     if (expiresAt) {
       await drawPreviewKeptNote(pdf, page, {
         expiresAt,
@@ -215,6 +215,7 @@ async function renderPages(options: InteriorRenderOptions): Promise<InteriorRend
 
     if (bookPage) {
       await drawPage({
+        chapters,
         pdf,
         page,
         bookPage,
@@ -230,14 +231,17 @@ async function renderPages(options: InteriorRenderOptions): Promise<InteriorRend
         failedPhotos,
       });
 
-      drawVideoMemoryPlaceholders(
-        page,
-        fonts.sans,
-        placements.filter((placement) => placement.pageId === bookPage.id),
-      );
+      const onPage = placements.filter((placement) => placement.pageId === bookPage.id);
+      if (onPage.length > 0) {
+        await fonts.load(["sans"]);
+        drawVideoMemoryPlaceholders(page, fonts.sans, onPage);
+      }
     }
 
-    if (watermark) drawWatermark(page, fonts.sans, watermark);
+    if (watermark) {
+      await fonts.load(["sans"]);
+      drawWatermark(page, fonts.sans, watermark);
+    }
     onProgress?.(index + 1, selected.length);
 
     // Give the browser a frame between pages so the UI keeps painting.
@@ -245,6 +249,7 @@ async function renderPages(options: InteriorRenderOptions): Promise<InteriorRend
   }
 
   if (lockedNotice) {
+    await fonts.load(["serifBold", "serifItalic", "sans"]);
     const page = addPage();
     page.drawRectangle({ x: 0, y: 0, width: PAGE_PT, height: PAGE_PT, color: hex(palette.paper) });
     drawLockedPage(page, fonts, colors, meta, lockedNotice);
@@ -328,6 +333,7 @@ type Fonts = BookFonts;
 
 type DrawContext = {
   pdf: PDFDocument;
+  chapters: Chapter[];
   page: PDFPage;
   bookPage: BookPage;
   chapter?: Chapter;
@@ -359,7 +365,7 @@ function pageColors(palette: BookPalette): PageColors {
 async function drawPage(context: DrawContext): Promise<void> {
   const design = designPage(
     context.bookPage,
-    designContext({ meta: context.meta, chapter: context.chapter, photos: context.photos }),
+    designContext({ meta: context.meta, chapter: context.chapter, chapters: context.chapters, photos: context.photos }),
   );
   await drawDesign({ page: context.page, pagePt: PAGE_PT }, design, {
     fonts: context.fonts,

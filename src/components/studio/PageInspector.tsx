@@ -1,7 +1,7 @@
 "use client";
 
 import { cloneElement, isValidElement, useId, useMemo, useState } from "react";
-import { Info, RefreshCw, Trash2 } from "lucide-react";
+import { ImageMinus, Info, RefreshCw } from "lucide-react";
 
 import { AddMediaControl } from "@/components/editor/AddMediaControl";
 import { CustomCoverPanel } from "@/components/editor/CustomCoverPanel";
@@ -21,6 +21,7 @@ import {
   defaultNameAnchor,
 } from "@/lib/book/coverLayouts";
 import { track } from "@/lib/analytics";
+import { isDecorated, resolveTheme } from "@/lib/book/design";
 import { layoutNoteCount, maxPhotosOnPage } from "@/lib/book/layouts";
 import {
   MAX_NOTE_LENGTH,
@@ -34,6 +35,23 @@ import { BRAND_PALETTE, sanitizePalette } from "@/lib/book/palette";
 import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
 import type { CoverFontId } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
+import { SCENE_IDS, type SceneId } from "@/types/theme";
+
+/** How each scene is offered as a chapter's accents. */
+const SCENE_LABELS: Record<SceneId, string> = {
+  beach: "\u{1F3D6}\uFE0F Beach",
+  lake: "\u{1F6F6} Lake",
+  mountains: "\u26F0\uFE0F Mountains",
+  forest: "\u{1F332} Forest",
+  snow: "\u2744\uFE0F Snow",
+  city: "\u{1F3D9}\uFE0F City",
+  park: "\u{1F333} Park",
+  countryside: "\u{1F33E} Countryside",
+  garden: "\u{1F337} Garden",
+  home: "\u{1F3E1} Home",
+  desert: "\u{1F335} Desert",
+  mixed: "\u2728 A bit of everything",
+};
 
 const NAME_SIZES = [
   1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10,
@@ -141,9 +159,14 @@ function CoverPanel({
   const setMeta = useOurTailTalesStore((state) => state.setMeta);
   const setCoverPhoto = useOurTailTalesStore((state) => state.setCoverPhoto);
   const customCover = useOurTailTalesStore((state) => state.customCover);
+  const chapters = useOurTailTalesStore((state) => state.chapters);
   const [showUpload, setShowUpload] = useState(false);
 
   const layoutId = meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
+  // The scrapbook themes letter the name themselves on their own cover, so
+  // the font, size and position settings would change nothing there.
+  const themedFront =
+    layoutId === DEFAULT_COVER_LAYOUT && isDecorated(resolveTheme(meta, chapters));
   const fontId = meta.coverFontId ?? DEFAULT_COVER_FONT;
   const anchor = meta.coverNameAnchor ?? defaultNameAnchor(layoutId);
   const nameSize = meta.coverNameSize ?? DEFAULT_COVER_NAME_SIZE;
@@ -173,45 +196,55 @@ function CoverPanel({
 
       <BookColors />
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Font">
-          <select
-            value={fontId}
-            onChange={(event) =>
-              setMeta({ coverFontId: event.target.value as CoverFontId })
-            }
-            className={selectClass}
-            aria-label="Name font"
-          >
-            {COVER_FONTS.map((font) => (
-              <option key={font.id} value={font.id}>
-                {font.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Size">
-          <select
-            value={nameSize}
-            onChange={(event) => setMeta({ coverNameSize: Number(event.target.value) })}
-            className={selectClass}
-            aria-label="Name size"
-          >
-            {NAME_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
+      {themedFront ? (
+        <p className="text-sm text-page-ink-faint">
+          This theme letters the name for you. Pick another style above to set
+          your own font and position.
+        </p>
+      ) : (
+        <>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Font">
+            <select
+              value={fontId}
+              onChange={(event) =>
+                setMeta({ coverFontId: event.target.value as CoverFontId })
+              }
+              className={selectClass}
+              aria-label="Name font"
+            >
+              {COVER_FONTS.map((font) => (
+                <option key={font.id} value={font.id}>
+                  {font.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Size">
+            <select
+              value={nameSize}
+              onChange={(event) => setMeta({ coverNameSize: Number(event.target.value) })}
+              className={selectClass}
+              aria-label="Name size"
+            >
+              {NAME_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
 
-      <Field label="Name position">
-        <NamePositionPicker
-          value={anchor}
-          onChange={(next) => setMeta({ coverNameAnchor: next })}
-        />
-      </Field>
+        <Field label="Name position">
+          <NamePositionPicker
+            value={anchor}
+            onChange={(next) => setMeta({ coverNameAnchor: next })}
+          />
+        </Field>
+
+        </>
+      )}
 
       <Field label="Cover photo">
         <PhotoPicker
@@ -381,7 +414,7 @@ function BookColors() {
     {
       index: -1,
       name: "Classic ourTailTales",
-      reason: "Our own periwinkle and pastels.",
+      reason: "Our own rose and pastels.",
       palette: BRAND_PALETTE,
     },
   ];
@@ -455,6 +488,7 @@ function ChapterPanel({
   );
   const updateChapterText = useOurTailTalesStore((state) => state.updateChapterText);
   const setChapterHero = useOurTailTalesStore((state) => state.setChapterHero);
+  const setChapterScene = useOurTailTalesStore((state) => state.setChapterScene);
 
   const chapterPhotos = useMemo(
     () =>
@@ -534,6 +568,59 @@ function ChapterPanel({
         {writing ? "Writing…" : "Write this chapter again"}
       </button>
 
+      {/* Where the chapter happened decides its little ornaments — shells
+          by the sea, ferns in the woods. The book reads it off the photos;
+          this is the owner's say when the book read it wrong. */}
+      <Field
+        label="Accents"
+        note={
+          chapter.scene
+            ? `We read this chapter as ${SCENE_LABELS[chapter.scene].replace(/^\S+\s/, "").toLowerCase()}. Pick another to change its little decorations.`
+            : "Pick where this chapter happened to change its little decorations."
+        }
+      >
+        <div role="radiogroup" aria-label="Chapter accents" className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!chapter.sceneOverride}
+            onClick={() => {
+              setChapterScene(chapter.id, null);
+              track("chapter_scene_changed", { scene: "auto" });
+            }}
+            className={`min-h-10 rounded-full border px-3 text-sm font-medium transition-colors ${
+              !chapter.sceneOverride
+                ? "border-(--ott-rose) bg-(--ott-blush-wash) text-(--ott-rose-deep)"
+                : "border-page-line bg-white text-page-ink-soft hover:border-(--ott-blush)"
+            }`}
+          >
+            Automatic
+          </button>
+          {SCENE_IDS.map((scene) => {
+            const active = chapter.sceneOverride === scene;
+            return (
+              <button
+                key={scene}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  setChapterScene(chapter.id, scene);
+                  track("chapter_scene_changed", { scene });
+                }}
+                className={`min-h-10 rounded-full border px-3 text-sm font-medium transition-colors ${
+                  active
+                    ? "border-(--ott-rose) bg-(--ott-blush-wash) text-(--ott-rose-deep)"
+                    : "border-page-line bg-white text-page-ink-soft hover:border-(--ott-blush)"
+                }`}
+              >
+                {SCENE_LABELS[scene]}
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+
       <Field label="Opening photo">
         <PhotoPicker
           photos={chapterPhotos}
@@ -562,8 +649,8 @@ function PhotoPagePanel({
 }) {
   const meta = useOurTailTalesStore((state) => state.meta);
   const chapters = useOurTailTalesStore((state) => state.chapters);
-  const swapChapterPhoto = useOurTailTalesStore((state) => state.swapChapterPhoto);
-  const removeAlbumPhoto = useOurTailTalesStore((state) => state.removeAlbumPhoto);
+  const placePhoto = useOurTailTalesStore((state) => state.placePhoto);
+  const removePhotoFromPage = useOurTailTalesStore((state) => state.removePhotoFromPage);
   const setPageLayout = useOurTailTalesStore((state) => state.setPageLayout);
   const setPageNote = useOurTailTalesStore((state) => state.setPageNote);
   const videoMemoriesEnabled = useVideoMemoriesEnabled();
@@ -583,16 +670,20 @@ function PhotoPagePanel({
     [page.photoIds, photos],
   );
 
-  // Anything from this chapter's date range that is not already on a page.
+  // The whole album, this chapter's part of it first. It used to be only
+  // the unused photographs from this chapter's dates — often none — so the
+  // picture somebody wanted was simply not offered. One already on another
+  // page trades places with the one it replaces.
   const available = useMemo(() => {
     if (!chapter) return [];
-    const used = new Set(chapter.photoIds);
-    const pool = chapter.candidateIds.filter((id) => !used.has(id));
     const current = page.photoIds[slotIndex];
-    return [current, ...pool]
-      .filter((id): id is string => Boolean(id))
-      .map((id) => photos.find((photo) => photo.id === id))
-      .filter((photo): photo is PhotoAsset => Boolean(photo));
+    const own = new Set(chapter.candidateIds);
+    const ordered = [
+      ...photos.filter((photo) => photo.id === current),
+      ...photos.filter((photo) => photo.id !== current && own.has(photo.id)),
+      ...photos.filter((photo) => photo.id !== current && !own.has(photo.id)),
+    ];
+    return ordered;
   }, [chapter, page.photoIds, photos, slotIndex]);
 
   const chosenLayout =
@@ -607,7 +698,7 @@ function PhotoPagePanel({
   const notesField =
     chapter && pageIndex !== null && noteSlots === 0 ? (
       <Field label="Words on this page">
-        <p className="text-xs leading-5 text-page-ink-faint">
+        <p className="text-sm leading-5 text-page-ink-faint sm:text-xs">
           This layout has no room for words. Choose one with a caption in
           Layout, and what you write appears beside the photograph.
         </p>
@@ -712,7 +803,7 @@ function PhotoPagePanel({
     <>
       <Field
         label={onPage.length === 1 ? "Photo on this page" : "Photos on this page"}
-        note={`Adding one puts it on this page, up to ${maxPhotosOnPage(noteSlots > 0)}; taking one out takes it out of the album, and the book closes up around it.`}
+        note={`Adding one puts it on this page, up to ${maxPhotosOnPage(noteSlots > 0)}. Taking one off the page keeps it in your album, and the book closes up around it.`}
       >
         <ol className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
           {onPage.map((photo, index) => (
@@ -740,11 +831,13 @@ function PhotoPagePanel({
                   decided against. */}
               <button
                 type="button"
-                onClick={() => removeAlbumPhoto(photo.id)}
-                aria-label={`Remove ${photoLabel(photo, index)} from the book`}
+                onClick={() => {
+                  if (chapter) removePhotoFromPage(chapter.id, photo.id);
+                }}
+                aria-label={`Take ${photoLabel(photo, index)} off this page (it stays in your album)`}
                 className="absolute right-0.5 top-0.5 inline-flex size-6 items-center justify-center rounded-full bg-page-ink/70 text-white transition-colors hover:bg-red-600"
               >
-                <Trash2 aria-hidden className="size-3" />
+                <ImageMinus aria-hidden className="size-3" />
               </button>
             </li>
           ))}
@@ -752,16 +845,17 @@ function PhotoPagePanel({
         <div className="mt-3">{addMedia}</div>
       </Field>
 
-      <Field label="Replace it with">
+      <Field label="Swap it for">
         <PhotoPicker
           photos={available}
           selectedId={active ?? null}
           onPick={(incoming) => {
             if (!chapter || !active || incoming === active) return;
-            swapChapterPhoto(chapter.id, active, incoming);
+            placePhoto(chapter.id, active, incoming);
+            track("photo_swapped", { page: "photos", from: "panel" });
           }}
           badge="On page"
-          emptyLabel="Every photo from this part of the album is already in the book."
+          emptyLabel="Add more photos to choose from."
         />
       </Field>
 
@@ -821,7 +915,7 @@ function Panel({
     <div className="space-y-4">
       <div>
         <h2 className="font-display text-lg text-page-ink">{title}</h2>
-        {hint ? <p className="mt-1 text-xs leading-5 text-page-ink-faint">{hint}</p> : null}
+        {hint ? <p className="mt-1 text-sm leading-5 text-page-ink-faint sm:text-xs">{hint}</p> : null}
       </div>
       {children}
     </div>
@@ -914,7 +1008,7 @@ function Field({
       )}
       {control ?? children}
       {note ? (
-        <p className="mt-1.5 flex items-start gap-1.5 text-[0.7rem] leading-4 text-page-ink-faint">
+        <p className="mt-1.5 flex items-start gap-1.5 text-sm leading-5 text-page-ink-faint sm:text-[0.7rem] sm:leading-4">
           <Info aria-hidden className="mt-px size-3 shrink-0" />
           {note}
         </p>

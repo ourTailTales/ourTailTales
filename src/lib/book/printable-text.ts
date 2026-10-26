@@ -1,3 +1,4 @@
+import { FACES, FACE_IDS } from "@/lib/book/design/faces";
 import { FONT_COVERAGE } from "@/lib/book/font-coverage";
 import { FONT_FILES, type FontFile } from "@/lib/book/font-files";
 
@@ -18,7 +19,15 @@ import { FONT_FILES, type FontFile } from "@/lib/book/font-files";
  * from that page. Pass `faces` to ask about one face alone.
  */
 
-const BOOK_FACES: readonly FontFile[] = Object.values(FONT_FILES);
+/**
+ * Every face a book can set words in — the cover editor's, and every
+ * theme's — except a face that hands a line it cannot draw to a fallback
+ * (`FaceSpec.fallback`), since nothing goes missing from those.
+ */
+const FALLING_BACK = new Set<FontFile>(
+  FACE_IDS.filter((id) => FACES[id].fallback).map((id) => FONT_FILES[FACES[id].file]),
+);
+const BOOK_FACES: readonly FontFile[] = Object.values(FONT_FILES).filter((file) => !FALLING_BACK.has(file));
 
 /**
  * Invisible joiners and selectors inside an emoji or a ligature request. No
@@ -86,4 +95,14 @@ function characters(text: string): string[] {
     return Array.from(new Segmenter(undefined, { granularity: "grapheme" }).segment(text), (part) => part.segment);
   }
   return [...text];
+}
+
+/** Whether a face can draw every character of `text` (spaces and joiners aside). */
+export function faceCovers(file: FontFile, text: string): boolean {
+  for (const symbol of text) {
+    const codePoint = symbol.codePointAt(0)!;
+    if (codePoint < 0x20 || /\s/u.test(symbol) || isIgnorable(codePoint)) continue;
+    if (!covered(FONT_COVERAGE[file], codePoint)) return false;
+  }
+  return true;
 }

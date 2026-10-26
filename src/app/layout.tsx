@@ -8,6 +8,7 @@ import {
 } from "next/font/google";
 import { brand } from "@/lib/brand";
 import { SkipLink } from "@/components/SkipLink";
+import { bookFontVariables } from "@/components/book-viewer/bookFonts";
 import "./globals.css";
 import { VercelAnalytics } from "@/components/VercelAnalytics";
 
@@ -83,7 +84,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${display.variable} ${cover.variable} ${body.variable} ${playfair.variable} ${caveat.variable} brand-atmosphere antialiased`}
+      className={`${display.variable} ${cover.variable} ${body.variable} ${playfair.variable} ${caveat.variable} ${bookFontVariables} brand-atmosphere antialiased`}
     >
       <body className="min-h-dvh flex flex-col text-ink">
         <SkipLink />

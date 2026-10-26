@@ -38,7 +38,7 @@ import { saveBookProject } from "@/lib/books/cloud";
 import { bankBook } from "@/lib/drafts/upload";
 import { generateChapterStory } from "@/lib/story/client";
 import { withoutUsedCaptions } from "@/lib/story/lines";
-import { generatePetProfile } from "@/lib/story/profile";
+import { lookAtPet } from "@/lib/story/profile";
 import { clearPdfOwed, markPdfOwed, pdfIsOwed } from "@/lib/drafts/pdf-owed";
 import { bookSpec } from "@/lib/pricing";
 import { placedMemoriesReadyForCheckout } from "@/lib/video-memory/checkout-ready";
@@ -129,6 +129,51 @@ export type FunnelStep = "edit" | "finish";
 
 /** The address the book already in memory was restored for, or null. */
 let hydratedFor: string | null = null;
+
+const LEADS_KEY = "ott.leadsCaptured";
+
+/**
+ * Records an address as a lead: once per address, wherever it was given.
+ *
+ * The landing page used to do this the moment somebody typed their address
+ * there. It no longer asks, so the address now first arrives inside this
+ * flow — on the assembling screen, in the email dialog, or in the link — and
+ * every one of those has to keep the lead list whole. Remembered for the tab
+ * session as well as in memory, so a reload does not count somebody twice.
+ */
+const leadsCaptured = new Set<string>();
+function captureLead(
+  email: string,
+  source: string,
+  details: { petName?: string; chapterCount?: number; photoCount?: number } = {},
+): void {
+  const key = email.trim().toLowerCase();
+  if (!key || !isLikelyEmail(key)) return;
+  let seen: string[] = [];
+  try {
+    const raw = window.sessionStorage.getItem(LEADS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    seen = Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    // Storage refused. Memory alone still stops a double count in this page.
+  }
+  if (leadsCaptured.has(key) || seen.includes(key)) return;
+  leadsCaptured.add(key);
+  try {
+    window.sessionStorage.setItem(LEADS_KEY, JSON.stringify([...seen, key].slice(-20)));
+  } catch {
+    // As above.
+  }
+  identifyLead(email.trim());
+  track("lead_captured", { source });
+  // Not awaited: a slow or failed save must never hold up making the book.
+  void fetch("/api/leads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: email.trim(), ...details }),
+    keepalive: true,
+  }).catch(() => undefined);
+}
 
 /**
  * Whether this tab has already counted a look at the create flow.
@@ -267,7 +312,7 @@ export function Funnel({
         const state = useOurTailTalesStore.getState();
         if (emailParam && !state.leadEmail) {
           state.setLeadEmail(emailParam);
-          identifyLead(emailParam);
+          captureLead(emailParam, "link");
         }
         setLoadedFor(emailKey);
       });
@@ -285,6 +330,7 @@ export function Funnel({
   // over what is on screen.
   const pathname = usePathname();
   const givenEmail = store.leadEmail?.trim() || null;
+  const leadEmailNow = givenEmail;
   useEffect(() => {
     if (embedded || !localReady || !givenEmail) return;
     if (givenEmail === emailParam) return;
@@ -1065,6 +1111,15 @@ export function Funnel({
     })();
   }, [claimBook, save]);
 
+  // Signed in or up from inside the book with no address on it yet — the
+  // landing page no longer asks — so the account's address becomes the book's,
+  // and it counts as the lead it is.
+  useEffect(() => {
+    if (!localReady || !sessionEmail || leadEmailNow) return;
+    useOurTailTalesStore.getState().setLeadEmail(sessionEmail);
+    captureLead(sessionEmail, "account");
+  }, [localReady, sessionEmail, leadEmailNow]);
+
   const handleAuthenticated = useCallback(() => {
     setAuthOpen(false);
     // They signed in from this book, on purpose, so it is saved to the
@@ -1237,19 +1292,10 @@ export function Funnel({
     async (email: string): Promise<SampleDelivery> => {
       const state = useOurTailTalesStore.getState();
       state.setLeadEmail(email);
-      identifyLead(email);
-
-      await fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          petName: state.meta.petName,
-          chapterCount: state.chapterCount,
-          photoCount: state.photos.length,
-        }),
-      }).catch(() => {
-        // Never block the book on lead capture.
+      captureLead(email, "email_dialog", {
+        petName: state.meta.petName,
+        chapterCount: state.chapterCount,
+        photoCount: state.photos.length,
       });
 
       // Whether there was a book to send. Before the book is written there
@@ -1661,6 +1707,64 @@ export function Funnel({
     [localDraftId],
   );
 
+  /**
+   * The server draft the clean PDF is sold against, made on the first tap of
+   * "Get the PDF" when the book has none yet. The buy sheet now follows the
+   * reveal directly, which is usually before the emailed copy has banked one.
+   */
+  const prepareDraft = useCallback(async (): Promise<{ draftId: string; secret: string } | null> => {
+    const state = useOurTailTalesStore.getState();
+    state.hydrateDraft();
+    const known = useOurTailTalesStore.getState();
+    if (known.draftId && known.draftSecret) {
+      return { draftId: known.draftId, secret: known.draftSecret };
+    }
+    try {
+      const draft = await ensureDraftForBook(state.leadEmail, {
+        petName: state.meta.petName,
+        chapterCount: state.chapterCount,
+      });
+      useOurTailTalesStore.getState().setDraft(draft.draftId, draft.secret);
+      return { draftId: draft.draftId, secret: draft.secret };
+    } catch (error) {
+      captureClientException(error);
+      return null;
+    }
+  }, []);
+
+  /**
+   * The longer book, chosen on the buy sheet. The store re-groups the album
+   * and keeps every chapter that did not change; the flow then sees chapters
+   * with nothing in them and writes exactly those, on the same assembling
+   * screen as the first time, and comes back to the buy sheet when done.
+   */
+  const extendBook = useCallback(
+    (chapters: number) => {
+      const state = useOurTailTalesStore.getState();
+      const from = state.chapters.length;
+      state.extendBook(chapters);
+      track("book_size_confirmed", {
+        chapters,
+        price: bookSpec(chapters).price,
+        from,
+      });
+      if (step === "finish") router.push(withEmail("/create"));
+      window.scrollTo({ top: 0 });
+    },
+    [router, step, withEmail],
+  );
+
+  /** The address, given on the assembling screen in case they step away. */
+  const rememberEmail = useCallback((email: string) => {
+    const state = useOurTailTalesStore.getState();
+    state.setLeadEmail(email);
+    captureLead(email, "assembling", {
+      petName: state.meta.petName,
+      chapterCount: state.chapterCount,
+      photoCount: state.photos.length,
+    });
+  }, []);
+
   const storyState = storyProgress(store.chapters);
   // While the emailed copy is waiting on missing chapters, the customer can
   // say to send it as it is. Once it has gone there is nothing to hold.
@@ -1698,6 +1802,9 @@ export function Funnel({
       onKeepEditing={() => router.push(withEmail("/create"))}
       unlocked={unlocked}
       downloading={downloadingPdf}
+      prepareDraft={prepareDraft}
+      onExtend={extendBook}
+      onEmail={rememberEmail}
       notice={
         (bookElsewhere ? BOOK_ELSEWHERE_NOTICE : null) ??
         notice ??
@@ -1765,7 +1872,8 @@ export function Funnel({
                       onClick={() => setAskEmail(true)}
                       className="rounded-full border border-page-line bg-white px-4 py-2 text-sm font-semibold text-page-ink shadow-sm hover:border-periwinkle"
                     >
-                      Email me my book
+                      <span className="sm:hidden">Email it to me</span>
+                      <span className="hidden sm:inline">Email me my book</span>
                     </button>
                   )
                 }
@@ -1828,11 +1936,15 @@ async function lookAtThePet(stop: AbortSignal): Promise<void> {
   const onStop = (): void => timeout.abort();
   stop.addEventListener("abort", onStop);
   try {
-    const profile = await generatePetProfile(
+    const look = await lookAtPet(
       { meta: state.meta, chapters: state.chapters, photos: state.photos },
       timeout.signal,
     );
-    useOurTailTalesStore.getState().setMeta({ petProfile: profile, paletteIndex: 0 });
+    // The look also says which of the photographs it was shown makes the
+    // best cover. The store takes it only if the owner has not chosen one —
+    // the book always has *a* cover by now (the first chapter's opener), so
+    // "nobody chose" is the store's own record, not an empty field.
+    useOurTailTalesStore.getState().applyPetProfile(look.profile, look.sentPhotoIds);
   } catch (error) {
     if (!timeout.signal.aborted) captureClientException(error);
   } finally {

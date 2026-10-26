@@ -1,0 +1,118 @@
+import { lineAt } from "@/lib/book/design/common";
+import { designScrapbookBack, designScrapbookCover, placesVisited } from "@/lib/book/design/designs/scrapbook";
+import { themeOf } from "@/lib/book/design/index";
+import { emptyDesign, photoCaption, type DesignContext, type PageDesign } from "@/lib/book/design/primitives";
+import { isDecorated } from "@/lib/book/design/theme";
+import { DEFAULT_COVER_LAYOUT } from "@/lib/book/coverLayouts";
+import { CLOSING_LINE } from "@/lib/book/pagination";
+import { resolvePalette } from "@/lib/book/palette";
+import { brand } from "@/lib/brand";
+import type { BookMeta, Chapter } from "@/types/book";
+import type { PhotoAsset } from "@/types/photo";
+
+/**
+ * The cover, in the book's theme.
+ *
+ * A scrapbook-theme book wears its theme on the front: the cover photograph
+ * in a floral arch (Garden Party), a postcard snapshot over the shore
+ * (Seaside Summer), a stitched round patch among ferns (Cozy Woodland). That
+ * is what the cover's first style, "Classic", now means for those books; the
+ * other styles the cover editor offers are the owner's choice and are drawn
+ * as they always were (`cover-pdf.ts`, `CoverLayoutChrome`), as is every
+ * cover of a book in Clean Classic or Clean Bold.
+ *
+ * The back carries the places they've been: a postmark for each, with the
+ * years, in the scrapbook themes; a quiet typeset list in the clean ones.
+ *
+ * Both are `PageDesign`s laid out on the 8.5in trim square, drawn by the
+ * same renderers as every page — `DesignView` on screen, `drawDesign` in the
+ * print file — so the cover the editor shows is the cover that is printed.
+ */
+
+/** Everything a cover design needs, from the book. */
+export function coverContext(args: {
+  meta: BookMeta;
+  chapters?: readonly Chapter[];
+  photos?: Map<string, PhotoAsset>;
+}): DesignContext {
+  const { meta, chapters = [], photos } = args;
+  const context: DesignContext = {
+    meta,
+    chapter: undefined,
+    chapters,
+    palette: resolvePalette(meta),
+    orientationOf: (id) => photos?.get(id)?.orientation,
+    captionOf: (id) => photoCaption(photos?.get(id)?.capturedAt),
+  };
+  return { ...context, theme: themeOf(context) };
+}
+
+/** Whether the front is the theme's own cover rather than one of the editor's styles. */
+export function hasThemedFront(context: DesignContext): boolean {
+  const layoutId = context.meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
+  return layoutId === "classic" && isDecorated(themeOf(context));
+}
+
+/** The theme's front cover, or null when the cover is one of the editor's styles. */
+export function designFrontCover(context: DesignContext): PageDesign | null {
+  if (!hasThemedFront(context)) return null;
+  const theme = themeOf(context);
+  if (theme !== "garden" && theme !== "seaside" && theme !== "woodland") return null;
+  return designScrapbookCover(theme, context);
+}
+
+/** The back cover: the places they've been, the closing line and the colophon. */
+export function designBackCover(context: DesignContext): PageDesign {
+  const theme = themeOf(context);
+  if (theme === "garden" || theme === "seaside" || theme === "woodland") return designScrapbookBack(theme, context);
+  return cleanBack(context);
+}
+
+/** Clean Classic's and Clean Bold's back: the closing line, the places in small capitals, the colophon. */
+function cleanBack(context: DesignContext): PageDesign {
+  const { palette } = context;
+  const design = emptyDesign(palette.paper);
+  const places = placesVisited(context.chapters ?? []).slice(0, 10);
+  const bold = themeOf(context) === "bold";
+  design.texts.push(
+    lineAt({
+      baseline: places.length > 0 ? 0.36 : 0.48,
+      x: 0.12,
+      paragraph: {
+        text: `“${CLOSING_LINE}”`,
+        font: bold ? "displayBold" : "serifItalic",
+        size: bold ? 20 : 22,
+        color: palette.ink,
+        align: "center",
+      },
+    }),
+  );
+  if (places.length > 0) {
+    design.under.push({ kind: "line", x1: 0.47, y1: 0.42, x2: 0.53, y2: 0.42, color: palette.accent, width: 0.9, opacity: 0.8 });
+    design.texts.push({
+      x: 0.15,
+      y: 0.46,
+      w: 0.7,
+      h: 0.32,
+      valign: "top",
+      paragraphs: [
+        { text: "The places", font: bold ? "sansBold" : "jostMedium", size: 8, tracking: 3, uppercase: true, color: palette.accent, align: "center", leading: 14 },
+        ...places.map((place, index) => ({
+          text: [place.name, place.years].filter(Boolean).join("  ·  "),
+          font: bold ? ("sans" as const) : ("serif" as const),
+          size: bold ? 10 : 13,
+          leading: bold ? 16 : 19,
+          color: palette.inkSoft,
+          align: "center" as const,
+          gap: index === 0 ? 6 : 0,
+          maxLines: 1,
+        })),
+      ],
+    });
+  }
+  design.texts.push(
+    lineAt({ baseline: 0.86, x: 0.1, paragraph: { text: brand.name, font: "sansBold", size: 9, color: palette.inkSoft, align: "center" } }),
+    lineAt({ baseline: 0.885, x: 0.1, paragraph: { text: brand.domain, font: "sans", size: 7.5, color: palette.inkFaint, align: "center" } }),
+  );
+  return design;
+}

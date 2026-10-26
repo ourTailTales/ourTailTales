@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 
-import { AuthGate } from "@/components/auth/AuthGate";
+import type { ReactNode } from "react";
+
+import { AuthGate, AuthInline } from "@/components/auth/AuthGate";
 import { captureClientException } from "@/lib/analytics";
 import { postHogHeaders } from "@/lib/posthog-client";
 import { formatUsd } from "@/lib/pricing";
@@ -30,28 +32,52 @@ import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
  * message says so plainly instead of guessing.
  */
 export function ClaimAndBuyDigital({
-  draftId,
-  secret,
+  draftId: givenDraftId,
+  secret: givenSecret,
+  prepareDraft,
   price,
   knownEmail,
   label,
   className = "",
+  buttonClassName,
+  inlineAuth = false,
 }: {
-  draftId: string;
-  secret: string;
+  /**
+   * The server draft the PDF is sold against. May be missing on the buy
+   * sheet that follows the reveal: the book has only just been written and
+   * nothing has been banked yet. `prepareDraft` makes one on the first tap.
+   */
+  draftId: string | null;
+  secret: string | null;
+  prepareDraft?: () => Promise<{ draftId: string; secret: string } | null>;
   price: number;
   knownEmail: string | null;
   /** Overrides the default wording, which leads with the price. */
-  label?: string;
+  label?: ReactNode;
   className?: string;
+  /** Overrides the button's look, for a caller with its own. */
+  buttonClassName?: string;
+  /**
+   * Ask for the account in the page, under the button, rather than in a
+   * dialog over it. The buy sheet uses this: the account is still required
+   * for the PDF, but asking for it should not hide the book being bought.
+   */
+  inlineAuth?: boolean;
 }) {
+  const [prepared, setPrepared] = useState<{ draftId: string; secret: string } | null>(null);
+  const draftId = givenDraftId ?? prepared?.draftId ?? null;
+  const secret = givenSecret ?? prepared?.secret ?? null;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [claimableHere, setClaimableHere] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const isAuthenticated = useIsAuthenticated();
 
-  const checkout = async (): Promise<{ ok: boolean; error?: string }> => {
+  const checkout = async (
+    ids: { draftId: string; secret: string } | null = draftId && secret ? { draftId, secret } : null,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!ids) return { ok: false, error: "Your book could not be prepared. Please try again." };
+    const { draftId, secret } = ids;
     const response = await fetch("/api/stripe/checkout-digital", {
       method: "POST",
       headers: {
@@ -74,12 +100,14 @@ export function ClaimAndBuyDigital({
   };
 
   /** Whether this browser's local copy is the same book this link points at. */
-  const bookIsLocallyAvailable = (): boolean => {
+  const bookIsLocallyAvailable = (id: string | null = draftId): boolean => {
     const state = useOurTailTalesStore.getState();
-    return state.draftId === draftId && state.pages.length > 0;
+    return Boolean(id) && state.draftId === id && state.pages.length > 0;
   };
 
-  const finishClaimAndBuy = async (): Promise<void> => {
+  const finishClaimAndBuy = async (
+    ids: { draftId: string; secret: string } | null = draftId && secret ? { draftId, secret } : null,
+  ): Promise<void> => {
     setBusy(true);
     setNotice(null);
     try {
@@ -88,7 +116,7 @@ export function ClaimAndBuyDigital({
       // a button.
       const { renderAndBankFullBook } = await import("@/lib/drafts/claim");
       await renderAndBankFullBook();
-      const result = await checkout();
+      const result = await checkout(ids);
       if (!result.ok) {
         setNotice(result.error ?? "Checkout is not available just yet.");
       }
@@ -104,7 +132,16 @@ export function ClaimAndBuyDigital({
     setBusy(true);
     setNotice(null);
     try {
-      const result = await checkout();
+      let ids = draftId && secret ? { draftId, secret } : null;
+      if (!ids && prepareDraft) {
+        ids = await prepareDraft();
+        if (ids) setPrepared(ids);
+      }
+      if (!ids) {
+        setNotice("Your book could not be prepared. Please try again.");
+        return;
+      }
+      const result = await checkout(ids);
       if (result.ok) return;
 
       const needsAccount = /make your free account first/i.test(result.error ?? "");
@@ -119,11 +156,11 @@ export function ClaimAndBuyDigital({
       // memory with the last *persisted* snapshot, which is exactly how a
       // click here could silently roll back edits made since the last
       // autosave, right before rendering the file that gets sold.
-      if (!bookIsLocallyAvailable()) {
+      if (!bookIsLocallyAvailable(ids.draftId)) {
         await useOurTailTalesStore.getState().restoreLocalBook(knownEmail);
       }
 
-      if (!bookIsLocallyAvailable()) {
+      if (!bookIsLocallyAvailable(ids.draftId)) {
         setClaimableHere(false);
         setNotice(
           "This book's photos are only saved on the device where you made it. Open this same link there and make your free account. Then you can buy the clean PDF.",
@@ -133,7 +170,7 @@ export function ClaimAndBuyDigital({
 
       setClaimableHere(true);
       if (isAuthenticated) {
-        await finishClaimAndBuy();
+        await finishClaimAndBuy(ids);
       } else {
         setAuthOpen(true);
       }
@@ -150,7 +187,10 @@ export function ClaimAndBuyDigital({
         type="button"
         onClick={() => void buy()}
         disabled={busy}
-        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-page-line bg-white px-5 py-3 text-sm font-semibold text-page-ink transition-colors hover:border-periwinkle hover:text-periwinkle-deep disabled:opacity-60"
+        className={
+          buttonClassName ??
+          "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-page-line bg-white px-5 py-3 text-sm font-semibold text-page-ink transition-colors hover:border-periwinkle hover:text-periwinkle-deep disabled:opacity-60"
+        }
       >
         {busy ? "Opening checkout…" : (label ?? `${formatUsd(price)} · keep the full PDF`)}
       </button>
@@ -160,7 +200,23 @@ export function ClaimAndBuyDigital({
         </p>
       ) : null}
 
-      {authOpen && claimableHere && (
+      {authOpen && claimableHere && inlineAuth ? (
+        <div className="mt-3 text-left">
+          <AuthInline
+            initialEmail={knownEmail}
+            title="One last thing: a password"
+            blurb="The PDF is kept in your library so you can download it again any time. Pick a password and we'll take you to checkout."
+            submitLabel="Continue to checkout"
+            onClose={() => setAuthOpen(false)}
+            onAuthenticated={() => {
+              setAuthOpen(false);
+              void finishClaimAndBuy();
+            }}
+          />
+        </div>
+      ) : null}
+
+      {authOpen && claimableHere && !inlineAuth && (
         <AuthGate
           initialEmail={knownEmail}
           onClose={() => setAuthOpen(false)}

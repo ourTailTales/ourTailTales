@@ -70,6 +70,10 @@ export async function generateChapterStory(
   const timestamps = chapter.candidateIds
     .map((id) => photos.get(id)?.capturedAt)
     .filter((value): value is number => typeof value === "number");
+  // South of the equator July is winter: the seasons follow the photos' side.
+  const latitude = chapter.candidateIds
+    .map((id) => photos.get(id)?.lat)
+    .find((value): value is number => typeof value === "number");
 
   const body: StoryRequest = {
     petName: context.petName,
@@ -90,7 +94,7 @@ export async function generateChapterStory(
     photoCount: chapter.candidateIds.length,
     selectedCount: chapter.photoIds.length,
     places,
-    seasons: describeSeasons(timestamps),
+    seasons: describeSeasons(timestamps, latitude),
     thumbnails,
     // The pages are the model's to plan: which of these belong together, and
     // how many pages that makes. Facts only — thirty thumbnails a chapter

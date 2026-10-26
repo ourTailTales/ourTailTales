@@ -1,12 +1,10 @@
 "use client";
 
 import {
-  ArrowRight,
-  BookImage,
+  BookHeart,
   ChevronLeft,
   ChevronRight,
   Download,
-  Lock,
   Maximize2,
   Palette,
   SlidersHorizontal,
@@ -25,18 +23,22 @@ import { track } from "@/lib/analytics";
 
 import { CoverCanvas, PageCanvas } from "@/components/book-viewer/PageCanvas";
 import { PageZoom } from "@/components/book-viewer/PageZoom";
-import { CoverStylePicker } from "@/components/studio/CoverStylePicker";
-import { DesignPicker } from "@/components/studio/DesignPicker";
+import styles from "@/components/create/warm.module.css";
 import { LockedWall } from "@/components/studio/LockedWall";
+import {
+  HotspotPopover,
+  PageHotspots,
+  SwapSheet,
+  type HotspotTarget,
+} from "@/components/studio/PageHotspots";
+import { ThemePicker } from "@/components/studio/ThemePicker";
 import { PageFilmstrip } from "@/components/studio/PageFilmstrip";
 import { PageInspector } from "@/components/studio/PageInspector";
 import { ToolsDock, type ToolSection } from "@/components/studio/ToolsDock";
-import { TEASER_DESIGN_ID, withDesign } from "@/lib/book/design";
 import { buildSlides, followSelection, type StudioSlide } from "@/lib/book/studio";
 import { summarizeTeaser } from "@/lib/book/teaser";
 import { selectablePhotos } from "@/lib/photo/dedupe";
 import { formatUsd } from "@/lib/pricing";
-import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
 import { photoMapOf, useOurTailTalesStore } from "@/store/useOurTailTalesStore";
 import type { BookMeta, Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
@@ -84,6 +86,7 @@ const CarouselPage = memo(function CarouselPage({
   photoList,
   draw,
   current,
+  overlay,
 }: {
   slide: StudioSlide;
   meta: BookMeta;
@@ -93,6 +96,12 @@ const CarouselPage = memo(function CarouselPage({
   draw: PageDraw;
   /** The one page in the window, and so the only one being read. */
   current: boolean;
+  /**
+   * What sits on the page being read: the tap targets for editing it. Inside
+   * the page rather than over the carousel, so a swipe that starts on a
+   * photograph still turns the page.
+   */
+  overlay?: ReactNode;
 }) {
   return (
     <div
@@ -125,16 +134,11 @@ const CarouselPage = memo(function CarouselPage({
       </div>
 
       {slide.locked ? (
-        // A label, not a control — the actual way through is the account CTA
-        // below (LockedWall or, here, the sidebar), never two competing
-        // buttons on the same locked page.
-        <div className="absolute inset-0 flex items-center justify-center bg-white/45 p-5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-4 py-2 text-sm font-semibold text-page-ink-soft shadow-sm">
-            <Lock aria-hidden className="size-3.5" />
-            Sign up to view this page
-          </span>
-        </div>
+        // A soft veil only: the way through is the wall laid over the page
+        // being read (see `BookStudio`), never a second competing control.
+        <div aria-hidden className="absolute inset-0 bg-white/40" />
       ) : null}
+      {overlay}
     </div>
   );
 });
@@ -199,20 +203,21 @@ export function BookStudio({
   downloading: boolean;
   notice?: string | null;
 }) {
-  const videoMemoriesEnabled = useVideoMemoriesEnabled();
-  const bookMeta = useOurTailTalesStore((state) => state.meta);
-  // Signed out, the book is shown exactly as the free PDF prints it: in the
-  // scrapbook. Choosing another design is part of what an account unlocks.
-  const meta = useMemo(
-    () => (unlocked ? bookMeta : withDesign(bookMeta, TEASER_DESIGN_ID)),
-    [bookMeta, unlocked],
-  );
+  // The book in its own theme for everyone. Signed-out readers used to see
+  // it forced into the scrapbook design, which made the book they had just
+  // been shown at the reveal — and whose look they may have picked on the buy
+  // sheet — turn into a different one the moment they opened it.
+  const meta = useOurTailTalesStore((state) => state.meta);
   const chapters = useOurTailTalesStore((state) => state.chapters);
   const pages = useOurTailTalesStore((state) => state.pages);
   const photos = useOurTailTalesStore((state) => state.photos);
 
   const [selected, setSelected] = useState(0);
   const [zoomed, setZoomed] = useState(false);
+  /** What was tapped on the page, while its little card is open. */
+  const [tapped, setTapped] = useState<{ key: string; target: HotspotTarget } | null>(null);
+  /** The photograph being swapped, while the album sheet is open. */
+  const [swapping, setSwapping] = useState<{ key: string; photoId: string | null } | null>(null);
 
   const photoMap = useMemo(() => photoMapOf(photos), [photos]);
   const photoList = useMemo(() => selectablePhotos(photos), [photos]);
@@ -494,9 +499,7 @@ export function BookStudio({
 
   // One definition of each tool panel, shown in the sidebar on a wide screen
   // and lifted into a sheet from the dock on a narrow one.
-  const designPanel = (): ReactNode => (
-    <DesignPicker page={slide.page} meta={meta} chapters={chapters} photos={photoMap} />
-  );
+  const themePanel = (): ReactNode => <ThemePicker meta={meta} chapters={chapters} />;
   const pagePanel = (): ReactNode => (
     <PageInspector
       key={slide.key}
@@ -509,63 +512,45 @@ export function BookStudio({
       onUnlock={onUnlock}
     />
   );
-  const coverPanel = (): ReactNode => (
-    <div>
-      <h2 className="font-display text-lg text-page-ink">Cover styles</h2>
-      <p className="mt-1 text-xs leading-5 text-page-ink-faint">
-        Your free book is bound in the first one. The rest, including two with no photo at
-        all, open with an account.
-      </p>
-      <div className="mt-3">
-        <CoverStylePicker
-          current={meta.coverLayoutId}
-          petName={meta.petName}
-          unlocked={false}
-          onPick={() => {}}
-          onUnlock={onUnlock}
-        />
-      </div>
-    </div>
-  );
 
-  // What the tools are, for this page and this reader. A locked page has no
-  // tools at all — what it has is the wall, which is not a tool but the
-  // whole point of the page, and stays under the book where it is read.
-  const pageSection: ToolSection | null = slide.locked
-    ? null
-    : unlocked
-      ? {
+  // What the tools are, for this page and this reader. A signed-out reader
+  // has none: the panel of greyed, locked cover styles that used to stand
+  // beside the cover at the reveal only told them what they could not have.
+  // A locked page has the wall instead, laid over the page itself.
+  const pageSection: ToolSection | null =
+    slide.locked || !unlocked
+      ? null
+      : {
           id: `page-${slide.key}`,
           label: slide.page ? slide.label : "Cover",
           icon: <SlidersHorizontal aria-hidden className="size-5" />,
           panel: pagePanel,
-        }
-      : slide.page
-        ? null
-        : {
-            id: "covers",
-            label: "Cover styles",
-            icon: <BookImage aria-hidden className="size-5" />,
-            panel: coverPanel,
-          };
+        };
 
-  // The book design sits under the carousel on a wide screen, where it
+  // The book's look sits under the carousel on a wide screen, where it
   // belongs to the whole book rather than to this page; on a phone, where
   // there is no room under anything, it stays in the dock.
-  const showDesignBelow = unlocked && !slide.locked;
+  const showThemeBelow = unlocked && !slide.locked;
   const dockSections: ToolSection[] = [
     ...(pageSection ? [pageSection] : []),
-    ...(showDesignBelow
+    ...(showThemeBelow
       ? [
           {
-            id: "design",
-            label: "Book design",
+            id: "theme",
+            label: "Book look",
             icon: <Palette aria-hidden className="size-5" />,
-            panel: designPanel,
+            panel: themePanel,
           },
         ]
       : []),
   ];
+
+  // Tap-to-edit, only where the page can be edited and only on the page in
+  // the window. Closed whenever the page changes, so a card never points at a
+  // photograph that has scrolled away.
+  const editable = unlocked && !slide.locked && slide.editable;
+  const openTap = tapped && tapped.key === slide.key ? tapped.target : null;
+  const openSwap = swapping && swapping.key === slide.key ? swapping : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -674,7 +659,7 @@ export function BookStudio({
               // a mouse starts a native drag-and-drop, which cancels the
               // pointer stream the pan above is following.
               onDragStart={(event) => event.preventDefault()}
-              className="page-carousel flex w-full cursor-grab snap-x snap-mandatory overflow-x-auto overflow-y-hidden rounded-xl bg-white shadow-[0_18px_50px_-24px_rgb(25_32_58/0.5)] ring-1 ring-page-line active:cursor-grabbing"
+              className="page-carousel isolate flex w-full cursor-grab snap-x snap-mandatory overflow-x-auto overflow-y-hidden rounded-xl bg-white shadow-[0_18px_50px_-24px_rgb(25_32_58/0.5)] ring-1 ring-page-line active:cursor-grabbing"
             >
               {slides.map((item, index) => {
                 const distance = Math.abs(index - position);
@@ -694,6 +679,17 @@ export function BookStudio({
                           : "nothing"
                     }
                     current={index === position}
+                    overlay={
+                      index === position && editable ? (
+                        <PageHotspots
+                          slide={item}
+                          meta={meta}
+                          chapters={chapters}
+                          photos={photoMap}
+                          onPick={(target) => setTapped({ key: item.key, target })}
+                        />
+                      ) : undefined
+                    }
                   />
                 );
               })}
@@ -733,6 +729,43 @@ export function BookStudio({
             >
               <ChevronRight aria-hidden className="size-5" />
             </button>
+
+            {openTap ? (
+              <HotspotPopover
+                target={openTap}
+                slide={slide}
+                onClose={() => setTapped(null)}
+                onSwap={(photoId) => {
+                  setTapped(null);
+                  setSwapping({ key: slide.key, photoId });
+                }}
+              />
+            ) : null}
+
+            {/* The wall, on the blurred page itself: where the reader's eyes
+                already are, on a phone and a laptop alike. It used to sit
+                under the filmstrip, below the fold on most laptops. Tapping
+                anywhere on the blurred page asks for the account too. */}
+            {slide.locked ? (
+              <div
+                className="absolute inset-0 z-20 flex cursor-pointer items-center justify-center p-2.5 sm:p-6"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) onUnlock();
+                }}
+              >
+                <div className="w-full max-w-md sm:max-w-xl">
+                  <LockedWall
+                    petName={meta.petName}
+                    hiddenPages={teaser.hiddenPages}
+                    hiddenChapters={teaser.hiddenChapters}
+                    onUnlock={onUnlock}
+                    onOrder={onFinish}
+                    price={price}
+                    compact
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {zoomed ? (
@@ -755,9 +788,9 @@ export function BookStudio({
             <button
               type="button"
               onClick={onUnlock}
-              className="absolute bottom-0 left-1/2 z-20 inline-flex -translate-x-1/2 translate-y-1/2 items-center justify-center whitespace-nowrap rounded-full bg-periwinkle px-6 py-3 text-sm font-semibold text-white shadow-lift transition-colors hover:bg-periwinkle-deep sm:px-8 sm:text-base"
+              className={`absolute bottom-0 left-1/2 z-20 inline-flex -translate-x-1/2 translate-y-1/2 items-center justify-center whitespace-nowrap rounded-full bg-(--ott-rose) px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-(--ott-rose-deep) sm:px-8 ${styles.sticker}`}
             >
-              Sign up to edit
+              Edit and read it all
             </button>
           ) : null}
         </div>
@@ -777,16 +810,6 @@ export function BookStudio({
         </div>
         </div>
 
-        {slide.locked ? (
-          <div className="mx-auto w-full max-w-2xl">
-            <LockedWall
-              petName={meta.petName}
-              hiddenPages={teaser.hiddenPages}
-              hiddenChapters={teaser.hiddenChapters}
-              onUnlock={onUnlock}
-            />
-          </div>
-        ) : null}
         </div>
 
         {/* The design belongs to the whole book, so it sits under the whole
@@ -794,62 +817,54 @@ export function BookStudio({
             the tools, spanning both. Keeping it out of the book's own column
             is also what lets the tools end level with the carousel instead of
             running on down the side of a panel that is not theirs. */}
-        {showDesignBelow ? (
-          <div className="hidden select-none rounded-2xl border border-page-line bg-white/95 p-5 lg:col-span-2 lg:block">
-            {designPanel()}
+        {showThemeBelow ? (
+          <div className="hidden select-none rounded-[1.75rem] border border-(--ott-line) bg-white/95 p-5 lg:col-span-2 lg:block">
+            {themePanel()}
           </div>
         ) : null}
 
-        {/* Where the editor ends. A row of the editor rather than part of the
-            book's column, for the same reason the design is: the tools beside
-            the book are stretched to the row the page and the carousel share,
-            and anything else in that column drags them past the carousel.
-            Before this the book could be made and then nothing: no price, no
-            printed copy, no way on. A signed-out reader is not offered it —
-            what they are offered is the account, by the wall and the button on
-            the page. */}
+        {/* Where the editor ends. The way on is the order pill, which is
+            always on screen; this is the quiet rest of it. */}
         {unlocked && !slide.locked ? (
-          <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 rounded-2xl border border-page-line bg-white/95 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 lg:col-span-2 lg:max-w-none">
-            <div className="min-w-0">
-              <p className="font-display text-base text-page-ink">
-                {meta.petName.trim()
-                  ? `Happy with ${meta.petName.trim()}\u2019s book?`
-                  : "Happy with your book?"}
-              </p>
-              <p className="mt-0.5 text-xs leading-5 text-page-ink-faint">
-                {videoMemoriesEnabled
-                  ? `Hardcover from ${formatUsd(price)}, plus the videos you want in it.`
-                  : `Hardcover from ${formatUsd(price)}.`}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
-              <button
-                type="button"
-                onClick={onDownload}
-                disabled={downloading}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-page-line bg-white px-4 text-sm font-medium text-page-ink-soft transition-colors hover:border-periwinkle hover:text-periwinkle-deep disabled:opacity-60"
-              >
-                <Download aria-hidden className="size-3.5" />
-                {downloading ? "Preparing…" : "Download PDF"}
-              </button>
-              <button
-                type="button"
-                onClick={onFinish}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-periwinkle px-5 text-sm font-semibold text-white shadow-lift transition-colors hover:bg-periwinkle-deep"
-              >
-                Finish and order
-                <ArrowRight aria-hidden className="size-4" />
-              </button>
-            </div>
+          <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-page-ink-soft lg:col-span-2">
+            <span>Tap any photo or words on the page to change them.</span>
+            <button
+              type="button"
+              onClick={onDownload}
+              disabled={downloading}
+              className="inline-flex min-h-11 items-center gap-1.5 underline decoration-page-line underline-offset-4 hover:text-(--ott-rose-deep) disabled:opacity-60"
+            >
+              <Download aria-hidden className="size-4" />
+              {downloading ? "Preparing\u2026" : "Download a preview PDF"}
+            </button>
           </div>
         ) : null}
 
         {/* Room for the dock to float over, so the last control on the page is
             never under it. */}
-        {dockSections.length > 0 ? <div aria-hidden className="h-16 lg:hidden" /> : null}
+        <div aria-hidden className="h-20 lg:h-16" />
       </div>
 
       <ToolsDock sections={dockSections} />
+
+      {/* Always on screen, phone and desktop: the book is for sale from every
+          page of it. On a phone it sits bottom left, clear of the tools
+          button in the other corner, which used to cover the order card. */}
+      {/* Out of the way while something on the page is being changed: the
+          card or sheet that is open is what the thumb is for. */}
+      <button
+        type="button"
+        onClick={onFinish}
+        hidden={Boolean(openTap || openSwap)}
+        className={`fixed bottom-5 left-4 z-40 inline-flex min-h-13 items-center gap-2 rounded-full bg-(--ott-rose) pl-4 pr-5 text-base font-semibold text-white hover:bg-(--ott-rose-deep) lg:bottom-6 lg:left-auto lg:right-6 ${styles.sticker}`}
+      >
+        <BookHeart aria-hidden className="size-5" />
+        Order &middot; {formatUsd(price)}
+      </button>
+
+      {openSwap ? (
+        <SwapSheet slide={slide} outgoingId={openSwap.photoId} onClose={() => setSwapping(null)} />
+      ) : null}
     </div>
   );
 }

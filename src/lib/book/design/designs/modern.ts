@@ -7,6 +7,7 @@ import {
   noteParagraphs,
   pageNotes,
   textHeight,
+  whenAndWhere,
   type BookDesign,
 } from "@/lib/book/design/common";
 import {
@@ -74,7 +75,7 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
           paragraph: { text: name, font: "displayBold", size: 60, shrinkTo: 28, color: palette.ink },
         }),
         lineAt({
-          baseline: 0.93,
+          baseline: 0.912,
           x: SAFE,
           paragraph: { text: "ourTailTales", font: "sans", size: 8.5, tracking: 3.4, color: palette.inkFaint },
         }),
@@ -113,13 +114,14 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
           valign: "top",
           paragraphs: [
             {
-              text: chapter.dateLabel,
+              text: whenAndWhere(chapter),
               font: "sansBold",
               size: 8.5,
               leading: 12,
               tracking: 2.6,
               uppercase: true,
               color: palette.inkSoft,
+              maxLines: 1,
             },
             {
               text: chapter.title,

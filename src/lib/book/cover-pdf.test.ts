@@ -12,14 +12,35 @@ import {
   renderCoverPdf,
   renderCoverPdfWithReport,
 } from "@/lib/book/cover-pdf";
+import { coverContext, designBackCover, designFrontCover } from "@/lib/book/design/cover";
+import { polygonBounds, textPolygon } from "@/lib/book/design/geometry";
 import { fontEmbedding } from "@/lib/book/pdf-embedded-fonts";
 import { drawable, inkExtent, setFontLoader } from "@/lib/book/pdf-fonts";
 import { brand } from "@/lib/brand";
 import * as assetStore from "@/lib/photo/assetStore";
-import type { BookMeta, CoverLayoutId } from "@/types/book";
+import type { BookMeta, Chapter, CoverLayoutId } from "@/types/book";
+
+const CHAPTER: Chapter = {
+  id: "c1",
+  index: 0,
+  photoIds: [],
+  candidateIds: [],
+  startAt: Date.UTC(2019, 6, 1),
+  endAt: Date.UTC(2019, 6, 20),
+  title: "Salt and sand",
+  dateLabel: "Summer 2019",
+  blurb: "",
+  places: [],
+  heroPhotoId: null,
+  aiStatus: "done",
+};
 
 const DIMENSIONS = { width: 1300, height: 640 };
 
+/**
+ * A book in Clean Classic, whose covers are the editor's styles exactly as
+ * the owner set them. The scrapbook themes' own covers are tested below.
+ */
 function meta(coverLayoutId: CoverLayoutId): BookMeta {
   return {
     petName: "Biscuit",
@@ -27,6 +48,7 @@ function meta(coverLayoutId: CoverLayoutId): BookMeta {
     deathYear: "2024",
     coverPhotoId: null,
     coverLayoutId,
+    themeId: "classic",
   };
 }
 
@@ -167,12 +189,38 @@ describe("the printed wrap", () => {
   });
 
   it("keeps the colophon centred on the back and inside its safe area", async () => {
-    const { drawn } = await renderAndRecord({ petName: "Biscuit" });
-    for (const text of [brand.name, brand.domain]) {
-      const line = drawn.find((entry) => entry.text === text)!;
-      const box = levelBox(line);
-      expectInside(box, PANELS.back.safe);
-      expect(box.x + box.width / 2).toBeCloseTo(PANELS.back.trim.x + PANELS.back.trim.width / 2, 3);
+    // The back is a design laid on the back's trim (0..1 of it), so its
+    // safe area is the half inch of an 8.5in board.
+    const safe = 0.5 / 8.5;
+    for (const themeId of ["classic", "bold", "garden", "seaside", "woodland"] as const) {
+      const chapters = [{ ...CHAPTER, places: [{ city: "Cannon Beach", region: "Oregon" }] }];
+      const back = designBackCover(coverContext({ meta: { ...meta("classic"), themeId }, chapters }));
+      for (const text of [brand.name, brand.domain]) {
+        const block = back.texts.find((entry) => entry.paragraphs.some((paragraph) => paragraph.text === text));
+        expect(block, `${themeId} ${text}`).toBeDefined();
+        const box = polygonBounds(textPolygon(block!)!);
+        expect(box.minX).toBeGreaterThanOrEqual(safe);
+        expect(box.maxX).toBeLessThanOrEqual(1 - safe);
+        expect(box.maxY).toBeLessThanOrEqual(1 - safe);
+        expect((box.minX + box.maxX) / 2).toBeCloseTo(0.5, 2);
+      }
+      const { drawn } = await renderAndRecord({ themeId });
+      expect(drawn.some((entry) => entry.text === brand.name), themeId).toBe(true);
+    }
+  });
+
+  it("wears its theme on the front of a scrapbook-theme book, the name inside the safe area", async () => {
+    for (const themeId of ["garden", "seaside", "woodland"] as const) {
+      const context = coverContext({ meta: { ...meta("classic"), themeId, petName: "Sir Reginald Fluffington" } });
+      const front = designFrontCover(context)!;
+      expect(front, themeId).toBeTruthy();
+      const name = front.texts.find((block) => block.paragraphs.some((paragraph) => paragraph.text === "Sir Reginald Fluffington"))!;
+      const box = polygonBounds(textPolygon(name)!);
+      const safe = 0.5 / 8.5;
+      expect(box.minX).toBeGreaterThanOrEqual(safe);
+      expect(box.maxX).toBeLessThanOrEqual(1 - safe);
+      const { report } = await renderAndRecord({ themeId, petName: "Biscuit" });
+      expect(report.fontsEmbedded).toBe(true);
     }
   });
 
@@ -244,7 +292,10 @@ describe("the printed wrap", () => {
     const embedding = fontEmbedding(pdf);
     expect(embedding.unembedded).toEqual([]);
     expect(embedding.fonts.length).toBeGreaterThan(2);
-    expect(embedding.fonts.some((name) => name.includes("Inter-Regular"))).toBe(true);
+    // The name is bold unless the owner says otherwise, and only the faces
+    // the cover sets are carried.
+    expect(embedding.fonts.some((name) => name.includes("Inter-Bold"))).toBe(true);
+    expect(embedding.fonts.some((name) => name.includes("Inter-Regular"))).toBe(false);
     expect(embedding.fonts.some((name) => name.includes("Arimo"))).toBe(true);
   });
 });
@@ -258,6 +309,7 @@ describe("the front cover alone, on a preview's opening page", () => {
       await drawFrontCoverPage(pdf, page, {
         meta: { ...meta("classic"), coverNameAnchor: "middle-center" },
       });
+      // The name is the editor's on a Clean Classic book, so it is set where they put it.
       const [text, options] = spy.mock.calls.find(([drawnText]) => drawnText === "Biscuit")!;
       const width = options!.font!.widthOfTextAtSize(text, options!.size!);
       expect(options!.x! + width / 2).toBeCloseTo(315, 3);
