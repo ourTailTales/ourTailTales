@@ -654,6 +654,33 @@ describe("photographs weeks apart on one page", () => {
 });
 
 
+describe("two later parts of a split page put back together", () => {
+  it("do not print the page's line a second time", () => {
+    // The page the writer captioned "Snow days meant room to run" came back as
+    // two pages with that line, one after the other: split three ways, its
+    // last two parts given back, and the line restored to both.
+    const DAY_MS = 86_400_000;
+    const at = (id: string, day: number): PlannablePhoto => ({
+      id,
+      capturedAt: Date.UTC(2010, 0, 1) + day * DAY_MS,
+      lat: 38.9,
+      lng: -77,
+    });
+    const album = [at("dec", 0), at("jan", 40), at("feb", 60)];
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES - 2; page += 1) {
+      album.push(at(`p${page}`, 200 + page));
+      plan.push({ photos: [`p${page}`] });
+    }
+    plan.push({ photos: ["dec", "jan", "feb"], caption: "Snow days meant room to run" });
+    const pages = splitWeeksApart(plan, new Map(album.map((photo) => [photo.id, photo])));
+    expect(pages).toHaveLength(MAX_PHOTO_PAGES);
+    expect(photosOf(pages).slice(-2)).toEqual([["dec"], ["jan", "feb"]]);
+    expect(pages.filter((page) => page.caption === "Snow days meant room to run")).toHaveLength(1);
+  });
+});
+
+
 describe("a weeks-apart page given back because the chapter is full", () => {
   it("keeps its line, anchored to all of its photographs", () => {
     const DAY_MS = 86_400_000;

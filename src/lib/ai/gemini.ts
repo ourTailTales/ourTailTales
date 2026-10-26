@@ -66,7 +66,7 @@ const RESPONSE_SCHEMA: Schema = {
     blurb: {
       type: Type.STRING,
       description:
-        "A warm, cohesive 25 to 40 word introduction (two or three sentences) to this period of the pet's life, in your own words. Name a concrete thing only if it is clearly visible in the attached pictures; otherwise write about the season and the time passing. Never a list, never about the photographs, never a line quoted in the instructions.",
+        "A warm, cohesive 25 to 40 word introduction (two or three sentences) to this period of the pet's life, in your own words. Name a concrete thing only if it is clearly visible in the attached pictures; otherwise say plainly what the stretch was like. It does not start with the pet's name or with \"Between\", and never says the seasons turned. Never a list, never about the photographs, never a line quoted in the instructions.",
     },
     scene: {
       type: Type.STRING,

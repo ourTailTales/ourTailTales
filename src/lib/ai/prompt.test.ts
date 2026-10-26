@@ -1003,6 +1003,16 @@ describe("the phrases one book kept reaching for", () => {
   });
 });
 
+describe("a page's line about how the picture was taken", () => {
+  it("is the camera, by another name", () => {
+    expect(mentionsTheCamera("Just a slightly different angle on the same sunny spot")).toBe(true);
+    expect(mentionsTheCamera("A wide view across the grass")).toBe(true);
+    expect(mentionsTheCamera("A view of the lawn from the porch")).toBe(false);
+    // Only for lines: an introduction is not asked for again over it.
+    expect(soundsLikeACaption("A different angle on the lawn every day.")).toBe(false);
+  });
+});
+
 describe("the seasons turning, in the other words it came back in", () => {
   it("is caught as melting, fading or sliding into the next season", () => {
     expect(seasonPhrases("Cold months melted into spring warmth on the lawn.")).not.toEqual([]);
@@ -1014,6 +1024,10 @@ describe("the seasons turning, in the other words it came back in", () => {
     expect(seasonPhrases("Pepper kept to the porch while the season turned.")).not.toEqual([]);
     expect(seasonPhrases("Visitors came by as the seasons changed.")).not.toEqual([]);
     expect(seasonPhrases("Then the season turned.")).not.toEqual([]);
+  });
+
+  it("is caught as one thing turning into the next", () => {
+    expect(seasonPhrases("Deep snowdrifts filled the yard before turning into blooming gardens.")).not.toEqual([]);
   });
 
   it("is not the snow melting, or a dog turning", () => {

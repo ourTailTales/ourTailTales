@@ -801,7 +801,7 @@ describe("an introduction that opens the way another chapter's does", () => {
   const second = { ...chapter, chapterNumber: 2, book };
 
   it("is caught by its first word, and printed rather than asked for again", async () => {
-    const echo = draftOf({ blurb: "Between the lawn and the long hallways, Biscuit made a habit of it." });
+    const echo = draftOf({ blurb: "Between two moves, Biscuit made a habit of the long hallways." });
     expect(checkDraft(echo, second).blurbEcho).toBe(book.chapters[0]!.opening);
 
     // The prompt's to prevent: a second call for it took books to two calls a chapter.
@@ -809,6 +809,17 @@ describe("an introduction that opens the way another chapter's does", () => {
     const draft = await generateCheckedStory({ generateStory }, second);
     expect(generateStory).toHaveBeenCalledTimes(1);
     expect(draft.blurb).toBe(echo.blurb);
+  });
+
+  it("is asked for again when it opens on the same filler, \"Between this and that,\"", async () => {
+    const echo = draftOf({ blurb: "Between the lawn and the long hallways, Biscuit made a habit of it." });
+    const check = checkDraft(echo, second);
+    expect(check.stale).toContain("Between the lawn and the long hallways,");
+    expect(check.trimmed).toBeNull();
+    const generateStory = vi.fn().mockResolvedValueOnce(echo).mockResolvedValueOnce(draftOf());
+    await generateCheckedStory({ generateStory }, second);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].stale).toContain("Between the lawn and the long hallways,");
   });
 
   it("is not an echo of its own chapter, or of a chapter not yet written", () => {
@@ -982,6 +993,41 @@ describe("an introduction that repeats another chapter's words", () => {
     expect(checkDraft(draftOf({ angle: "guests at the door" }), angled).angleRepeat).toBe("visitors and snow");
     expect(checkDraft(draftOf({ angle: "deep snow" }), angled).angleRepeat).toBe("visitors and snow");
     expect(checkDraft(draftOf({ angle: "the long hallway" }), angled).angleRepeat).toBeNull();
+  });
+});
+
+describe("filler another chapter already has", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "March 2019", photos: 5, opening: "Biscuit spent these months on the lawn, nose to the grass." },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+  const again = draftOf({ blurb: "Biscuit spent these months in the hallways. The mail van came every day at noon." });
+
+  it("is a repeat the book would print, and goes as the seasons do", () => {
+    const check = checkDraft(again, second);
+    expect(check.stale).toContain("spent these months");
+    expect(check.stock).toEqual([]);
+  });
+
+  it("is tolerated when no other chapter has it", () => {
+    const check = checkDraft(again, chapter);
+    expect(check.stale).toEqual([]);
+    expect(check.stock).toEqual(["spent these months"]);
+  });
+});
+
+describe("a closing line", () => {
+  it("is never filler: the design prints its own instead", () => {
+    const last = { ...chapter, chapterNumber: 5, chapterCount: 5 };
+    expect(
+      checkDraft(draftOf({ closingLine: "Always right beside whoever happened to be there." }), last).draft,
+    ).not.toHaveProperty("closingLine");
+    expect(checkDraft(draftOf({ closingLine: "Still first to the door." }), last).draft.closingLine).toBe(
+      "Still first to the door.",
+    );
   });
 });
 

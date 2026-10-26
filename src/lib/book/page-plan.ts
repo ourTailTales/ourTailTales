@@ -486,7 +486,7 @@ export function splitWeeksApart(
   facts: ReadonlyMap<string, PlannablePhoto>,
 ): PlannedPage[] {
   const fact = (id: string): PlannablePhoto => facts.get(id) ?? { id };
-  type Part = { page: PlannedPage; from: number; joinable: boolean };
+  type Part = { page: PlannedPage; from: number; joinable: boolean; first: boolean };
   const parts: Part[] = [];
   plan.forEach((page, from) => {
     let current: string[] = [];
@@ -523,6 +523,7 @@ export function splitWeeksApart(
       );
       parts.push({
         from,
+        first,
         joinable: index > 0 && piece.joinable,
         page: { photos: piece.photos, ...line, ...(notes?.length ? { notes } : {}) },
       });
@@ -548,17 +549,19 @@ export function splitWeeksApart(
     // The page's line comes back with its photographs, anchored to all of
     // them: anchored to the first part alone, it no longer held most of the
     // page and was dropped, and a chapter that had a line on every page
-    // printed five pages of dates.
+    // printed five pages of dates. Only when the first part is one of the
+    // two: two later parts put back together keep their own line, or the
+    // page's line would print twice, on its first part and again here.
     const original = plan[left.from]!;
+    const caption = left.first ? original.caption : (left.page.caption ?? right.page.caption);
+    const line = withCaption({ caption, spotlight: left.first ? original.spotlight : undefined }, photos);
+    // The notes as they were written, less the one now printed as the line.
+    const notes = notesOn(original.notes, photos).notes?.filter((note) => note.text.trim() !== line.caption);
     parts.splice(best - 1, 2, {
       from: left.from,
+      first: left.first,
       joinable: left.joinable,
-      page: {
-        photos,
-        ...withCaption({ caption: original.caption, spotlight: original.spotlight }, photos),
-        // The notes as they were written, the one a part printed as its line among them.
-        ...notesOn(original.notes, photos),
-      },
+      page: { photos, ...line, ...(notes?.length ? { notes } : {}) },
     });
   }
   return parts.map((part) => part.page);

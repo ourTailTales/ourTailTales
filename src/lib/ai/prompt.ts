@@ -755,6 +755,8 @@ const SEASON_CYCLE = [
   /\b(gave|giving|gives|give) way to\b/i,
   // "Cold months melted into spring warmth", "the weeks slid into summer".
   /\b(melted|melting|melts|faded|fading|slid|sliding|blended|blending|drifted|drifting) into (spring|summer|autumn|fall|winter|warmth|warmer|colder|the (warm|cold|warmer|colder|green|bright))\b/i,
+  // "Deep snowdrifts filled the yard before turning into blooming gardens".
+  /\b(before|then|slowly|eventually|later) (turning|turned|giving way|changing|melting|fading) (in)?to\b/i,
   /\b(months|weeks|days|seasons?|year|winter|spring|summer|autumn|fall|cold|warmth) (melted|faded|slid|blended|drifted) (into|away)\b/i,
   // "while the season turned", "as the seasons changed".
   /\b(while|as|when|until) the seasons? (turned|changed|shifted|passed|moved on|rolled on|came round)\b/i,
@@ -791,6 +793,21 @@ export function seasonPhrases(blurb: string): string[] {
 /** Filler every book has, as written in the introduction. */
 export function stockPhrases(blurb: string): string[] {
   return matches(blurb, STOCK_FILLER);
+}
+
+/**
+ * The filler in this introduction that another chapter's introduction leans on
+ * too, as written here: "Pepper spent these months…" once is a weak sentence,
+ * three chapters opening on it is a book that repeats itself.
+ */
+export function sharedStockPhrases(blurb: string, others: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const pattern of STOCK_FILLER) {
+    const match = pattern.exec(blurb);
+    if (!match || !others.some((other) => pattern.test(other))) continue;
+    if (!found.includes(match[0].trim())) found.push(match[0].trim());
+  }
+  return found;
 }
 
 function matches(text: string, patterns: readonly RegExp[]): string[] {
@@ -841,8 +858,17 @@ export function soundsLikeACaption(blurb: string): boolean {
  * dropped costs that page its line, never the book its sense.
  */
 export function mentionsTheCamera(line: string): boolean {
-  return CAMERA_WORDS.some((pattern) => pattern.test(line));
+  return CAMERA_WORDS.some((pattern) => pattern.test(line)) || FRAMING_WORDS.some((pattern) => pattern.test(line));
 }
+
+/**
+ * A page's line about how the picture was taken rather than what is in it:
+ * "Just a slightly different angle on the same sunny spot", "A wide view
+ * across the grass". Only for lines: an introduction's "angle" is its subject.
+ */
+const FRAMING_WORDS = [
+  /\b(different|another|new|same|other|wide|wider|side|closer|better) (angle|view|shot|take|frame)\b/i,
+];
 
 /**
  * Saying goodbye. Never right in any book: a memorial is told to let the

@@ -9,8 +9,10 @@ import {
   mentionsTheCamera,
   ownerPronoun,
   seasonPhrases,
+  sharedStockPhrases,
   speaksOfAnEnding,
   stockPhrases,
+  wornPhrases,
 } from "@/lib/ai/prompt";
 import type { GenerateOptions, StoryProvider } from "@/lib/ai/provider";
 import { MAX_NOTE_LENGTH } from "@/lib/book/pagination";
@@ -473,8 +475,12 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
   });
 
   const closing = draft.closingLine?.trim();
+  // The book's last words are never filler ("Always right beside whoever
+  // happened to be there"): without one, the design prints its own.
   const closingLine =
-    closing && closing.length <= MAX_CLOSING_LINE_LENGTH && !refusedLine(closing) ? closing : undefined;
+    closing && closing.length <= MAX_CLOSING_LINE_LENGTH && !refusedLine(closing) && wornPhrases(closing).length === 0
+      ? closing
+      : undefined;
 
   const titleGuess = guessesTheSex(draft.title, pronoun);
   const blurbGuess = guessesTheSex(draft.blurb, pronoun);
@@ -487,8 +493,14 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
   const angleRepeat =
     (angle && otherChapters(chapter).find((entry) => entry.angle && anglesShare(entry.angle, angle))?.angle) ||
     null;
-  const stale = [...seasonPhrases(draft.blurb), ...blurbRuns];
-  const stock = stockPhrases(draft.blurb);
+  // Filler is tolerated once; filler another chapter's introduction already
+  // has goes, as the seasons do.
+  const openings = otherChapters(chapter)
+    .map((entry) => entry.opening ?? "")
+    .filter(Boolean);
+  const sharedStock = sharedStockPhrases(draft.blurb, openings);
+  const stale = [...seasonPhrases(draft.blurb), ...blurbRuns, ...sharedStock];
+  const stock = stockPhrases(draft.blurb).filter((phrase) => !sharedStock.includes(phrase));
 
   const { closingLine: _written, ...rest } = draft;
   void _written;
