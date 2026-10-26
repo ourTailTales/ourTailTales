@@ -47,3 +47,4 @@ next-env.d.ts
 # social media engine: rendered reels and downloaded music (re-creatable)
 /social/out/
 /social/engine/music/*.mp3
+/social/engine/__pycache__/
