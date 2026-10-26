@@ -96,111 +96,82 @@ Never:
 
 ## Official colors
 
+The site wears the same paper as the book: cream paper, soft florals, one warm
+rose for the thing we want tapped. The tokens live in `src/app/globals.css`
+(Tailwind `@theme`) and, for Stripe, email and PDF code, `src/lib/brand.ts`.
+
 Primary:
-Chapter Periwinkle
-`#5B68C8`
+Rose
+`#B83F62`
 
 Use for:
-- Primary CTA buttons
-- Links
-- Progress indicators
-- Active controls
+- Primary buttons (white text, 5.35:1)
+- Links and focus rings
+- Progress and active controls
 - Key brand moments
 
-Secondary:
-Memory Blue
-`#C9D8FA`
+Hover / pressed: Rose Deep `#9C3352`.
 
-Use for:
-- Dropzones
-- Cards
-- Soft backgrounds
-- Upload areas
-
-Keepsake Lavender
-`#E2D7F5`
-
-Use for:
-- Chapter accents
-- Secondary highlights
-- Soft decorative fields
-
-Quiet Sage
-`#C9DED7`
-
-Use for:
-- Success states
-- Positive/supportive UI
-- Secondary accents
-
-Warm Petal
-`#EDB8AA`
-
-Use sparingly:
-- Small warm accent
-- Never use as the dominant interface color
+Florals (washes, stickers, flowers, tape; never as a text colour):
+- Peony `#D77A8A`, Blush `#F4C7C3`, Peach `#F6CDB0`, Coral `#E0806C`
+- Sage `#B4C8A6`, Leaf `#7E9F78`
+- Lilac `#B9A3DA`, Butter `#F2D27E`, Sky (forget-me-not) `#9CB9E3`
+- Each has a paler `-wash` for backgrounds behind text.
 
 Neutrals:
-
-Ink
-`#252A3A`
-
-Use for:
-- Headings
-- Body copy
-- High contrast text
-
-Cream
-`#FAF7F2`
-
-Use as:
-- Main page/app background (landing page and the book-creation app)
-- The warm off-white behind the hero, How it works, testimonials, FAQ, footer, and the whole `/create` editor
-
-Cloud
-`#F7F8FC`
-
-Use for:
-- Small inset callouts and secondary surfaces that should read as a step cooler than the page (e.g. an info box sitting on Cream)
-- Not the page background — see Cream above
-
-White
-`#FFFFFF`
+- Ink `#3B2A31`: a warm plum-brown, not navy. Headings and body copy.
+- Cream `#FCF7F2`: the page background everywhere (landing and the app).
+- Card `#FFFDF9`: the brighter card stock that prints and notes sit on.
+- White `#FFFFFF`: book pages and inputs.
 
 Recommended overall visual ratio:
-- 60% Cream / white
-- 20% Ink
-- 12% Periwinkle
-- 8% supporting pastels
+- 60% cream and card
+- 20% ink
+- 10% rose
+- 10% florals
 
-Primary buttons:
-`#5B68C8` background
-white text
-
-Do not put light text directly on pastel backgrounds unless contrast is accessible.
-Pastel surfaces should usually use Ink text.
+Rules:
+- Pastels carry no text, and nothing lighter than Ink Soft sits on them.
+- Shadows are tinted with ink (`--shadow-book`, `--shadow-lift`,
+  `--shadow-print`), never grey or black.
+- A form field's edge uses Field Line (3.3:1), not the decorative Line.
 
 ### Implementation tokens
 
-CSS / Tailwind (`src/app/globals.css`) and TypeScript (`src/lib/brand.ts`):
+The old class names (`bg-periwinkle`, `text-page-ink`…) are kept with the new
+values so existing screens changed colour at once. New code uses the names that
+say what the colour is.
 
 | Token | Hex | Notes |
 |-------|-----|-------|
-| `--color-periwinkle` | `#5B68C8` | Primary |
-| `--color-periwinkle-deep` | `#4A56B0` | Hover / pressed |
-| `--color-periwinkle-wash` | `#EEF1FB` | Soft primary tint |
-| `--color-memory-blue` | `#C9D8FA` | Soft surfaces |
-| `--color-lavender` | `#E2D7F5` | Chapter accents |
-| `--color-sage` | `#C9DED7` | Success wash |
-| `--color-sage-deep` | `#3F6B5C` | Success text (accessible) |
-| `--color-petal` | `#EDB8AA` | Sparse warm accent |
-| `--color-ink` | `#252A3A` | Text |
-| `--color-ink-soft` | `#5A6070` | Secondary text |
-| `--color-ink-faint` | `#8B91A0` | Metadata |
-| `--color-line` | `#D5DCEB` | Borders |
-| `--color-cream` | `#FAF7F2` | Page background (landing + app) |
-| `--color-cloud` | `#F7F8FC` | Small inset callouts only |
-| `--color-white` | `#FFFFFF` | Cards, book pages |
+| `--color-rose` (legacy `--color-periwinkle`) | `#B83F62` | Primary |
+| `--color-rose-deep` (legacy `--color-periwinkle-deep`) | `#9C3352` | Hover / pressed, text on blush wash (6.0:1) |
+| `--color-blush-wash` (legacy `--color-periwinkle-wash`) | `#FBEAE6` | Soft primary tint |
+| `--color-peony` | `#D77A8A` | Decorative rose; too light for text |
+| `--color-blush` / `--color-petal` | `#F4C7C3` | Floral wash |
+| `--color-peach` / `-wash` | `#F6CDB0` / `#FDEEE2` | Floral wash |
+| `--color-coral` | `#E0806C` | Small warm accents |
+| `--color-sage` / `-wash` | `#B4C8A6` / `#EDF3E6` | Leaves, success tint |
+| `--color-leaf` | `#7E9F78` | Stems and leaves |
+| `--color-sage-deep` | `#4A6B45` | Success text (6.0:1 on white) |
+| `--color-lilac` / `-wash` | `#B9A3DA` / `#F1EBF8` | Floral wash |
+| `--color-lavender` | `#E9E0F5` | Chapter accents (legacy) |
+| `--color-butter` / `-wash` | `#F2D27E` / `#FDF4DA` | Floral wash |
+| `--color-sky` / `-wash` | `#9CB9E3` / `#E6EEF9` | The one cool note |
+| `--color-memory-blue` | `#DCE6F5` | Placeholder fill (legacy) |
+| `--color-pink` / `-deep` / `-wash` | `#E07A8F` / `#B03A5C` / `#FCE9EC` | Editor warnings |
+| `--color-ink` | `#3B2A31` | Text (12.6:1 on cream) |
+| `--color-ink-soft` | `#6A4C57` | Secondary text (7.1:1) |
+| `--color-ink-faint` | `#785A64` | Helper text, metadata (5.7:1) |
+| `--color-line` | `#E8D9D3` | Decorative borders |
+| `--color-field-line` | `#9F8791` | Form field edges (3.3:1) |
+| `--color-cream` / `--color-paper` | `#FCF7F2` | Page background |
+| `--color-cloud` | `#FFF8F4` | Small inset callouts |
+| `--color-card` | `#FFFDF9` | Cards, prints, notes |
+| `--color-white` | `#FFFFFF` | Book pages, inputs |
+
+The book's own colours come from its theme (see "Book design" above), not
+from these tokens.
 
 ## Typography
 
@@ -252,7 +223,15 @@ Inter Medium
 12–14px
 Ink with reduced opacity
 
-Use `next/font` for both fonts (`src/app/layout.tsx`).
+Handwriting:
+Caveat (`--font-hand`)
+
+Use for:
+- Little notes, captions and arrows beside photos
+- 20px or larger, never for instructions or prices
+
+Use `next/font` for the site fonts (`src/app/layout.tsx`). The book's fonts
+are chosen by its theme and embedded from `public/fonts/` (OFL only).
 
 ## Shape and interface language
 
