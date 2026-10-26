@@ -757,6 +757,11 @@ describe("a date label in the book's one style", () => {
     expect(tidyDateLabel("September 2011 to September 2012")).toBe("September 2011 – September 2012");
   });
 
+  it("keeps the dates and drops a place copied in from the book's outline", () => {
+    expect(tidyDateLabel("Sep 2011 – Sep 2012 · Washington")).toBe("Sep 2011 – Sep 2012");
+    expect(tidyDateLabel("2014–2017 | Washington")).toBe("2014–2017");
+  });
+
   it("leaves a single season or month, and a hyphenated word, alone", () => {
     expect(tidyDateLabel("Winter 2010")).toBe("Winter 2010");
     expect(tidyDateLabel("Mid-August 2013")).toBe("Mid-August 2013");
@@ -768,5 +773,34 @@ describe("a date label in the book's one style", () => {
       dateLabel: "2019",
     }).draft.dateLabel;
     expect(label).toBe("March – August 2019");
+  });
+});
+
+
+describe("an introduction that opens the way another chapter's does", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "March 2019", photos: 5, title: "Mud", opening: "Between heavy snowfalls and busy rooms, Biscuit kept going." },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+
+  it("is caught by its first word, and worth one more try but never a blank", async () => {
+    const echo = draftOf({ blurb: "Between the lawn and the long hallways, Biscuit made a habit of it." });
+    expect(checkDraft(echo, second).blurbEcho).toBe(book.chapters[0]!.opening);
+
+    const generateStory = vi.fn().mockResolvedValue(echo);
+    const draft = await generateCheckedStory({ generateStory }, second);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].rejected).toContain(echo.blurb);
+    // Both drafts echoed: the introduction is kept rather than lost.
+    expect(draft.blurb).toBe(echo.blurb);
+  });
+
+  it("is not an echo of its own chapter, or of a chapter not yet written", () => {
+    expect(checkDraft(draftOf(), second).blurbEcho).toBeNull();
+    const own = { ...chapter, chapterNumber: 1, book };
+    expect(checkDraft(draftOf({ blurb: "Between the lawn and the hall." }), own).blurbEcho).toBeNull();
   });
 });

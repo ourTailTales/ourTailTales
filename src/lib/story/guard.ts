@@ -213,6 +213,10 @@ export function supportedDateLabel(
  */
 export function tidyDateLabel(label: string): string {
   return label
+    // Dates only. A model shown the book's outline ("September 2011 –
+    // September 2012 · Washington") copied its place into the label, which
+    // the designs then print beside the place.
+    .split(/\s+[·|•]\s+/)[0]!
     .trim()
     .replace(/\s+(?:to|through|until|-|–|—)\s+/gi, " – ")
     .replace(/\b(\d{4})\s*(?:-|–|—|to)\s*(\d{4})\b/gi, "$1–$2")
@@ -232,6 +236,12 @@ export type DraftCheck = {
   titleRepeat: string | null;
   /** The prompt example the introduction leans on. Costs the introduction. */
   blurbMatch: string | null;
+  /**
+   * Another chapter's opening this one starts the same way as. Worth a retry,
+   * never a blank: "Between heavy snowfalls…", "Between the lawn and…",
+   * "Between long stretches…" were three chapters of one book.
+   */
+  blurbEcho: string | null;
   /** The title calls the animal he or she without being told. Costs the title. */
   titleGuess: boolean;
   /** The introduction does. Costs the introduction. */
@@ -251,8 +261,26 @@ export type DraftCheck = {
 };
 
 type CheckedChapter = Partial<
-  Pick<StoryRequest, "alreadyUsed" | "notes" | "petName" | "dateLabel" | "photos" | "stillHere">
+  Pick<
+    StoryRequest,
+    "alreadyUsed" | "notes" | "petName" | "dateLabel" | "photos" | "stillHere" | "book" | "chapterNumber"
+  >
 >;
+
+/**
+ * The opening of another chapter that this introduction starts the same way
+ * as — the same first word — or null. Only chapters already written are in
+ * the outline with an opening; this one's own entry never is.
+ */
+export function echoedOpening(blurb: string, chapter: CheckedChapter): string | null {
+  const first = wordsOf(blurb)[0];
+  if (!first) return null;
+  for (const entry of chapter.book?.chapters ?? []) {
+    if (entry.n === chapter.chapterNumber || !entry.opening) continue;
+    if (wordsOf(entry.opening)[0] === first) return entry.opening;
+  }
+  return null;
+}
 
 /** The longest closing line kept. Past this it is a paragraph, not a line under a photograph. */
 export const MAX_CLOSING_LINE_LENGTH = 90;
@@ -331,6 +359,7 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     titleMatch: matchedExample(draft.title),
     titleRepeat: usedTitles.find((earlier) => sameLine(earlier, draft.title)) ?? null,
     blurbMatch: matchedExampleInOpening(draft.blurb),
+    blurbEcho: echoedOpening(draft.blurb, chapter),
     titleGuess,
     blurbGuess,
     guessedSex: titleGuess || blurbGuess,
@@ -391,7 +420,7 @@ export async function generateCheckedStory(
 
   const rejected = [
     first.titleMatch || first.titleRepeat || first.titleEnding ? first.draft.title : null,
-    first.blurbMatch || first.blurbEnding ? first.draft.blurb : null,
+    first.blurbMatch || first.blurbEnding || first.blurbEcho ? first.draft.blurb : null,
     first.titleMatch,
     first.titleRepeat,
     first.blurbMatch,
@@ -453,7 +482,8 @@ function blurbLost(check: DraftCheck): boolean {
 /** A field that will be emptied weighs more than a title the book has twice. */
 function problems(check: DraftCheck): number {
   return (
-    (titleLost(check) ? 2 : check.titleRepeat ? 1 : 0) + (blurbLost(check) ? 2 : 0)
+    (titleLost(check) ? 2 : check.titleRepeat ? 1 : 0) +
+    (blurbLost(check) ? 2 : check.blurbEcho ? 1 : 0)
   );
 }
 

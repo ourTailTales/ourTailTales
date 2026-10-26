@@ -56,7 +56,7 @@ const RESPONSE_SCHEMA: Schema = {
     dateLabel: {
       type: Type.STRING,
       description:
-        "A concise human-readable date and optional general location label. Do not include exact addresses.",
+        "The period's dates only, in the style the instructions give — a season or a month and a year, or a range of them. Never a place: the place is printed beside it.",
     },
     blurb: {
       type: Type.STRING,

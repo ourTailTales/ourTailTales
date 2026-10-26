@@ -244,6 +244,14 @@ describe("a paragraph that is the opening photograph written out", () => {
     }
   });
 
+  it("asks once more for an introduction that is a list of three", () => {
+    expect(
+      soundsLikeACaption(
+        "Pepper arrived with a rush of visitors, empty hallways to sprint down, and long grass to explore.",
+      ),
+    ).toBe(true);
+  });
+
   it("never drops a page caption for it — a line is not worth a retry", () => {
     expect(mentionsTheCamera("His white paws rested flat on the blanket")).toBe(false);
   });
@@ -783,6 +791,11 @@ describe("a chapter whose every page the writer can see", () => {
     expect(system).toContain("is not on this one unless you can see it here");
   });
 
+  it("makes another animal in the pictures the news of the stretch", () => {
+    expect(storySystemPrompt()).toContain("Count the animals");
+    expect(storySystemPrompt()).toContain("write about the two of them together");
+  });
+
   it("never identifies a person", () => {
     expect(storySystemPrompt()).toContain("never identify anyone by a job, a title or a role");
   });
@@ -799,6 +812,8 @@ describe("the book around a chapter", () => {
 
   it("lists every chapter, marks this one, and quotes the ones already written", () => {
     const prompt = buildStoryPrompt(chapterOf({ chapterNumber: 3, chapterCount: 3, book }));
+    expect(storySystemPrompt()).toContain("not even with the same first word");
+    expect(storySystemPrompt()).toContain("Dates only: the place is printed beside it");
     expect(prompt).toContain("The whole book, in order");
     expect(prompt).toContain('1. Mar–Aug 2009 · Washington · 15 photos · "Small Feet, Long Halls" · opens: "Everything was new."');
     expect(prompt).toContain("▶ 3. Sep 2011 – Sep 2012 · 15 photos · after 9 months with no photographs · (this chapter)");

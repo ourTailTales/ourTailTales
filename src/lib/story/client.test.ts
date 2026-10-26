@@ -196,13 +196,13 @@ describe("what a chapter shows the writer", () => {
     expect(book.chapters).toHaveLength(2);
     expect(book.chapters[0]).toMatchObject({
       n: 1,
-      dates: "Mar–Aug 2009",
+      dates: "March – August 2009",
       places: ["Washington"],
       title: "Small Feet, Long Halls",
       opening: "Everything was new.",
     });
     // An unwritten chapter gives its dates and how long the album was quiet, not a title.
-    expect(book.chapters[1]).toMatchObject({ n: 2, dates: "Feb 2010" });
+    expect(book.chapters[1]).toMatchObject({ n: 2, dates: "February 2010" });
     expect(book.chapters[1]!.title).toBeUndefined();
     expect(book.chapters[1]!.gapDays).toBeGreaterThan(150);
   });
@@ -215,10 +215,12 @@ describe("what a chapter shows the writer", () => {
 });
 
 describe("the book outline", () => {
-  it("writes dates the way the book reads them", () => {
-    expect(outlineDates(Date.UTC(2009, 2, 15), Date.UTC(2009, 2, 30))).toBe("Mar 2009");
-    expect(outlineDates(Date.UTC(2009, 2, 15), Date.UTC(2009, 7, 23))).toBe("Mar–Aug 2009");
-    expect(outlineDates(Date.UTC(2009, 9, 9), Date.UTC(2010, 11, 15))).toBe("Oct 2009 – Dec 2010");
+  it("writes dates in the date labels' own style, which the writer copies", () => {
+    expect(outlineDates(Date.UTC(2009, 2, 15), Date.UTC(2009, 2, 30))).toBe("March 2009");
+    expect(outlineDates(Date.UTC(2009, 2, 15), Date.UTC(2009, 7, 23))).toBe("March – August 2009");
+    expect(outlineDates(Date.UTC(2009, 9, 9), Date.UTC(2010, 11, 15))).toBe(
+      "October 2009 – December 2010",
+    );
     expect(outlineDates(null, null)).toBe("");
   });
 

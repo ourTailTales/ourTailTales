@@ -237,7 +237,20 @@ async function currentOutline(chapterId: string): Promise<Pick<StoryRequest, "bo
 }
 
 const DAY_MS = 86_400_000;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 /**
  * Every chapter of the book in a line: when, where, how many photographs,
@@ -281,7 +294,11 @@ function firstSentence(text: string): string {
   return end === -1 ? trimmed : trimmed.slice(0, end + 1);
 }
 
-/** "Mar 2009", "Mar–Aug 2009", "Oct 2009 – Jun 2010", in UTC like the labels the book prints. */
+/**
+ * "March 2009", "March – August 2009", "October 2009 – June 2010", in UTC like
+ * the labels the book prints, and in the date labels' own style: the writer
+ * copies the outline's way of writing a date into the label it writes.
+ */
 export function outlineDates(startAt: number | null, endAt: number | null): string {
   if (!startAt) return "";
   const start = new Date(startAt);
@@ -291,7 +308,7 @@ export function outlineDates(startAt: number | null, endAt: number | null): stri
   if (sameYear && start.getUTCMonth() === end.getUTCMonth()) {
     return `${month(start)} ${start.getUTCFullYear()}`;
   }
-  if (sameYear) return `${month(start)}–${month(end)} ${start.getUTCFullYear()}`;
+  if (sameYear) return `${month(start)} – ${month(end)} ${start.getUTCFullYear()}`;
   return `${month(start)} ${start.getUTCFullYear()} – ${month(end)} ${end.getUTCFullYear()}`;
 }
 
