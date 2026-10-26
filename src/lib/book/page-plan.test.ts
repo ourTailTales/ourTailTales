@@ -584,12 +584,42 @@ describe("photographs weeks apart on one page", () => {
     expect(pages[1]).not.toHaveProperty("caption");
   });
 
-  it("take their own lines with them", () => {
+  it("take their own lines with them, the second part printing its own as its caption", () => {
     const pages = splitWeeksApart(
       [{ photos: ["a", "b"], caption: "Hat on", notes: [{ photo: "b", text: "Snow to the ears." }] }],
       facts([at("a", 0, 41.4, -70.6), at("b", 30)]),
     );
-    expect(pages[1]!.notes).toEqual([{ photo: "b", text: "Snow to the ears." }]);
+    expect(pages[0]!.caption).toBe("Hat on");
+    expect(pages[1]!.caption).toBe("Snow to the ears.");
+    expect(captionBelongsOn(pages[1]!)).toBe(true);
+    // Printed once, as the caption, not again as a note.
+    expect(pages[1]).not.toHaveProperty("notes");
+    expect(fitPlanToPages(pages).pages[1]!.caption).toBe("Snow to the ears.");
+  });
+
+  it("keep a note too long for a caption as a note", () => {
+    const long = "Snow to the ears, ".repeat(10).trim();
+    const pages = splitWeeksApart(
+      [{ photos: ["a", "b"], caption: "Hat on", notes: [{ photo: "b", text: long }] }],
+      facts([at("a", 0, 41.4, -70.6), at("b", 30)]),
+    );
+    expect(pages[1]).not.toHaveProperty("caption");
+    expect(pages[1]!.notes).toEqual([{ photo: "b", text: long }]);
+  });
+
+  it("give the page back its own line and notes when they are put together again", () => {
+    const many: PlannablePhoto[] = [];
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES; page += 1) {
+      const a = at(`p${page}a`, page * 100);
+      const b = at(`p${page}b`, page * 100 + 20);
+      many.push(a, b);
+      plan.push({ photos: [a.id, b.id], caption: `Line ${page}`, notes: [{ photo: b.id, text: `Note ${page}` }] });
+    }
+    const pages = splitWeeksApart(plan, facts(many));
+    expect(pages).toHaveLength(MAX_PHOTO_PAGES);
+    expect(pages[0]!.caption).toBe("Line 0");
+    expect(pages[0]!.notes).toEqual([{ photo: "p0b", text: "Note 0" }]);
   });
 
   it("stay together a few days apart, or when nothing says when they were taken", () => {

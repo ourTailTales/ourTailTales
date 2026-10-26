@@ -12,6 +12,8 @@ import {
   speaksOfAnEnding,
   isFillerCaption,
   storySystemPrompt,
+  seasonPhrases,
+  stockPhrases,
   wornPhrases,
 } from "@/lib/ai/prompt";
 import { matchedExample, matchedExampleInOpening, normalizeLine } from "@/lib/story/guard";
@@ -259,12 +261,15 @@ describe("a paragraph that is the opening photograph written out", () => {
     expect(wornPhrases("Snow on the lawn, and a party hat by October.")).toEqual([]);
   });
 
-  it("asks once more for an introduction that is a list of three", () => {
+  it("forbids the list of three in the rules, without a second call for it", () => {
+    // A second call each time cost more than the list did: it is the prompt's
+    // to prevent, and an introduction that is one still prints.
     expect(
       soundsLikeACaption(
         "Pepper arrived with a rush of visitors, empty hallways to sprint down, and long grass to explore.",
       ),
-    ).toBe(true);
+    ).toBe(false);
+    expect(storySystemPrompt({ stillHere: true })).toContain("X, Y, and Z");
   });
 
   it("never drops a page caption for it — a line is not worth a retry", () => {
@@ -512,6 +517,16 @@ const FORBIDDEN_WORDING = [
   "sitting pretty",
   "taking a break",
   "quiet moments",
+  "coming and going",
+  "spent these months",
+  "whoever happened to be",
+  // The seasons turning, in the forms it came back in.
+  "gave way to",
+  "melted into",
+  "as the season turned",
+  "the months rolled on",
+  // Two angles that are one.
+  "deep snow",
 ];
 
 describe("only what can be seen", () => {
@@ -851,6 +866,25 @@ describe("the book around a chapter", () => {
       "The whole book",
     );
   });
+
+  it("names the words other chapters' angles have taken, people as one word", () => {
+    const angled = buildStoryPrompt(
+      chapterOf({
+        chapterNumber: 2,
+        book: {
+          chapters: [
+            { n: 1, dates: "March 2019", photos: 5, angle: "visitors and deep snow" },
+            { n: 2, dates: "May 2019", photos: 5 },
+            { n: 3, dates: "June 2019", photos: 5, angle: "the long hallways" },
+          ],
+        },
+      }),
+    );
+    expect(angled).toContain("Words the other chapters' angles already use: people (visitors, guests");
+    expect(angled).toContain("deep, snow, hallway.");
+    expect(angled).toContain("This chapter's angle uses none of them");
+    expect(buildStoryPrompt(chapterOf({ chapterNumber: 2, book }))).not.toContain("angles already use");
+  });
 });
 
 describe("the last chapter, in each of the book's tenses", () => {
@@ -966,5 +1000,31 @@ describe("the phrases one book kept reaching for", () => {
 
   it("leave an introduction that has none of them alone", () => {
     expect(wornPhrases("Party hats in October, a police car in December, and snow to the ears.")).toEqual([]);
+  });
+});
+
+describe("the seasons turning, in the other words it came back in", () => {
+  it("is caught as melting, fading or sliding into the next season", () => {
+    expect(seasonPhrases("Cold months melted into spring warmth on the lawn.")).not.toEqual([]);
+    expect(seasonPhrases("The weeks slid into summer.")).not.toEqual([]);
+    expect(seasonPhrases("Winter faded away by April.")).not.toEqual([]);
+  });
+
+  it("is caught as the season turning or changing", () => {
+    expect(seasonPhrases("Pepper kept to the porch while the season turned.")).not.toEqual([]);
+    expect(seasonPhrases("Visitors came by as the seasons changed.")).not.toEqual([]);
+    expect(seasonPhrases("Then the season turned.")).not.toEqual([]);
+  });
+
+  it("is not the snow melting, or a dog turning", () => {
+    expect(seasonPhrases("The snow melted into puddles by the door.")).toEqual([]);
+    expect(seasonPhrases("Pepper turned at the gate and ran back in.")).toEqual([]);
+  });
+
+  it("is kept apart from the filler every book has", () => {
+    const blurb = "Visitors came and went. Winter gave way to spring.";
+    expect(seasonPhrases(blurb)).toContain("gave way to");
+    expect(seasonPhrases(blurb)).not.toContain("came and went");
+    expect(stockPhrases(blurb)).toEqual(["came and went"]);
   });
 });

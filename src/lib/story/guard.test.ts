@@ -7,7 +7,9 @@ import {
   PROMPT_EXAMPLE_LINES,
 } from "@/lib/ai/examples";
 import {
+  MIN_TRIMMED_WORDS,
   RETRY_BUDGET_MS,
+  anglesShare,
   checkDraft,
   generateCheckedStory,
   matchedExample,
@@ -18,6 +20,7 @@ import {
   supportedDateLabel,
   tidyDateLabel,
   tidyTitle,
+  trimWorn,
   withoutWornSentences,
 } from "@/lib/story/guard";
 import * as lines from "@/lib/story/lines";
@@ -797,15 +800,14 @@ describe("an introduction that opens the way another chapter's does", () => {
   };
   const second = { ...chapter, chapterNumber: 2, book };
 
-  it("is caught by its first word, and worth one more try but never a blank", async () => {
+  it("is caught by its first word, and printed rather than asked for again", async () => {
     const echo = draftOf({ blurb: "Between the lawn and the long hallways, Biscuit made a habit of it." });
     expect(checkDraft(echo, second).blurbEcho).toBe(book.chapters[0]!.opening);
 
+    // The prompt's to prevent: a second call for it took books to two calls a chapter.
     const generateStory = vi.fn().mockResolvedValue(echo);
     const draft = await generateCheckedStory({ generateStory }, second);
-    expect(generateStory).toHaveBeenCalledTimes(2);
-    expect(generateStory.mock.calls[1]![2].rejected).toContain(echo.blurb);
-    // Both drafts echoed: the introduction is kept rather than lost.
+    expect(generateStory).toHaveBeenCalledTimes(1);
     expect(draft.blurb).toBe(echo.blurb);
   });
 
@@ -841,13 +843,12 @@ describe("a title in the same this-and-that shape as one already written", () =>
   };
   const second = { ...chapter, chapterNumber: 2, book };
 
-  it("is worth one more try, never a blank", async () => {
+  it("is noticed, and printed rather than asked for again", async () => {
     const pair = draftOf({ title: "Steps and Visitors" });
     expect(checkDraft(pair, second).titleShapeEcho).toBe("Snow and Visitors");
     const generateStory = vi.fn().mockResolvedValue(pair);
     const draft = await generateCheckedStory({ generateStory }, second);
-    expect(generateStory).toHaveBeenCalledTimes(2);
-    expect(generateStory.mock.calls[1]![2].rejected).toContain("Steps and Visitors");
+    expect(generateStory).toHaveBeenCalledTimes(1);
     expect(draft.title).toBe("Steps and Visitors");
   });
 
@@ -886,6 +887,50 @@ describe("worn phrases in an introduction", () => {
     const generateStory = vi.fn().mockResolvedValueOnce(short).mockResolvedValueOnce(clean);
     const draft = await generateCheckedStory({ generateStory }, chapter);
     expect(draft.blurb).toBe(clean.blurb);
+  });
+
+  it("are trimmed without another call when the rest stands on its own", async () => {
+    const long = draftOf({
+      blurb:
+        "Heavy snow gave way to open grass by April. Biscuit claimed the front step every morning and barked at the mail van. " +
+        "Afternoons went to the long hallway, where a tennis ball rolled further than anywhere else.",
+    });
+    expect(checkDraft(long, chapter).trimmed).not.toBeNull();
+    const generateStory = vi.fn().mockResolvedValue(long);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb).not.toContain("gave way to");
+    expect(draft.blurb).toContain("mail van");
+  });
+
+  it("let filler every book has stand when taking it out would leave too little, without a second call", async () => {
+    const filler = draftOf({
+      blurb: "Visitors came and went all spring. Biscuit kept the front step and barked at the mail van.",
+    });
+    const check = checkDraft(filler, chapter);
+    expect(check.stale).toEqual([]);
+    expect(check.stock).toEqual(["came and went"]);
+    expect(check.trimmed).toBe(filler.blurb);
+    const generateStory = vi.fn().mockResolvedValue(filler);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb).toBe(filler.blurb);
+  });
+
+  it("take out only the season sentence when taking the filler too would leave too little", () => {
+    const blurb =
+      "Winter gave way to spring. Visitors came and went at the door all through March and April. " +
+      "Biscuit kept the front step every single morning and barked at the mail van until it left.";
+    expect(trimWorn(blurb, ["gave way to"], ["came and went"])).toBe(
+      "Visitors came and went at the door all through March and April. " +
+        "Biscuit kept the front step every single morning and barked at the mail van until it left.",
+    );
+  });
+
+  it("are not trimmed to a single short sentence", () => {
+    const blurb = "Winter gave way to spring. Familiar corridors brought a steady mix of visitors and quiet hallway stops.";
+    expect(MIN_TRIMMED_WORDS).toBeGreaterThanOrEqual(20);
+    expect(trimWorn(blurb, ["gave way to"], [])).toBeNull();
   });
 
   it("can be trimmed only to something that still reads as an introduction", () => {
@@ -930,6 +975,27 @@ describe("an introduction that repeats another chapter's words", () => {
     const angled = { ...second, book: { chapters: [{ ...book.chapters[0]!, angle: "visitors" }, book.chapters[1]!] } };
     expect(checkDraft(draftOf({ angle: "Visitors" }), angled).angleRepeat).toBe("visitors");
     expect(checkDraft(draftOf({ angle: "deep snow" }), angled).angleRepeat).toBeNull();
+  });
+
+  it("counts an angle sharing its main word as the same angle", () => {
+    const angled = { ...second, book: { chapters: [{ ...book.chapters[0]!, angle: "visitors and snow" }, book.chapters[1]!] } };
+    expect(checkDraft(draftOf({ angle: "guests at the door" }), angled).angleRepeat).toBe("visitors and snow");
+    expect(checkDraft(draftOf({ angle: "deep snow" }), angled).angleRepeat).toBe("visitors and snow");
+    expect(checkDraft(draftOf({ angle: "the long hallway" }), angled).angleRepeat).toBeNull();
+  });
+});
+
+describe("two angles that are one", () => {
+  it("share a main word, the words for people taken as one", () => {
+    expect(anglesShare("visitors", "company in the kitchen")).toBe(true);
+    expect(anglesShare("crowds", "friends")).toBe(true);
+    expect(anglesShare("snow", "deep snow")).toBe(true);
+    expect(anglesShare("hallways", "the long hallway")).toBe(true);
+  });
+
+  it("do not share a word as small as days or first", () => {
+    expect(anglesShare("first days", "the hallway")).toBe(false);
+    expect(anglesShare("snow days", "lawn days")).toBe(false);
   });
 });
 

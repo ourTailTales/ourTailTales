@@ -286,7 +286,20 @@ describe("a chapter that finished meanwhile with the same title or words", () =>
     expect(story.title).toBe("Parties and Patrol Cars");
   });
 
-  it("asks once more when the introduction repeats a run of another's words", async () => {
+  it("takes the sentence with another's words out, without asking again, when the rest stands", async () => {
+    storeChapters.list = [finished, chapter];
+    const rest =
+      "Biscuit claimed the front step every morning that spring and barked at the mail van until it was out of sight. " +
+      "Afternoons went to the long hallway and a tennis ball.";
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ...draft, blurb: `Visitors came and went, but the routine stayed the same. ${rest}` })),
+    );
+    const { story } = await generateChapterStory(chapter, photos, context);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(story.blurb).toBe(rest);
+  });
+
+  it("asks once more when taking out the sentence with another's words would leave too little", async () => {
     storeChapters.list = [finished, chapter];
     fetchMock
       .mockResolvedValueOnce(new Response(JSON.stringify({ ...draft, blurb: "Snow fell. Visitors came and went, but the routine stayed the same." })))

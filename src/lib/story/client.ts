@@ -13,7 +13,7 @@ import type {
   StoryRequest,
 } from "@/types/story";
 import { SCENE_IDS, type SceneId } from "@/types/theme";
-import { sharedRun, titlesClash } from "@/lib/story/lines";
+import { sharedRun, titlesClash, withoutSentencesHolding } from "@/lib/story/lines";
 
 /**
  * The chapter's best photographs, after its opener: the pages that get a
@@ -134,7 +134,8 @@ export async function generateChapterStory(
   // words, ask once more with the book as it stands. Once only — what comes
   // back is kept, and the store makes a title that still clashes distinct.
   const clash = await clashWithFinished(chapter.id, story);
-  if (clash && !signal?.aborted) {
+  if (clash?.run) story = { ...story, blurb: clash.run };
+  if (clash?.ask && !signal?.aborted) {
     const fresh = await currentOutline(chapter.id);
     const used = await finishedLines(chapter.id);
     const again: StoryRequest = {
@@ -171,16 +172,30 @@ async function requestStory(body: StoryRequest, signal?: AbortSignal): Promise<S
 }
 
 /**
- * Whether a chapter that finished while this one was being written already
- * has its title, or a run of four or more words of its introduction.
+ * What a chapter that finished while this one was being written already has
+ * of it: its title, or a run of four or more words of its introduction.
+ *
+ * A shared run goes with its sentence when the rest of the introduction still
+ * stands (`run`: the introduction without it), and is only worth asking again
+ * for when it does not. A title another chapter has is asked for again — the
+ * store would otherwise print it with "Again" on the end. Null when nothing
+ * clashes.
  */
-async function clashWithFinished(chapterId: string, story: StoryDraft): Promise<boolean> {
+async function clashWithFinished(
+  chapterId: string,
+  story: StoryDraft,
+): Promise<{ ask: boolean; run: string | null } | null> {
   const others = await finishedChapters(chapterId);
-  return others.some(
-    (other) =>
-      (story.title && other.title && titlesClash(story.title, other.title)) ||
-      (story.blurb && other.blurb && sharedRun(story.blurb, other.blurb, 4) !== null),
+  const titleTaken = others.some(
+    (other) => story.title && other.title && titlesClash(story.title, other.title),
   );
+  const runs = others
+    .map((other) => (story.blurb && other.blurb ? sharedRun(story.blurb, other.blurb, 4) : null))
+    .filter((run): run is string => run !== null);
+  if (!titleTaken && runs.length === 0) return null;
+  const trimmed = runs.length > 0 ? withoutSentencesHolding(story.blurb, runs) : null;
+  const run = trimmed && trimmed !== story.blurb ? trimmed : null;
+  return { ask: titleTaken || (runs.length > 0 && run === null), run };
 }
 
 /** The other chapters of the book that are written, read from the store now. */

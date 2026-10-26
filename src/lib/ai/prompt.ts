@@ -4,6 +4,7 @@ import {
   EXAMPLE_GOOD_OPENINGS,
   EXAMPLE_TITLES,
 } from "@/lib/ai/examples";
+import { angleWords } from "@/lib/story/lines";
 import type { OutlineChapter, StoryRequest } from "@/types/story";
 
 /**
@@ -80,7 +81,7 @@ Never guess whether the animal is male or female. Nothing you are given says so 
 
 Write about the pet, never the pictures. Never use: photograph, photo, picture, image, camera, snapshot, captures, frame, trace, moments, chapter, album.
 
-Write plainly. Say it the way you'd say it out loud, not the way a jacket blurb would. Cut ornamental scene-setting ("Spring demanded nothing more than…", "brought nothing better than…"), reflexive comparisons ("as if he'd earned it"), and stock filler words: "demanded", "coaxed", "drift(ed)", "nothing more/better than", "content to", "without missing a beat", "came and went", "in stride", "steady stream". If a sentence would sound strange said aloud to a friend, rewrite it plainer.
+Write plainly. Say it the way you'd say it out loud, not the way a jacket blurb would. Cut ornamental scene-setting ("Spring demanded nothing more than…", "brought nothing better than…"), reflexive comparisons ("as if he'd earned it"), and stock filler words: "demanded", "coaxed", "drift(ed)", "nothing more/better than", "content to", "without missing a beat", "came and went", "coming and going", "in stride", "steady stream", "spent these months", "whoever happened to be", "quiet moments". Never the seasons turning in any form — "gave way to", "melted into", "as the season turned", "the months rolled on": every chapter has seasons, so saying so says nothing. If a sentence would sound strange said aloud to a friend, rewrite it plainer.
 
 Don't reach for a mood the evidence doesn't support. Calm, sleepy, wistful language is what this writing slides into by default, and it is often just untrue: an animal who is plainly on the move in every picture was not "settling in" or "letting the day slow down". Take the period as it actually reads, whatever its pace and its temper were, and be true to that rather than to a tone.
 
@@ -92,13 +93,13 @@ Tell one thing about the period, not an inventory of it:
 - At most one concrete thing, and only where it held across the period rather than in a single frame: something plainly worn, used, lived in or happening in several of this chapter's pictures, or the one clear event of the stretch. It must be clearly visible in the attached pictures. If nothing qualifies, name nothing. Never list objects, poses, or places: no "X, Y, and Z".
 - You may name a feeling the period plainly supports. Never invent what nobody can see: no events off camera, no people's names, no backstory.
 - Mention a clothing item or collar only if you can see it in this chapter's pictures. At most one place name, only if it helps.
-- Vary sentence openings; don't start with the pet's name plus "'s", or with "In", "During", "This", or "These".
+- Vary sentence openings. Don't start the introduction with the pet's name, or with "Between", "In", "During", "This", or "These" — each chapter's first word is its own, different from every introduction the request shows.
 
 Length: 25 to 40 words, two or three sentences. Title: 2 to 5 words, particular to this period — what happened in it or what it was about — rather than to one picture of it. Never a date, and never a calendar label: a season, a month, the city's name or "the months" on its own is what the printed date and place already say. Never a stock name for a stage of life that would fit any animal's book, and never a phrase that could read as a euphemism for death ("at rest", "where it ends", "the last…", "…ending", "final…") unless the book is a memorial and the pet has died. Date label: short — a season and a year, a month and a year, or a range of either, taken from this period's own dates and from nowhere else. Write a range of months with a spaced en dash between them and a range of whole years with an unspaced one; never "to" or a hyphen. Dates only: the place is printed beside it. No quotation marks, emoji, or markdown; never mention files, metadata, or AI.
 
 One book, not separate chapters. The request lists every chapter of the book in order, with the titles and first lines of the ones already written. Your title has to sit in that list as one of a set: different in its words and its shape from every title there — if they are pairs of nouns joined by "and", yours is not — and together they should read as a life going on, from the first chapter to the last. Don't open your introduction the way another chapter opens — not even with the same first word — and don't reach for the phrases they used; say what this stretch had that theirs did not.
 
-Choose the chapter's angle before you write a word of it, and give it as "angle": two to five words naming what this stretch was about — snow, a party, car rides, a trip, another animal arriving, a long run of lawns. It must be a different angle from every one the request lists for the chapters already written, as long as the pictures show something else; most stretches of a life do. Visitors, company or people coming and going is the angle of one chapter in a book at most, because almost every album has people in it. A long silence in the album before this chapter is a turn in the story — you may say things pick up again after a while, never invent why.
+Choose the chapter's angle before you write a word of it, and give it as "angle": two to five words naming what this stretch was about — snow, a party, car rides, a trip, another animal arriving, a long run of lawns. It must be a different angle from every one the request lists for the chapters already written, as long as the pictures show something else; most stretches of a life do. Visitors, guests, company, crowds, friends and people are all one angle, and it belongs to one chapter in a book at most, because almost every album has people in it; an angle that shares its main word with another chapter's ("snow" and "deep snow") is the same angle. A long silence in the album before this chapter is a turn in the story — you may say things pick up again after a while, never invent why.
 
 REFERENCE LINES — READ THIS BEFORE THE QUOTED LINES BELOW.
 Every quoted line from here on is an illustration, about other people's animals, and none of it may appear in what you write. The same lines are shown to every chapter of every book this writes, so one lifted from here turns up again and again to anyone who has read more than one of these — and whatever it names (a toy, a collar, a sofa, a lake, a fence) was never in this owner's album. Do not reuse one. Do not reword one lightly: changing the name, a word or two, or the order still counts as reusing it. Do not borrow its nouns. What comes back is checked against every line quoted here, and a match is thrown away. Take only the lesson written beside each one.
@@ -495,10 +496,32 @@ function bookOutlineLines(chapter: StoryRequest): string | null {
   return [
     `The whole book, in order (titles, angles and introductions are shown for the chapters already written):\n${rows.join("\n")}`,
     "Do not reuse these phrases or these angles. This chapter's title, angle and introduction must be its own among these: different words and a different shape from every title and introduction above, about what this stretch had that the others did not.",
+    takenAngleLine(chapter, outline),
     otherAnimalLine(chapter, outline),
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * The words the other chapters' angles have used, said outright, so the
+ * angle is chosen around them the first time: an angle that shares one is
+ * the same angle (`anglesShare`), and was the most common reason a chapter
+ * was asked for twice.
+ */
+function takenAngleLine(chapter: StoryRequest, outline: readonly OutlineChapter[]): string | null {
+  const taken = [
+    ...new Set(
+      outline
+        .filter((entry) => entry.n !== chapter.chapterNumber && entry.angle)
+        .flatMap((entry) => angleWords(entry.angle!)),
+    ),
+  ];
+  if (taken.length === 0) return null;
+  const said = taken.map((word) =>
+    word === "people" ? "people (visitors, guests, company, crowds or friends — all one word here)" : word,
+  );
+  return `Words the other chapters' angles already use: ${said.join(", ")}. This chapter's angle uses none of them; find what else these pictures have. Its introduction may still mention them in passing.`;
 }
 
 /**
@@ -721,11 +744,6 @@ const FLAT_PHRASES = [
   /\bas if (he|she|they)('d| had| would have) earned it\b/i,
   /\bcontent to\b/i,
   /\bfinally (letting|coaxed)\b/i,
-  // "X, Y, and Z": the inventory the rules forbid by name, still the shape a
-  // first chapter came back in ("a rush of visitors, empty hallways to sprint
-  // down, and long grass to explore").
-  // Not "…, as usual, and then…": an aside between commas is not a list.
-  /[^,.;!?]+, [^,.;!?]+, (?:and|or) (?!then\b|so\b|still\b|yet\b)[^,.;!?]+/i,
 ];
 
 /**
@@ -735,6 +753,12 @@ const FLAT_PHRASES = [
  */
 const SEASON_CYCLE = [
   /\b(gave|giving|gives|give) way to\b/i,
+  // "Cold months melted into spring warmth", "the weeks slid into summer".
+  /\b(melted|melting|melts|faded|fading|slid|sliding|blended|blending|drifted|drifting) into (spring|summer|autumn|fall|winter|warmth|warmer|colder|the (warm|cold|warmer|colder|green|bright))\b/i,
+  /\b(months|weeks|days|seasons?|year|winter|spring|summer|autumn|fall|cold|warmth) (melted|faded|slid|blended|drifted) (into|away)\b/i,
+  // "while the season turned", "as the seasons changed".
+  /\b(while|as|when|until) the seasons? (turned|changed|shifted|passed|moved on|rolled on|came round)\b/i,
+  /\bthe seasons? (turned|changed|shifted)(?: (over|again|around))?\b/i,
   /\b(the )?(months|seasons|weeks|year) (rolled|drifted|slipped|turned|shifted|passed|moved|went) (on|past|by|over|from)\b/i,
   /\bas the (months|seasons|weeks|year) (turned|changed|shifted|passed|went on|moved on|rolled on)\b/i,
   /\b(spring|summer|autumn|fall|winter)\s+(turned|shifted|faded|melted|slid|moved|gave way)\b/i,
@@ -759,17 +783,31 @@ const STOCK_FILLER = [
   /(?:^|[.!?]\s+)between [^,.]{3,50} and [^,.]{3,50},/i,
 ];
 
+/** The seasons turning, as written in the introduction. */
+export function seasonPhrases(blurb: string): string[] {
+  return matches(blurb, SEASON_CYCLE);
+}
+
+/** Filler every book has, as written in the introduction. */
+export function stockPhrases(blurb: string): string[] {
+  return matches(blurb, STOCK_FILLER);
+}
+
+function matches(text: string, patterns: readonly RegExp[]): string[] {
+  const found: string[] = [];
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (match && !found.includes(match[0].trim())) found.push(match[0].trim());
+  }
+  return found;
+}
+
 /**
  * The worn phrases an introduction leans on, as written in it: the seasons
  * turning, and the filler every book has. Empty when there are none.
  */
 export function wornPhrases(blurb: string): string[] {
-  const found: string[] = [];
-  for (const pattern of [...SEASON_CYCLE, ...STOCK_FILLER]) {
-    const match = pattern.exec(blurb);
-    if (match) found.push(match[0].trim());
-  }
-  return found;
+  return matches(blurb, [...SEASON_CYCLE, ...STOCK_FILLER]);
 }
 
 /**

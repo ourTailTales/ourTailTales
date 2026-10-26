@@ -506,17 +506,25 @@ export function splitWeeksApart(
     pieces.forEach((piece, index) => {
       const first = index === 0;
       // A page that is not split keeps its line exactly as it was; a split one
-      // gives it to its first part, anchored to that part's photographs.
+      // gives it to its first part, anchored to that part's photographs. The
+      // parts after it print the line written for their own photograph, when
+      // there is one short enough to be a caption — not the month alone.
+      const own = first ? undefined : promotedNote(page.notes, piece.photos);
       const line =
         pieces.length === 1
           ? withCaption(page, page.photos)
           : first && page.caption
             ? withCaption({ caption: page.caption, spotlight: page.spotlight }, piece.photos)
-            : {};
+            : own
+              ? withCaption({ caption: own.text, captionFor: [own.photo] }, piece.photos)
+              : {};
+      const notes = notesOn(page.notes, piece.photos).notes?.filter(
+        (note) => !own || note.photo !== own.photo || note.text.trim() !== own.text,
+      );
       parts.push({
         from,
         joinable: index > 0 && piece.joinable,
-        page: { photos: piece.photos, ...line, ...notesOn(page.notes, piece.photos) },
+        page: { photos: piece.photos, ...line, ...(notes?.length ? { notes } : {}) },
       });
     });
   });
@@ -548,11 +556,26 @@ export function splitWeeksApart(
       page: {
         photos,
         ...withCaption({ caption: original.caption, spotlight: original.spotlight }, photos),
-        ...notesOn([...(left.page.notes ?? []), ...(right.page.notes ?? [])], photos),
+        // The notes as they were written, the one a part printed as its line among them.
+        ...notesOn(original.notes, photos),
       },
     });
   }
   return parts.map((part) => part.page);
+}
+
+/**
+ * The note written for one of a split part's photographs, to print as that
+ * part's line: the first one that fits a caption (`MAX_CAPTION_LENGTH`).
+ * Taken out of the part's notes, so it does not print twice.
+ */
+function promotedNote(
+  notes: readonly PhotoNote[] | undefined,
+  photos: readonly string[],
+): PhotoNote | undefined {
+  const own = notesOn(notes, photos).notes ?? [];
+  const fits = own.find((note) => note.text.trim().length <= MAX_CAPTION_LENGTH);
+  return fits ? { photo: fits.photo, text: fits.text.trim() } : undefined;
 }
 
 /**

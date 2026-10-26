@@ -111,6 +111,63 @@ function quoteRun(line: string, words: readonly string[]): string {
   return words.join(" ");
 }
 
+/**
+ * Two angles that are the same angle: they share a main word, once the words
+ * for people are taken as one ("visitors and snow", "visitors and company").
+ */
+export function anglesShare(a: string, b: string): boolean {
+  const mine = angleWords(a);
+  return angleWords(b).some((word) => mine.includes(word));
+}
+
+const PEOPLE = new Set([
+  "visitor", "visitors", "guest", "guests", "company", "crowd", "crowds", "friend", "friends",
+  "people", "person", "visit", "visits", "gathering", "gatherings", "audience", "fans", "callers",
+]);
+const GENERIC = new Set([
+  "day", "days", "time", "times", "life", "year", "years", "month", "months", "week", "weeks",
+  "moment", "moments", "new", "first", "long", "big", "little", "many", "every", "daily", "good",
+]);
+
+/** An angle's main words, the words for people as one word. */
+export function angleWords(angle: string): string[] {
+  return [
+    ...new Set(
+      contentWords(angle)
+        .filter((word) => !GENERIC.has(word))
+        .map((word) => (PEOPLE.has(word) ? "people" : word.replace(/(ies)$/, "y").replace(/s$/, ""))),
+    ),
+  ];
+}
+
+/**
+ * Below this, what is left of a trimmed introduction does not stand on its
+ * own: a single 12-word sentence ("Familiar corridors brought a steady mix of
+ * visitors and quiet hallway stops.") printed as a chapter's introduction.
+ */
+export const MIN_TRIMMED_WORDS = 20;
+
+/**
+ * A paragraph with the sentences holding any of `phrases` taken out, or null
+ * when what is left would be shorter than `minWords`. The paragraph as it is
+ * when no sentence holds one.
+ */
+export function withoutSentencesHolding(
+  paragraph: string,
+  phrases: readonly string[],
+  minWords = MIN_TRIMMED_WORDS,
+): string | null {
+  if (phrases.length === 0) return paragraph;
+  const sentences = paragraph.split(/(?<=[.!?…])\s+/).filter((sentence) => sentence.trim());
+  const kept = sentences.filter(
+    (sentence) => !phrases.some((phrase) => normalizeLine(sentence).includes(normalizeLine(phrase))),
+  );
+  if (kept.length === 0) return null;
+  if (kept.length === sentences.length) return paragraph;
+  const text = kept.join(" ").trim();
+  return wordsOf(text).length >= minWords ? text : null;
+}
+
 /** A small, crude stem, so "Halls" and "Hall", "Running" and "Run" read as the same word. */
 function stem(word: string): string {
   return word

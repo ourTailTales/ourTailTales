@@ -8,20 +8,26 @@ import {
   isFillerCaption,
   mentionsTheCamera,
   ownerPronoun,
+  seasonPhrases,
   speaksOfAnEnding,
-  wornPhrases,
+  stockPhrases,
 } from "@/lib/ai/prompt";
 import type { GenerateOptions, StoryProvider } from "@/lib/ai/provider";
 import { MAX_NOTE_LENGTH } from "@/lib/book/pagination";
 import {
   distinctTitle,
+  MIN_TRIMMED_WORDS,
+  anglesShare,
   normalizeLine,
   sameLine,
   sharedRun,
   titlesClash,
+  withoutSentencesHolding,
   wordsOf,
 } from "@/lib/story/lines";
 import type { PlannedStoryPage, StoryDraft, StoryRequest } from "@/types/story";
+
+export { MIN_TRIMMED_WORDS, anglesShare };
 
 // The comparison itself lives in `lib/story/lines`, which imports nothing, so
 // the browser can share it. Re-exported for the callers that already read it
@@ -294,6 +300,18 @@ export type DraftCheck = {
    * the paragraph stands on its own.
    */
   stale: string[];
+  /**
+   * Filler every book has ("came and went", "spent these months"), as written.
+   * Trimmed with the worn phrases where the rest still stands; tolerated where
+   * it does not — never on its own worth another call.
+   */
+  stock: string[];
+  /**
+   * The introduction as it will print once its worn sentences are taken out,
+   * or null when what is left would not stand on its own. When it is null and
+   * there is something worn in it, the draft is asked for again.
+   */
+  trimmed: string | null;
   /** The writer saw another animal in the pictures and the introduction does not say so. */
   missedOtherAnimal: boolean;
   /** Another chapter already has this angle. Worth a retry, never anything more. */
@@ -467,8 +485,10 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
   const blurbRuns = echoedRuns(draft.blurb, chapter);
   const angle = draft.angle?.trim();
   const angleRepeat =
-    (angle && otherChapters(chapter).find((entry) => entry.angle && titlesClash(entry.angle, angle))?.angle) ||
+    (angle && otherChapters(chapter).find((entry) => entry.angle && anglesShare(entry.angle, angle))?.angle) ||
     null;
+  const stale = [...seasonPhrases(draft.blurb), ...blurbRuns];
+  const stock = stockPhrases(draft.blurb);
 
   const { closingLine: _written, ...rest } = draft;
   void _written;
@@ -482,7 +502,9 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     },
     titleMatch: matchedExample(draft.title),
     titleRepeat: repeats.find((earlier) => titlesClash(earlier, draft.title)) ?? null,
-    stale: [...wornPhrases(draft.blurb), ...blurbRuns],
+    stale,
+    stock,
+    trimmed: trimWorn(draft.blurb, stale, stock),
     missedOtherAnimal: draft.otherAnimal === true && !ANOTHER_ANIMAL.test(draft.blurb),
     angleRepeat,
     blurbMatch: matchedExampleInOpening(draft.blurb),
@@ -572,7 +594,7 @@ export async function generateCheckedStory(
         rejected: [...new Set(rejected)],
         guessedSex: first.guessedSex,
         wroteAnEnding: first.wroteAnEnding,
-        stale: first.stale,
+        stale: [...first.stale, ...first.stock],
         missedOtherAnimal: first.missedOtherAnimal,
         isRetry: true,
       }),
@@ -612,18 +634,49 @@ function blurbLost(check: DraftCheck): boolean {
   return Boolean(check.blurbMatch) || check.blurbGuess || check.blurbEnding;
 }
 
-/** A field that will be emptied weighs more than a title the book has twice. */
+/**
+ * What makes a draft worth asking for again: only what the book would
+ * otherwise have to refuse or print broken.
+ *
+ * A field that will be emptied weighs more than the rest. A title another
+ * chapter has (renamed otherwise), worn phrases that cannot be trimmed away,
+ * another animal seen and not said, and an angle another chapter took are one
+ * each. Worn phrases that can be trimmed are trimmed, without another call;
+ * and the softer echoes — an introduction starting on another chapter's first
+ * word, a second "this and that" title — are the prompt's to prevent, not
+ * worth a call: asking again for them took a book to two calls a chapter.
+ */
 function problems(check: DraftCheck): number {
   return (
-    (titleLost(check) ? 2 : check.titleRepeat || check.titleShapeEcho ? 1 : 0) +
-    (blurbLost(check) ? 2 : check.blurbEcho || check.stale.length > 0 ? 1 : 0) +
+    (titleLost(check) ? 2 : check.titleRepeat ? 1 : 0) +
+    (blurbLost(check) ? 2 : unfixablyWorn(check) ? 1 : 0) +
     (check.missedOtherAnimal ? 1 : 0) +
     (check.angleRepeat ? 1 : 0)
   );
 }
 
-/** Below this, what is left of a trimmed introduction does not stand on its own. */
-const MIN_TRIMMED_WORDS = 12;
+/** Worn phrases that trimming cannot take out and leave an introduction. */
+function unfixablyWorn(check: DraftCheck): boolean {
+  return check.stale.length > 0 && check.trimmed === null;
+}
+
+/**
+ * The introduction with its worn sentences taken out, or null when the rest
+ * would not stand on its own.
+ *
+ * The seasons turning and another chapter's own words go whatever else is in
+ * their sentence. Filler every book has goes with them when the rest still
+ * stands, and is tolerated when it does not — a sentence with "came and went"
+ * in it is a weaker sentence, not a wrong one.
+ */
+export function trimWorn(blurb: string, stale: readonly string[], stock: readonly string[]): string | null {
+  if (stale.length === 0 && stock.length === 0) return blurb;
+  const all = withoutWornSentences(blurb, [...stale, ...stock]);
+  if (all) return all;
+  if (stale.length === 0) return blurb;
+  return withoutWornSentences(blurb, stale);
+}
+
 
 /**
  * An introduction with the sentences holding worn phrases taken out, or null
@@ -633,16 +686,16 @@ const MIN_TRIMMED_WORDS = 12;
  * named: "Heavy snow drifts gave way to open grass as the months turned" is
  * not printed because a second draft was no better.
  */
-export function withoutWornSentences(blurb: string, worn: readonly string[]): string | null {
-  if (worn.length === 0) return blurb;
-  const sentences = blurb.split(/(?<=[.!?…])\s+/).filter((sentence) => sentence.trim());
-  const kept = sentences.filter(
-    (sentence) => !worn.some((phrase) => normalizeLine(sentence).includes(normalizeLine(phrase))),
-  );
-  if (kept.length === 0 || kept.length === sentences.length) return kept.length === 0 ? null : blurb;
-  const text = kept.join(" ").trim();
-  return wordsOf(text).length >= MIN_TRIMMED_WORDS ? text : null;
+export function withoutWornSentences(
+  blurb: string,
+  worn: readonly string[],
+  minWords = MIN_TRIMMED_WORDS,
+): string | null {
+  return withoutSentencesHolding(blurb, worn, minWords);
 }
+
+/** The shortest an introduction may be trimmed to once it has been asked for twice. */
+const LAST_RESORT_WORDS = 14;
 
 /**
  * The draft as it will be printed: refused fields blanked (`usable`), worn
@@ -653,10 +706,14 @@ export function withoutWornSentences(blurb: string, worn: readonly string[]): st
 function finish(check: DraftCheck, chapter: CheckedChapter, other?: DraftCheck): StoryDraft {
   const draft = usable(check);
   let blurb = draft.blurb;
-  if (blurb && check.stale.length > 0) {
-    const trimmed = withoutWornSentences(blurb, check.stale);
-    if (trimmed) blurb = trimmed;
-    else if (other && !blurbLost(other) && other.stale.length === 0) blurb = other.draft.blurb;
+  if (blurb) {
+    if (check.trimmed) blurb = check.trimmed;
+    else if (other && !blurbLost(other) && other.trimmed) blurb = other.trimmed;
+    else if (other) {
+      // Asked for twice and worn both times: the season sentence goes as long
+      // as a real sentence or two is left; otherwise the paragraph stands.
+      blurb = withoutWornSentences(blurb, check.stale, LAST_RESORT_WORDS) ?? blurb;
+    }
   }
   return { ...draft, blurb, title: draft.title ? distinctFromEarlier(draft.title, chapter) : draft.title };
 }
