@@ -1,0 +1,32 @@
+import Link from "next/link";
+import { PawPrint } from "lucide-react";
+
+/**
+ * The landing page's one call to action: "Make their book — it's free".
+ *
+ * It goes straight to /create. The page used to open with an email field,
+ * which asked for something before it had shown anything, at exactly the
+ * moment the visitor was most excited to start. The create flow asks for the
+ * address later, once there is a book worth sending. The words are the same
+ * everywhere it appears, so a visitor who scrolls never wonders whether the
+ * button at the bottom does something different from the one at the top.
+ */
+export const CTA_LABEL = "Make their book — it’s free";
+
+export function CtaButton({
+  size = "lg",
+  className = "",
+}: {
+  size?: "md" | "lg";
+  className?: string;
+}) {
+  return (
+    <Link
+      href="/create"
+      className={`ott-btn ${size === "lg" ? "ott-btn-lg" : ""} ${className}`}
+    >
+      <PawPrint aria-hidden className="size-5 shrink-0 -rotate-12" strokeWidth={2.2} />
+      {CTA_LABEL}
+    </Link>
+  );
+}

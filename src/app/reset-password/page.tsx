@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { BrandMark } from "@/components/BrandMark";
+import { PaperCard, PaperPage } from "@/components/landing/PaperPage";
 import { ResetPasswordForm } from "@/app/reset-password/ResetPasswordForm";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
@@ -27,19 +27,17 @@ export default async function ResetPasswordPage() {
   const { data: authData } = await supabase.auth.getUser();
 
   return (
-    <main className="mx-auto w-full max-w-lg flex-1 px-5 pb-16 pt-6 sm:px-8">
-      <BrandMark href="/" size="md" />
-
-      <section className="mt-8 rounded-[1.75rem] border border-page-line bg-white/95 p-6 shadow-[0_24px_70px_-30px_rgb(25_32_58/0.55)] sm:p-8">
+    <PaperPage>
+      <PaperCard className="mt-8 p-6 sm:p-8">
         {authData.user ? (
           <>
-            <p className="text-xs font-semibold tracking-[0.16em] text-periwinkle uppercase">
+            <p className="ott-eyebrow">
               Your account
             </p>
-            <h1 className="mt-1.5 font-display text-3xl font-bold text-page-ink">
+            <h1 className="mt-1.5 text-balance font-display text-3xl font-bold text-ink">
               Choose a new password
             </h1>
-            <p className="mt-2.5 text-sm leading-6 text-page-ink-soft">
+            <p className="mt-2.5 text-base leading-7 text-ink-soft">
               Pick something you&rsquo;ll remember. You&rsquo;ll stay signed in
               with it right after.
             </p>
@@ -48,25 +46,25 @@ export default async function ResetPasswordPage() {
           </>
         ) : (
           <>
-            <p className="text-xs font-semibold tracking-[0.16em] text-periwinkle uppercase">
+            <p className="ott-eyebrow">
               Link expired
             </p>
-            <h1 className="mt-1.5 font-display text-3xl font-bold text-page-ink">
+            <h1 className="mt-1.5 text-balance font-display text-3xl font-bold text-ink">
               This reset link didn&rsquo;t work
             </h1>
-            <p className="mt-2.5 text-sm leading-6 text-page-ink-soft">
+            <p className="mt-2.5 text-base leading-7 text-ink-soft">
               It may have already been used, or it&rsquo;s more than an hour
               old. Head back and ask for a new one from the sign-in form.
             </p>
             <Link
               href="/"
-              className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-periwinkle px-6 text-base font-semibold text-white shadow-lift hover:bg-periwinkle-deep"
+              className="ott-btn mt-6 w-full"
             >
               Back to ourTailTales
             </Link>
           </>
         )}
-      </section>
-    </main>
+      </PaperCard>
+    </PaperPage>
   );
 }

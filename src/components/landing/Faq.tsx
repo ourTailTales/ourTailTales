@@ -1,4 +1,8 @@
-import { EmailCaptureCta } from "@/components/landing/EmailCaptureCta";
+import { Plus } from "lucide-react";
+
+import { CtaButton } from "@/components/landing/CtaButton";
+import { Orn } from "@/components/landing/Orn";
+import { DIGITAL_PRICE, formatPrice } from "@/components/landing/prices";
 import { TEASER_PAGE_COUNT } from "@/lib/book/teaser";
 import { DRAFT_TTL_DAYS } from "@/lib/drafts/expiry";
 import {
@@ -43,7 +47,7 @@ const buildFaqs = (videoMemories: boolean) => [
   {
     question: "What does the book cost?",
     answer:
-      `${formatUsd(BASE_PRICE)} covers the hardcover and its first ${BASE_CHAPTERS} chapters. Extra chapters are ${extraChapterRates}. Every chapter runs ${MIN_STORY_PAGES_PER_CHAPTER} to ${MAX_STORY_PAGES_PER_CHAPTER} pages. Shipping is added at checkout, and we ship within the United States. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off.${
+      `${formatUsd(BASE_PRICE)} covers the hardcover and its first ${BASE_CHAPTERS} chapters. Extra chapters are ${extraChapterRates}. Every chapter runs ${MIN_STORY_PAGES_PER_CHAPTER} to ${MAX_STORY_PAGES_PER_CHAPTER} pages. Shipping is added at checkout, and we ship within the United States. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off, and the digital PDF comes free with the hardcover. The digital PDF on its own is ${formatPrice(DIGITAL_PRICE)}.${
         videoMemories
           ? ` Optional Video Memories come in packs of ${VIDEO_MEMORIES_PER_PACK} QR-linked videos for ${formatUsd(VIDEO_MEMORY_PACK_PRICE_CENTS / 100)}.`
           : ""
@@ -71,54 +75,75 @@ const buildFaqs = (videoMemories: boolean) => [
   {
     question: "Can I get a free version before I pay anything?",
     answer:
-      `Yes. Enter your email on the home page and add your photos, and we build a free preview of the story in minutes. The first ${TEASER_PAGE_COUNT} pages are free. The whole book opens with a free account. No credit card needed. Only order the hardcover once you have read it and love it.`,
+      `Yes. Tap “Make their book”, add your photos, and we build a free preview of the story in minutes. The first ${TEASER_PAGE_COUNT} pages are free. The whole book opens with a free account. No credit card needed. Only order the hardcover once you have read it and love it.`,
   },
 ] as const;
 
+/**
+ * Questions, answered, as a stack of index cards. Native `<details>`, so each
+ * one opens with a tap, a click or the keyboard, and still works with
+ * scripting off.
+ */
 export function Faq() {
   const faqs = buildFaqs(videoMemoriesEnabled());
   return (
-    <section aria-labelledby="faq-heading" className="w-full" style={{ backgroundColor: "#faf7f2" }}>
-      <div className="mx-auto max-w-[90rem] px-5 py-16 sm:px-8 sm:py-20">
-        <div className="max-w-2xl">
-          <h2
-            id="faq-heading"
-            className="font-display text-3xl text-page-ink sm:text-4xl"
-          >
+    <section aria-labelledby="faq-heading" className="relative w-full overflow-x-clip bg-lilac-wash/50">
+      <div aria-hidden className="ott-scallop-edge text-[rgb(241_235_248/0.5)]" />
+      <Orn name="posy" className="pointer-events-none absolute -right-16 -top-6 hidden w-64 rotate-[200deg] lg:block" />
+      <div className="relative mx-auto max-w-3xl px-4 py-16 sm:px-8 sm:py-24">
+        <div className="text-center">
+          <p className="ott-eyebrow">Good questions</p>
+          <h2 id="faq-heading" className="mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
             Questions, answered
           </h2>
-          <p className="mt-3 text-base leading-7 text-page-ink-soft">
-            The short version of how the album becomes a book you can hold.
+          <p className="mt-3 text-pretty text-base leading-7 text-ink-soft sm:text-lg">
+            The short version of how their photos become a book you can hold.
           </p>
         </div>
 
-        <div className="mt-10 max-w-3xl divide-y divide-page-line border-t border-page-line">
+        <div className="mt-10 grid gap-3.5">
           {faqs.map((faq) => (
-            <details key={faq.question} className="group py-5">
-              <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-left font-display text-lg text-page-ink marker:content-none [&::-webkit-details-marker]:hidden sm:text-xl">
+            <details
+              key={faq.question}
+              className="group rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgb(59_42_49/0.06)] transition-shadow open:shadow-lift"
+            >
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 text-left font-display text-lg font-bold text-ink marker:content-none sm:px-6 [&::-webkit-details-marker]:hidden">
                 <span>{faq.question}</span>
                 <span
                   aria-hidden
-                  className="mt-1 shrink-0 text-base leading-none text-page-ink-faint transition-transform group-open:rotate-45"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-blush-wash text-rose-deep transition-transform group-open:rotate-45"
                 >
-                  +
+                  <Plus className="size-4" strokeWidth={2.6} />
                 </span>
               </summary>
-              <p className="mt-3 max-w-2xl pr-8 text-sm leading-6 text-page-ink-soft sm:text-base sm:leading-7">
+              <p className="px-5 pb-5 text-base leading-7 text-ink-soft sm:px-6">
                 {faq.answer}
               </p>
             </details>
           ))}
         </div>
+      </div>
+    </section>
+  );
+}
 
-        <div className="mt-14 flex flex-col items-center gap-2">
-          <EmailCaptureCta
-            source="faq"
-            inputId="faq-email"
-            buttonLabel="Get their Free Story"
-            inputWidthClassName="flex-[4]"
-            theme="light"
-          />
+/**
+ * The last word on the page: the line the brand has always opened with, now
+ * used to close, under a garland, with the button one more time.
+ */
+export function FinalCta() {
+  return (
+    <section aria-labelledby="final-heading" className="relative w-full overflow-hidden">
+      <div className="mx-auto max-w-4xl px-4 pb-20 pt-16 text-center sm:px-8 sm:pb-28 sm:pt-20">
+        <Orn name="garland" className="mx-auto h-auto w-full max-w-xl" />
+        <h2 id="final-heading" className="mt-6 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-5xl sm:leading-tight">
+          Their story is still in your camera roll.
+        </h2>
+        <p className="mx-auto mt-4 max-w-xl text-lg leading-8 text-ink-soft">
+          Let&rsquo;s get it out and onto paper, where it belongs.
+        </p>
+        <div className="mt-8 flex justify-center">
+          <CtaButton className="w-full sm:w-auto" />
         </div>
       </div>
     </section>

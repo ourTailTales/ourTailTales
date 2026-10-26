@@ -1,64 +1,104 @@
 @import "tailwindcss";
 
-/* Brand tokens — see docs/BRAND_GUIDELINES.md
-   One light background (Cloud) with dark ink type everywhere, including
-   book chrome. `landing-rest`, `.book-editor-field`, `.book-creation-field`
-   and `.bv-page-ink` are now redundant re-statements of the same default —
-   kept so nothing regresses if the default ever changes again, not because
-   they still do different work. */
+/* Brand tokens: the "pressed-flower scrapbook" skin.
+   (docs/BRAND_GUIDELINES.md is being rewritten to match.)
+
+   Most of the site was built on a cool periwinkle-and-navy palette. The people
+   who buy these books are mostly buying a keepsake of somebody they love, and
+   the owner's brief is that the site should feel cute, flowery and warm, the
+   same feeling as the book pages: cream paper, blush, peach, sage, lilac and
+   butter, with a warm rose for the one thing we want tapped.
+
+   The OLD NAMES ARE KEPT ON PURPOSE, WITH NEW VALUES. About 300 class names
+   across the app (`bg-periwinkle`, `text-page-ink`, `border-page-line`,
+   `text-ink-soft`…) point at these tokens. Renaming them would mean editing
+   files other engineers are working in. Instead, "periwinkle" now holds the
+   brand rose, so every existing primary button, link and focus ring turns rose
+   at once. New code should use the new names (`rose`, `blush`, `sage`,
+   `lilac`, `butter`, `cream`…), which state what the colour actually is.
+
+   Contrast (WCAG 2.x), measured on these exact values:
+   - white on rose #B83F62: 5.35:1. White on rose-deep (hover): 6.98:1.
+   - ink #3B2A31 on cream: 12.6:1. ink-soft on cream: 7.1:1.
+   - ink-faint (helper text) #785A64: 5.7:1 on cream, 5.2:1 on the blush wash.
+   - rose as text on cream: 5.0:1. rose-deep as text on the blush wash: 6.0:1.
+   Pastels (blush, peach, sage, lilac, butter, sky) are for washes, stickers
+   and flowers only. Never put text in them, and never set text on them in
+   anything lighter than ink-soft. */
 @theme {
-  --color-periwinkle: #5b68c8;
-  /* Official brand value (docs/BRAND_GUIDELINES.md). The dark-chrome era used
-     a lighter #7b87d6 here so hover states stayed visible against a dark
-     background; now that the main background is light, "deep" darkens on
-     hover again, as it should. */
-  --color-periwinkle-deep: #4a56b0;
-  /* A wash is a tint, and this was a dark navy left over from the dark-chrome
-     era. It is used as a background under `text-periwinkle-deep`, so the
-     paywall badge came out at about 1.7:1 and the editor's notice banner at
-     2.9:1. Back to the brand value. */
-  --color-periwinkle-wash: #eef1fb;
-  --color-memory-blue: #c9d8fa;
-  --color-lavender: #e2d7f5;
-  --color-sage: #c9ded7;
-  /* The brand value (docs/BRAND_GUIDELINES.md, src/lib/brand.ts). This had
-     regressed to equal --color-sage, a pale mint, which is a background, not
-     ink: "On its way. Check your inbox." was rendering at about 1.4:1 against
-     white, so the confirmation was invisible and people re-sent mail that had
-     already gone. */
-  --color-sage-deep: #3f6b5c;
-  --color-petal: #edb8aa;
-  --color-pink: #e8648a;
-  --color-pink-deep: #c94d72;
-  --color-pink-wash: #4a1a2a;
-  /* Default ink now matches the light-surface "page-ink" tokens below —
-     one background, one text-color scheme, everywhere. */
-  --color-ink: #252a3a;
-  --color-ink-soft: #5a6070;
-  --color-ink-faint: #6b7183;
-  --color-line: #d5dceb;
-  /* Cloud — cool-light accent used for small inset callouts (never the page
-     background — see Cream below for that). */
-  --color-cloud: #f7f8fc;
-  /* Cream — the landing page's actual background (hero fade, How it works,
-     testimonials, FAQ, footer all use this warm off-white). The app/editor
-     background matches it here so the webapp reads as the same product as
-     the landing page. */
-  --color-cream: #faf7f2;
+  /* ---- The new palette. Use these names in new code. ---- */
+  /* Primary actions. Raspberry-rose, warm rather than candy pink, so white
+     type on it passes AA at any size. */
+  --color-rose: #b83f62;
+  --color-rose-deep: #9c3352;
+  /* Decorative rose for flowers and hearts. Too light for text. */
+  --color-peony: #d77a8a;
+  --color-blush: #f4c7c3;
+  --color-blush-wash: #fbeae6;
+  --color-peach: #f6cdb0;
+  --color-peach-wash: #fdeee2;
+  --color-coral: #e0806c;
+  /* Sage is both an old name and a new one. The old value was a pale mint
+     used only for one tinted "payment received" box. This is the garden-leaf
+     sage of the book pages, and it still works as that box's tint. */
+  --color-sage: #b4c8a6;
+  --color-sage-wash: #edf3e6;
+  --color-leaf: #7e9f78;
+  /* Deep sage is for text on white or cream: 6.0:1 on white. */
+  --color-sage-deep: #4a6b45;
+  --color-lilac: #b9a3da;
+  --color-lilac-wash: #f1ebf8;
+  --color-butter: #f2d27e;
+  --color-butter-wash: #fdf4da;
+  /* Forget-me-not blue, the one cool note in the bouquet. */
+  --color-sky: #9cb9e3;
+  --color-sky-wash: #e6eef9;
+  /* Card stock: the slightly brighter paper that prints and notes sit on. */
+  --color-card: #fffdf9;
+  /* The outline of a form field. Decorative lines (`line`) are too faint to
+     find a text box by, and WCAG asks 3:1 for the edge of a control: this is
+     3.3:1 on white. */
+  --color-field-line: #9f8791;
+
+  /* ---- Legacy names, new values (see the note above). ---- */
+  --color-periwinkle: #b83f62;
+  /* Darkens on hover, as it always did. */
+  --color-periwinkle-deep: #9c3352;
+  /* Used as a tint under `text-periwinkle-deep`: 6.0:1. */
+  --color-periwinkle-wash: #fbeae6;
+  /* Was a pale blue placeholder fill. Now forget-me-not, the same family. */
+  --color-memory-blue: #dce6f5;
+  --color-lavender: #e9e0f5;
+  --color-petal: #f4c7c3;
+  /* "Pink" carries warnings in the editor (missing chapters, unprintable
+     photos), so it stays a readable deep pink: 5.8:1 on white. */
+  --color-pink: #e07a8f;
+  --color-pink-deep: #b03a5c;
+  --color-pink-wash: #fce9ec;
+  /* Ink is a warm plum-brown rather than navy. On cream paper, near-black
+     navy reads cold and corporate. This brown still clears 12:1. */
+  --color-ink: #3b2a31;
+  --color-ink-soft: #6a4c57;
+  --color-ink-faint: #785a64;
+  --color-line: #e8d9d3;
+  /* Cloud: small inset callouts. A warm white now, not a cool one. */
+  --color-cloud: #fff8f4;
+  /* Cream: the page background everywhere. */
+  --color-cream: #fcf7f2;
   /* Alias of Cream, kept for the few places that reference "paper" by name. */
-  --color-paper: #faf7f2;
+  --color-paper: #fcf7f2;
   --color-white: #ffffff;
-  /* Readable ink for printed-page UIs */
-  --color-page-ink: #252a3a;
-  --color-page-ink-soft: #5a6070;
-  /* Was #8b91a0, about 3.0:1 on cream, and it carries the page counter, the
-     filmstrip labels and every panel hint. Darkened to clear 4.5:1 while
-     staying clearly quieter than the soft ink above it. */
-  --color-page-ink-faint: #6b7183;
-  --color-page-line: #d5dceb;
-  /* Book editor pastel field (banner bottom fade matches the carousel) */
-  --color-editor-field: #e4ecf8;
-  --color-carousel-field: #e2d7f5;
+  /* Readable ink for printed-page UIs. The same as the default ink: one
+     background, one text-colour scheme, everywhere. */
+  --color-page-ink: #3b2a31;
+  --color-page-ink-soft: #6a4c57;
+  /* Page counters, filmstrip labels and every panel hint. 5.7:1 on cream. */
+  --color-page-ink-faint: #785a64;
+  --color-page-line: #e8d9d3;
+  /* Book editor fields: a blush paper rather than a cold blue-grey, so the
+     app reads as the same product as the landing page. */
+  --color-editor-field: #f8ece8;
+  --color-carousel-field: #f8e8e4;
 
   --font-display: var(--font-display), "Merienda", ui-serif, Georgia, "Times New Roman", serif;
   --font-cover: var(--font-cover), "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
@@ -66,10 +106,22 @@
   /* Extra cover-font choices offered in the cover editor. */
   --font-playfair: var(--font-playfair), Georgia, "Times New Roman", serif;
   --font-caveat: var(--font-caveat), "Brush Script MT", cursive;
+  /* The scrapbook's handwriting: little notes, captions and arrows. An alias
+     of Caveat, named for what it does, so the site can change face without a
+     find-and-replace. Use it at 20px or larger. */
+  --font-hand: var(--font-caveat), "Brush Script MT", cursive;
 
+  /* Shadows are tinted with the plum ink, not black. Grey shadows on cream
+     paper look dirty. */
   --shadow-book:
-    0 1px 2px rgb(0 0 0 / 0.2), 0 16px 36px -10px rgb(0 0 0 / 0.45);
-  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.15), 0 8px 22px -8px rgb(0 0 0 / 0.35);
+    0 1px 2px rgb(59 42 49 / 0.16), 0 18px 40px -12px rgb(59 42 49 / 0.38);
+  --shadow-lift: 0 1px 2px rgb(59 42 49 / 0.12), 0 10px 24px -10px rgb(59 42 49 / 0.32);
+  /* A print lying on a page: close, soft, a little warm. */
+  --shadow-print:
+    0 1px 1px rgb(59 42 49 / 0.1), 0 6px 14px -4px rgb(59 42 49 / 0.22),
+    0 22px 40px -18px rgb(59 42 49 / 0.3);
+
+  --radius-sticker: 999px;
 }
 
 html {
@@ -98,7 +150,7 @@ body {
 }
 
 ::selection {
-  background-color: rgb(91 104 200 / 0.22);
+  background-color: rgb(244 199 195 / 0.75);
   color: var(--color-ink);
 }
 
@@ -106,20 +158,21 @@ body {
   text-wrap: balance;
 }
 
-/* Matte paper field — flat base + quiet grain (no glossy glows). Grain is
-   ink-tinted now that the base is light (it used to be a light-blue fleck
-   tuned for a dark base). */
+/* Matte paper field: a flat cream base with a quiet grain, no glossy glows.
+   The grain and the dot grid are tinted with the plum ink so the paper reads
+   warm. A grey grain on cream looks like dust. */
 @utility brand-atmosphere {
   background-color: var(--color-cream);
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.145 0 0 0 0 0.165 0 0 0 0 0.227 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    radial-gradient(rgb(37 42 58 / 0.05) 1px, transparent 1.2px);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.231 0 0 0 0 0.165 0 0 0 0 0.192 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(rgb(184 63 98 / 0.06) 1px, transparent 1.2px);
   background-size: 160px 160px, 20px 20px;
   background-repeat: repeat;
   background-position: 0 0, 0 0;
 }
 
-/* Light Cream band under the night hero — remount editorial ink. */
+/* A cream band that re-states the editorial ink. Kept so that anything still
+   wrapped in it renders the same; the landing page no longer needs it. */
 @utility landing-rest {
   color-scheme: light;
   color: var(--color-page-ink);
@@ -174,6 +227,261 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Smooth in-page scrolling is motion too. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* ===================== Scrapbook skin: shared pieces =====================
+   Small, named building blocks so every page (the landing page, the emailed
+   book link, the account pages, and anything the other teams build) draws the
+   same buttons, cards and washi tape without re-deriving them from a dozen
+   utilities each time. They live in the components layer, so a Tailwind
+   utility on the same element still wins when a page needs to adjust one. */
+
+@layer base {
+  /* One visible focus ring for everything that does not draw its own. Rose
+     on cream is 5:1, well past the 3:1 a focus indicator needs. */
+  :focus-visible {
+    outline: 3px solid var(--color-rose-deep);
+    outline-offset: 3px;
+  }
+  /* The skip link focuses <main> itself so the next Tab lands inside it. A
+     ring around the entire page there is noise, not information. */
+  main[tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* The primary "sticker" button. A rose pill with a white die-cut edge and a
+     soft rose shadow, like a sticker pressed onto the page. White on rose is
+     5.35:1, and 6.98:1 on hover. */
+  .ott-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 3.5rem;
+    padding: 0.85rem 1.9rem;
+    border: 3px solid #fff;
+    border-radius: 999px;
+    background-color: var(--color-rose);
+    color: #fff;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.005em;
+    text-align: center;
+    box-shadow:
+      0 0 0 1px rgb(184 63 98 / 0.22),
+      0 10px 22px -10px rgb(156 51 82 / 0.7),
+      0 2px 6px -2px rgb(59 42 49 / 0.18);
+    transition:
+      background-color 0.2s ease,
+      transform 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .ott-btn:hover {
+    background-color: var(--color-rose-deep);
+    transform: translateY(-1px) rotate(-0.6deg);
+  }
+  .ott-btn:active {
+    transform: translateY(1px);
+  }
+  .ott-btn:disabled,
+  .ott-btn[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.55;
+    transform: none;
+  }
+  .ott-btn-lg {
+    min-height: 3.875rem;
+    padding: 0.95rem 2.25rem;
+    font-size: 1.1875rem;
+  }
+  .ott-btn-sm {
+    min-height: 2.75rem;
+    padding: 0.5rem 1.25rem;
+    border-width: 2px;
+    font-size: 0.9375rem;
+  }
+
+  /* The quiet partner of the sticker button: card stock with an ink label. */
+  .ott-btn-soft {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.55rem 1.25rem;
+    border: 2px solid var(--color-line);
+    border-radius: 999px;
+    background-color: var(--color-card);
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.2;
+    box-shadow: 0 1px 2px rgb(59 42 49 / 0.08);
+    transition:
+      border-color 0.2s ease,
+      color 0.2s ease,
+      transform 0.2s ease;
+  }
+  .ott-btn-soft:hover {
+    border-color: var(--color-rose);
+    color: var(--color-rose-deep);
+  }
+
+  /* A text field: white, a clearly visible 3:1 outline, and a rose ring when
+     focused. 16px type, so iOS does not zoom the page on focus. */
+  .ott-field {
+    display: block;
+    width: 100%;
+    min-height: 3rem;
+    margin-top: 0.375rem;
+    padding: 0.625rem 1rem;
+    border: 2px solid var(--color-field-line);
+    border-radius: 1rem;
+    background-color: #fff;
+    color: var(--color-ink);
+    font-size: 1rem;
+    line-height: 1.5;
+    outline: none;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .ott-field:focus {
+    border-color: var(--color-rose);
+    box-shadow: 0 0 0 4px rgb(244 199 195 / 0.7);
+  }
+  .ott-field:disabled {
+    opacity: 0.6;
+  }
+
+  /* A card: brighter card stock on the cream page, with a warm shadow. */
+  .ott-card {
+    border: 1px solid var(--color-line);
+    border-radius: 1.75rem;
+    background-color: var(--color-card);
+    box-shadow:
+      0 1px 2px rgb(59 42 49 / 0.06),
+      0 24px 50px -30px rgb(59 42 49 / 0.35);
+  }
+
+  /* Small tracked capitals above a heading. Rose on cream is 5.0:1. */
+  .ott-eyebrow {
+    color: var(--color-rose);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  /* Handwriting, for notes in the margin. 20px or larger. */
+  .ott-hand {
+    font-family: var(--font-hand);
+    font-weight: 600;
+  }
+
+  /* A print: white border, a deeper bottom for a caption, lying on the page. */
+  .ott-print {
+    border-radius: 3px;
+    background-color: var(--color-card);
+    padding: 0.5rem 0.5rem 1.75rem;
+    box-shadow: var(--shadow-print);
+  }
+
+  /* Washi tape with cut, zig-zag ends. Pick a colour with `--tape` and a
+     pattern with one of the modifiers. It is decoration, so mark it
+     aria-hidden. */
+  .ott-tape {
+    --tape: var(--color-blush);
+    position: absolute;
+    z-index: 2;
+    width: 5.5rem;
+    height: 1.5rem;
+    background-color: var(--tape);
+    opacity: 0.88;
+    clip-path: polygon(
+      0 0, 100% 0, calc(100% - 4px) 20%, 100% 40%, calc(100% - 4px) 60%,
+      100% 80%, calc(100% - 4px) 100%, 0 100%, 4px 80%, 0 60%, 4px 40%, 0 20%
+    );
+    pointer-events: none;
+  }
+  .ott-tape--dots {
+    background-image: radial-gradient(rgb(255 255 255 / 0.8) 2px, transparent 2.5px);
+    background-size: 10px 10px;
+  }
+  .ott-tape--stripes {
+    background-image: repeating-linear-gradient(
+      45deg, rgb(255 255 255 / 0.6) 0 4px, transparent 4px 9px
+    );
+  }
+  .ott-tape--gingham {
+    background-image:
+      linear-gradient(90deg, rgb(255 255 255 / 0.45) 50%, transparent 50%),
+      linear-gradient(rgb(255 255 255 / 0.45) 50%, transparent 50%);
+    background-size: 10px 10px;
+  }
+
+  /* Ditsy paper: tiny blush dots, for a section that should feel like a
+     patterned scrapbook sheet. Quiet enough to set body text on. */
+  .ott-paper-dots {
+    background-color: var(--color-cream);
+    background-image:
+      radial-gradient(rgb(215 122 138 / 0.22) 1.3px, transparent 1.8px),
+      radial-gradient(rgb(185 163 218 / 0.2) 1.3px, transparent 1.8px);
+    background-position: 0 0, 13px 13px;
+    background-size: 26px 26px;
+  }
+
+  /* A scalloped top edge for a coloured band. Put it inside the band (which
+     must be `position: relative` and must not clip vertically) with `color`
+     set to the band's background colour: the bumps rise into whatever sits
+     above. Absolutely placed, because a negative margin would collapse
+     through the band and drag the whole band up instead. */
+  .ott-scallop-edge {
+    position: absolute;
+    inset-inline: 0;
+    top: -14px;
+    height: 14px;
+    background: radial-gradient(circle at 50% 100%, currentColor 11.5px, transparent 12px) 0 0 / 26px 14px repeat-x;
+    pointer-events: none;
+  }
+
+  /* A slow bob for stickers and flowers. Off entirely for anyone who asked
+     for less motion; the global rule above only shortens animations, which
+     would turn an infinite one into a flicker. */
+  .ott-float {
+    animation: ott-float 6s ease-in-out infinite;
+  }
+  .ott-float-slow {
+    animation: ott-float 9s ease-in-out infinite;
+  }
+}
+
+@keyframes ott-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--r, 0deg));
+  }
+  50% {
+    transform: translateY(-6px) rotate(calc(var(--r, 0deg) + 2deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ott-float,
+  .ott-float-slow {
+    animation: none;
+    transform: rotate(var(--r, 0deg));
   }
 }
 

@@ -9,6 +9,10 @@ import { brand } from "@/lib/brand";
  * them — never invented quotes under invented names. A grief-adjacent product
  * cannot afford to be caught fabricating praise, and the FTC's rule on
  * testimonials is not a style guideline.
+ *
+ * NOT RENDERED for now (see `LandingPage.tsx`): three empty boxes under a
+ * "reviews" heading read as "nobody has bought this". Bring it back, and
+ * restyle it in the scrapbook skin, once there are real reviews to show.
  */
 
 const REVIEW_EMAIL = `hello@${brand.domain}`;
