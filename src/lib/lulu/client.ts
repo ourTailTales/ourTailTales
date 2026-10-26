@@ -1,3 +1,4 @@
+import { coverDimensionsFromLulu } from "@/lib/book/coverGeometry";
 import { readEnv, requireEnv } from "@/lib/env";
 import type { ShippingAddress } from "@/types/order";
 
@@ -180,8 +181,10 @@ export async function fetchCoverDimensions(
     }),
   });
 
-  const widthInches = Number(data.width);
-  const heightInches = Number(data.height);
+  // Asked for in inches, but read in whatever unit the answer names, and
+  // checked against the casewrap it should be: every panel on the cover is
+  // placed by subtracting from this total, so a wrong one must stop here.
+  const { widthInches, heightInches } = coverDimensionsFromLulu(data);
 
   return {
     width: widthInches * PT_PER_INCH,

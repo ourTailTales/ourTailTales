@@ -27,7 +27,14 @@ describe("checking a print file against what was paid for", () => {
     expect(printFileVerdict(54, 0).ok).toBe(false);
   });
 
-  it("leaves a shorter file to the printer's own check", () => {
-    expect(printFileVerdict(40, 54).ok).toBe(true);
+  it("refuses a shorter file: the printer is never told the ordered count", () => {
+    const verdict = printFileVerdict(40, 54);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.pages).toBe(40);
+    expect(printFileVerdict(53, 54).ok).toBe(false);
+  });
+
+  it("reads an ordered count stored as a string", () => {
+    expect(printFileVerdict(54, "54" as unknown as number).ok).toBe(true);
   });
 });

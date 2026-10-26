@@ -1,11 +1,25 @@
-import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import {
+  PDFDocument,
+  clip,
+  concatTransformationMatrix,
+  degrees,
+  endPath,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
+  rgb,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+} from "pdf-lib";
 
 import {
-  BLEED_PT,
   PT_PER_INCH,
-  TRIM_PT,
-  WRAP_PT,
+  coverPanels,
+  frontPanelOnPage,
   type CoverDimensionsPt,
+  type CoverPanel,
+  type Rect,
 } from "@/lib/book/coverGeometry";
 import { CLOSING_LINE } from "@/lib/book/pagination";
 import {
@@ -23,17 +37,19 @@ import {
   PORTRAIT_MAT,
   PORTRAIT_WINDOW,
   coverTextTone,
+  coverUsesPhoto,
   defaultNameAnchor,
 } from "@/lib/book/coverLayouts";
 import { DOODLE_PATHS, DOODLE_STROKE, lifespanText } from "@/lib/book/design/primitives";
 import { verticalAlphaRampPng } from "@/lib/book/gradient-png";
 import { resolvePalette, type BookPalette } from "@/lib/book/palette";
-import { coverNameFont, drawable, loadBookFonts, type BookFonts } from "@/lib/book/pdf-fonts";
+import { coverNameFont, drawable, inkExtent, loadBookFonts, type BookFonts } from "@/lib/book/pdf-fonts";
+import { rasterizeForPrint, releasePrintCanvas } from "@/lib/book/print-raster";
 import { brand, hexToRgb01 } from "@/lib/brand";
 import { formatExpiryDate } from "@/lib/drafts/expiry";
 import * as assetStore from "@/lib/photo/assetStore";
-import { rasterizeForPlacement } from "@/lib/photo/pipeline";
 import type { BookMeta, CoverFontId, CoverLayoutId } from "@/types/book";
+import type { PhotoAsset } from "@/types/photo";
 
 function brandRgb(hex: string) {
   const { r, g, b } = hexToRgb01(hex);
@@ -47,10 +63,41 @@ const SCRIM = brandRgb(brand.colors.ink);
 
 /** Below this a spine is too narrow to carry legible type. */
 const MIN_SPINE_TEXT_PT = 22;
+/** The spine name is never set larger than this, however thick the book. */
+const MAX_SPINE_FONT_PT = 13;
+/** A long name steps down to fit the spine's length, but not below this. */
+const MIN_SPINE_FONT_PT = 6;
+
+/**
+ * Every line here is drawn with its baseline this share of the size below
+ * the point it is centred on, which puts the middle of the capitals there.
+ */
+const BASELINE_DROP = 0.35;
 
 export type { CoverDimensionsPt } from "@/lib/book/coverGeometry";
 
-type Rect = { x: number; y: number; width: number; height: number };
+/** What became of the cover photograph in one render. */
+type PhotoOutcome =
+  | { placed: true; ppi: number }
+  | { placed: false };
+
+export type CoverRenderResult = {
+  blob: Blob;
+  /**
+   * False when the book's typefaces could not be loaded and the cover was
+   * set in standard fonts that the file names but does not carry. A preview
+   * can live with that; a print file cannot.
+   */
+  fontsEmbedded: boolean;
+  /**
+   * True when this cover is meant to carry a photograph and does not: none
+   * was chosen, its original is no longer in this browser, or it could not
+   * be read. A flat panel stands in for it, which no one should be sent.
+   */
+  photoMissing: boolean;
+  /** The cover photograph's effective resolution once placed, when one was. */
+  photoPpi: number | null;
+};
 
 /**
  * Renders the full wrap cover at exactly the size Lulu reported.
@@ -63,129 +110,171 @@ export async function renderCoverPdf(args: {
   meta: BookMeta;
   dimensions: CoverDimensionsPt;
   targetPpi?: number;
+  photos?: Map<string, PhotoAsset>;
 }): Promise<Blob> {
-  const { meta, dimensions, targetPpi = 300 } = args;
+  return (await renderCoverPdfWithReport(args)).blob;
+}
 
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(meta.petName ? `${meta.petName}, cover` : "ourTailTales cover");
-  pdf.setProducer("ourTailTales");
+/**
+ * `renderCoverPdf`, also saying whether the file is fit to print: whether
+ * its fonts are embedded and whether its photograph made it in. Checkout
+ * uses this and refuses a cover that fails either, before any order exists.
+ */
+export async function renderCoverPdfWithReport(args: {
+  meta: BookMeta;
+  dimensions: CoverDimensionsPt;
+  targetPpi?: number;
+  /** The book's photos, so the cover photo can be decoded at the size it prints. */
+  photos?: Map<string, PhotoAsset>;
+}): Promise<CoverRenderResult> {
+  const { meta, dimensions, targetPpi = 300, photos } = args;
 
-  const fonts = await loadBookFonts(pdf);
-  // The back cover and spine are printed on the book's own paper and ink.
-  const palette = resolvePalette(meta);
-  const paper = brandRgb(palette.paper);
-  const ink = brandRgb(palette.ink);
+  try {
+    const pdf = await PDFDocument.create();
+    pdf.setTitle(meta.petName ? `${meta.petName}, cover` : "ourTailTales cover");
+    pdf.setProducer("ourTailTales");
 
-  const page = pdf.addPage([dimensions.width, dimensions.height]);
-  page.drawRectangle({
-    x: 0,
-    y: 0,
-    width: dimensions.width,
-    height: dimensions.height,
-    color: paper,
-  });
+    const fonts = await loadBookFonts(pdf);
+    // The back cover and spine are printed on the book's own paper and ink.
+    const palette = resolvePalette(meta);
+    const paper = brandRgb(palette.paper);
+    const ink = brandRgb(palette.ink);
 
-  const spineWidth = Math.max(
-    0,
-    dimensions.width - WRAP_PT * 2 - BLEED_PT * 2 - TRIM_PT * 2,
-  );
-  const frontLeft = dimensions.width - WRAP_PT - BLEED_PT - TRIM_PT;
-
-  // The front cover art bleeds off the top, right, and bottom edges.
-  const artLeft = frontLeft;
-  const artWidth = dimensions.width - artLeft;
-  const artHeight = dimensions.height;
-
-  const coverFile = meta.coverPhotoId
-    ? assetStore.getFile(meta.coverPhotoId)
-    : undefined;
-
-  const layoutId: CoverLayoutId = meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
-  const fontId: CoverFontId = meta.coverFontId ?? DEFAULT_COVER_FONT;
-
-  await drawCoverLayout(pdf, page, {
-    layoutId,
-    artLeft,
-    artWidth,
-    artHeight,
-    coverFile,
-    targetPpi,
-    meta,
-    palette,
-    fonts,
-  });
-
-  const nameBold = meta.coverNameBold ?? true;
-  const nameFont = coverNameFont(fontId, fonts, nameBold);
-
-  drawCoverName(page, {
-    meta,
-    layoutId,
-    nameFont,
-    artLeft,
-    artWidth,
-    artHeight,
-  });
-
-  /* --------------------------------- spine --------------------------------- */
-
-  const spineText = drawable(fonts.serif, meta.petName.trim());
-  if (spineWidth >= MIN_SPINE_TEXT_PT && spineText) {
-    const spineCenter = BLEED_PT + TRIM_PT + spineWidth / 2;
-    const spineSize = Math.min(13, spineWidth * 0.42);
-    const textWidth = fonts.serif.widthOfTextAtSize(spineText, spineSize);
-
-    page.drawText(spineText, {
-      x: spineCenter + spineSize * 0.36,
-      y: (dimensions.height - textWidth) / 2,
-      font: fonts.serif,
-      size: spineSize,
-      color: ink,
-      rotate: degrees(90),
+    const page = pdf.addPage([dimensions.width, dimensions.height]);
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: dimensions.width,
+      height: dimensions.height,
+      color: paper,
     });
-  }
 
-  /* ---------------------------------- back ---------------------------------
-   * Styled like a real memoir/photo-book back cover: a centered pull-quote
-   * sitting in the upper-middle third,
-   * a small divider, and a publisher-style colophon anchored at the bottom. */
+    // From the left: wrap, bleed, back, spine, front, bleed, wrap. Every
+    // position below is measured from one of these panels, never from the
+    // sheet's edge.
+    const panels = coverPanels(dimensions);
 
-  const backCenterX = WRAP_PT + (TRIM_PT + BLEED_PT) / 2;
-  const backWidth = TRIM_PT - 1.6 * PT_PER_INCH;
-  const backText = CLOSING_LINE;
-  const quoteSize = 13;
-  const quoteLines = wrap(`“${backText}”`, fonts.serifItalic, quoteSize, backWidth).slice(0, 8);
-  const lineHeight = 20;
+    const layoutId: CoverLayoutId = meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
+    const fontId: CoverFontId = meta.coverFontId ?? DEFAULT_COVER_FONT;
 
-  let baseline = dimensions.height / 2 + (quoteLines.length * lineHeight) / 2 - lineHeight;
-  for (const line of quoteLines) {
-    drawCenteredText(page, line, fonts.serifItalic, quoteSize, ink, {
+    const photo = await drawCoverLayout(pdf, page, {
+      layoutId,
+      panel: panels.front,
+      coverPhoto: coverPhotoOf(meta, photos),
+      targetPpi,
+      meta,
+      palette,
+      fonts,
+    });
+
+    drawCoverName(page, {
+      meta,
+      layoutId,
+      nameFont: coverNameFont(fontId, fonts, meta.coverNameBold ?? true),
+      panel: panels.front,
+    });
+
+    /* -------------------------------- spine --------------------------------
+     * Read top to bottom, the American convention: the letters' tops face the
+     * front cover, so the title reads on a shelf with the head tilted right
+     * and on a table with the book face up. Centred between the two folds
+     * and along the spine's length, and kept inside the spine's safe area:
+     * a long name steps down to fit, and one that will not fit at a legible
+     * size is left off rather than run onto the boards. */
+
+    const spineText = drawable(fonts.serif, meta.petName.trim()).trim();
+    if (panels.spineWidth >= MIN_SPINE_TEXT_PT && spineText) {
+      const { trim: spineTrim, safe: spineSafe } = panels.spine;
+      const font = fonts.serif;
+      const ascent = font.heightAtSize(1, { descender: false });
+      const descent = font.heightAtSize(1) - ascent;
+      // Across the spine, per point of size: the capitals' side of the
+      // centre line and the descenders' side, whichever reaches further.
+      const across = Math.max(ascent - BASELINE_DROP, descent + BASELINE_DROP);
+      let size = Math.min(MAX_SPINE_FONT_PT, spineSafe.width / 2 / across);
+      const length = font.widthOfTextAtSize(spineText, size);
+      if (length > spineSafe.height) size *= spineSafe.height / length;
+
+      if (size >= MIN_SPINE_FONT_PT) {
+        const textLength = font.widthOfTextAtSize(spineText, size);
+        const centreX = spineTrim.x + spineTrim.width / 2;
+        const centreY = spineTrim.y + spineTrim.height / 2;
+        page.drawText(spineText, {
+          // Turned a quarter clockwise, the baseline runs down the page and
+          // the letters' tops point right, so "below the centre" is to the
+          // left of it.
+          x: centreX - size * BASELINE_DROP,
+          y: centreY + textLength / 2,
+          font,
+          size,
+          color: ink,
+          rotate: degrees(-90),
+        });
+      }
+    }
+
+    /* --------------------------------- back ---------------------------------
+     * Styled like a real memoir/photo-book back cover: a centered pull-quote
+     * sitting in the upper-middle third,
+     * a small divider, and a publisher-style colophon anchored at the bottom. */
+
+    const back = panels.back.trim;
+    const backCenterX = back.x + back.width / 2;
+    const backWidth = back.width - 1.6 * PT_PER_INCH;
+    const backText = CLOSING_LINE;
+    const quoteSize = 13;
+    const quoteLines = wrap(`“${backText}”`, fonts.serifItalic, quoteSize, backWidth).slice(0, 8);
+    const lineHeight = 20;
+
+    let baseline = back.y + back.height / 2 + (quoteLines.length * lineHeight) / 2 - lineHeight;
+    for (const line of quoteLines) {
+      drawCenteredText(page, line, fonts.serifItalic, quoteSize, ink, {
+        x: backCenterX,
+        y: baseline,
+      });
+      baseline -= lineHeight;
+    }
+
+    drawCenteredText(page, "•  •  •", fonts.sans, 9, ink, {
       x: backCenterX,
-      y: baseline,
+      y: baseline - 6,
+      opacity: 0.4,
     });
-    baseline -= lineHeight;
+
+    // 0.9in up from the back's trim: well inside the half-inch safe area.
+    const colophonY = back.y + 0.9 * PT_PER_INCH;
+    drawCenteredText(page, brand.name, fonts.sansBold, 9, ink, {
+      x: backCenterX,
+      y: colophonY + 12,
+      opacity: 0.8,
+    });
+    drawCenteredText(page, brand.domain, fonts.sans, 7.5, ink, {
+      x: backCenterX,
+      y: colophonY,
+      opacity: 0.5,
+    });
+
+    const bytes = await pdf.save();
+    return {
+      blob: new Blob([bytes as unknown as BlobPart], { type: "application/pdf" }),
+      fontsEmbedded: fonts.embedded,
+      photoMissing: coverUsesPhoto(layoutId) && !photo.placed,
+      photoPpi: photo.placed ? photo.ppi : null,
+    };
+  } finally {
+    releasePrintCanvas();
   }
+}
 
-  drawCenteredText(page, "•  •  •", fonts.sans, 9, ink, {
-    x: backCenterX,
-    y: baseline - 6,
-    opacity: 0.4,
-  });
+type CoverPhoto = { file: File | undefined; size?: { width: number; height: number } };
 
-  const colophonY = BLEED_PT + 0.9 * PT_PER_INCH;
-  drawCenteredText(page, brand.name, fonts.sansBold, 9, ink, {
-    x: backCenterX,
-    y: colophonY + 12,
-    opacity: 0.8,
-  });
-  drawCenteredText(page, brand.domain, fonts.sans, 7.5, ink, {
-    x: backCenterX,
-    y: colophonY,
-    opacity: 0.5,
-  });
-
-  const bytes = await pdf.save();
-  return new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
+function coverPhotoOf(meta: BookMeta, photos?: Map<string, PhotoAsset>): CoverPhoto {
+  if (!meta.coverPhotoId) return { file: undefined };
+  const asset = photos?.get(meta.coverPhotoId);
+  return {
+    file: assetStore.getFile(meta.coverPhotoId),
+    size: asset ? { width: asset.width, height: asset.height } : undefined,
+  };
 }
 
 /**
@@ -193,8 +282,9 @@ export async function renderCoverPdf(args: {
  * dimensions Lulu requires for this book — used at checkout when the
  * customer uploaded their own front+spine+back artwork instead of using the
  * in-app cover design. The file has already been validated to match
- * `dimensions` (see `lib/book/customCover`); a PDF upload skips this
- * entirely and is sent to Lulu as-is.
+ * `dimensions` (see `lib/book/customCover`); a PDF upload skips this and
+ * is checked and copied down to its one page there instead
+ * (`printReadyCustomCoverPdf`).
  */
 export async function wrapImageAsCoverPdf(args: {
   file: File;
@@ -221,11 +311,14 @@ export async function wrapImageAsCoverPdf(args: {
 
 /**
  * Draws the pet's name where the cover editor put it, in the chosen font and
- * size, within the rectangle the front cover occupies on this page.
+ * size, on the front cover's trim — the square the editor shows.
  *
- * Shared by the print wrap (where the front is the right-hand third of a wide
- * page) and the teaser's standalone cover page (where it is the whole page),
- * so both put the name in exactly the same place relative to the artwork.
+ * Shared by the print wrap (where the front is the right-hand board of a
+ * wide sheet) and the teaser's standalone cover page (where it is the middle
+ * of a bleed page), so both put the name in exactly the same place relative
+ * to the artwork. Wherever the editor put it, it is kept inside the half-inch
+ * safe area: a long name steps down to fit its width, and one set high or low
+ * is nudged in until its letters clear the margin.
  */
 function drawCoverName(
   page: PDFPage,
@@ -233,47 +326,66 @@ function drawCoverName(
     meta: BookMeta;
     layoutId: CoverLayoutId;
     nameFont: PDFFont;
-    artLeft: number;
-    artWidth: number;
-    artHeight: number;
+    panel: CoverPanel;
   },
 ): void {
-  const { meta, layoutId, nameFont, artLeft, artWidth, artHeight } = args;
+  const { meta, layoutId, nameFont, panel } = args;
+  const { trim, safe } = panel;
 
-  const petName = meta.petName.trim();
   // An unnamed book prints no name. The editor's "Type name here" prompt
   // used to end up in the file.
+  const petName = drawable(nameFont, meta.petName.trim()).trim();
   if (!petName) return;
   const anchor = meta.coverNameAnchor ?? defaultNameAnchor(layoutId);
   const nameColor = coverTextTone(layoutId) === "dark" ? brandRgb(resolvePalette(meta).ink) : PAPER;
 
-  // Large, but never wider than the cover: a long name steps down to fit
-  // rather than running off the edge.
-  let nameSize = (meta.coverNameSize ?? DEFAULT_COVER_NAME_SIZE) * 15;
-  const maxWidth = artWidth * 0.84;
-  while (nameFont.widthOfTextAtSize(petName, nameSize) > maxWidth && nameSize > 14) {
-    nameSize -= 1;
-  }
-
   const [row, col] = anchor.split("-") as [string, string];
   const yPct = row === "top" ? 14 : row === "bottom" ? 87 : 50;
   const EDGE_INSET_PCT = 8;
-  const y = artHeight - (yPct / 100) * artHeight;
+  const centreY = trim.y + trim.height - (yPct / 100) * trim.height;
+  const x =
+    col === "left"
+      ? trim.x + (EDGE_INSET_PCT / 100) * trim.width
+      : col === "right"
+        ? trim.x + ((100 - EDGE_INSET_PCT) / 100) * trim.width
+        : trim.x + trim.width / 2;
 
-  if (col === "left") {
-    drawLeftText(page, petName, nameFont, nameSize, nameColor, {
-      x: artLeft + (EDGE_INSET_PCT / 100) * artWidth,
-      y,
-    });
-  } else if (col === "right") {
-    drawRightText(page, petName, nameFont, nameSize, nameColor, {
-      x: artLeft + ((100 - EDGE_INSET_PCT) / 100) * artWidth,
-      y,
-    });
-  } else {
-    drawCenteredText(page, petName, nameFont, nameSize, nameColor, {
-      x: artLeft + 0.5 * artWidth,
-      y,
+  // Large, but never wider than the cover's safe area from where it starts:
+  // a long name steps down to fit rather than running off the edge.
+  const room =
+    col === "left" ? safe.x + safe.width - x : col === "right" ? x - safe.x : safe.width;
+  const maxWidth = Math.min(trim.width * 0.84, room);
+  // A share of the trim, as on screen: `nameSize × 15` pt on the 612pt trim.
+  let nameSize = (meta.coverNameSize ?? DEFAULT_COVER_NAME_SIZE) * 15 * (trim.width / 612);
+  const measured = nameFont.widthOfTextAtSize(petName, nameSize);
+  if (measured > maxWidth) nameSize *= maxWidth / measured;
+
+  const underline = meta.coverNameUnderline ?? false;
+  const underlineDrop = nameSize * 0.15;
+  const underlineThickness = Math.max(0.75, nameSize * 0.045);
+
+  // Up or down until the letters (and an underline) are inside the margin.
+  const ink = inkExtent(nameFont, petName, nameSize);
+  const below = Math.max(ink.below, underline ? underlineDrop + underlineThickness : 0);
+  let baseline = centreY - nameSize * BASELINE_DROP;
+  baseline = Math.min(baseline, safe.y + safe.height - ink.above);
+  baseline = Math.max(baseline, safe.y + below);
+
+  const width = nameFont.widthOfTextAtSize(petName, nameSize);
+  const left = col === "left" ? x : col === "right" ? x - width : x - width / 2;
+  page.drawText(petName, {
+    x: left,
+    y: baseline,
+    font: nameFont,
+    size: nameSize,
+    color: nameColor,
+  });
+  if (underline) {
+    page.drawLine({
+      start: { x: left, y: baseline - underlineDrop },
+      end: { x: left + width, y: baseline - underlineDrop },
+      thickness: underlineThickness,
+      color: nameColor,
     });
   }
 }
@@ -286,44 +398,40 @@ function drawCoverName(
  * the most persuasive thing in the file and belongs first. The print wrap
  * cannot be reused for that: it is one wide page carrying front, spine, and
  * back together.
+ *
+ * The page is the interior's bleed page, so the cover's trim is the middle
+ * 8.5in of it, as an interior page's is: a preview cropped to the trim shows
+ * exactly the square the editor does, and exactly the board the print wrap
+ * lays out.
  */
 export async function drawFrontCoverPage(
   pdf: PDFDocument,
   page: PDFPage,
-  args: { meta: BookMeta; targetPpi?: number },
+  args: { meta: BookMeta; targetPpi?: number; photos?: Map<string, PhotoAsset> },
 ): Promise<void> {
-  const { meta, targetPpi = 150 } = args;
-  const { width, height } = page.getSize();
+  const { meta, targetPpi = 150, photos } = args;
+  const panel = frontPanelOnPage(page.getSize().width);
 
   const fonts = await loadBookFonts(pdf);
 
   const layoutId: CoverLayoutId = meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
   const fontId: CoverFontId = meta.coverFontId ?? DEFAULT_COVER_FONT;
-  const coverFile = meta.coverPhotoId
-    ? assetStore.getFile(meta.coverPhotoId)
-    : undefined;
 
   await drawCoverLayout(pdf, page, {
     layoutId,
-    artLeft: 0,
-    artWidth: width,
-    artHeight: height,
-    coverFile,
+    panel,
+    coverPhoto: coverPhotoOf(meta, photos),
     targetPpi,
     meta,
     palette: resolvePalette(meta),
     fonts,
   });
 
-  const nameFont = coverNameFont(fontId, fonts, meta.coverNameBold ?? true);
-
   drawCoverName(page, {
     meta,
     layoutId,
-    nameFont,
-    artLeft: 0,
-    artWidth: width,
-    artHeight: height,
+    nameFont: coverNameFont(fontId, fonts, meta.coverNameBold ?? true),
+    panel,
   });
 }
 
@@ -333,60 +441,66 @@ export async function drawFrontCoverPage(
  * on-screen version) so the print file matches what the customer designed.
  * The ourTailTales mark stays off the front cover — see the back-cover
  * colophon below for where it lives instead.
+ *
+ * Every share in `coverLayouts` is a share of the trim, the square the
+ * editor draws; only backgrounds, full-bleed photographs and bands that run
+ * off an edge carry on through the bleed and the board wrap (`panel.art`),
+ * so nothing that is meant to reach the edge stops short of it.
  */
 async function drawCoverLayout(
   pdf: PDFDocument,
   page: PDFPage,
   args: {
     layoutId: CoverLayoutId;
-    artLeft: number;
-    artWidth: number;
-    artHeight: number;
-    coverFile: File | undefined;
+    panel: CoverPanel;
+    coverPhoto: CoverPhoto;
     targetPpi: number;
     meta: BookMeta;
     palette: BookPalette;
     fonts: BookFonts;
   },
-): Promise<void> {
-  const { layoutId, artLeft, artWidth, artHeight, coverFile, targetPpi, meta, palette, fonts } = args;
-  const full: Rect = { x: artLeft, y: 0, width: artWidth, height: artHeight };
+): Promise<PhotoOutcome> {
+  const { layoutId, panel, coverPhoto, targetPpi, meta, palette, fonts } = args;
+  const { trim, art } = panel;
+  /** A share of the trim's width, from its left edge. */
+  const atX = (share: number): number => trim.x + share * trim.width;
+  /** A share of the trim's height, from its top edge, as CSS measures it. */
+  const atY = (share: number): number => trim.y + trim.height - share * trim.height;
 
   switch (layoutId) {
     case "minimal": {
-      await drawPhotoOrFallback(pdf, page, coverFile, targetPpi, full);
-      page.drawRectangle({ ...full, color: SCRIM, opacity: 0.4 });
-      return;
+      const photo = await drawFullBleedPhoto(pdf, page, coverPhoto, targetPpi, panel);
+      page.drawRectangle({ ...art, color: SCRIM, opacity: 0.4 });
+      return photo;
     }
 
     case "editorial": {
-      await drawPhotoOrFallback(pdf, page, coverFile, targetPpi, full);
+      const photo = await drawFullBleedPhoto(pdf, page, coverPhoto, targetPpi, panel);
       // A bold ink title band across the vertical middle — mirrors
-      // `CoverLayoutChrome`'s "editorial" case (top 40%, height 27%).
-      const bandHeight = artHeight * 0.27;
-      const bandBottomY = artHeight * (1 - 0.4) - bandHeight;
+      // `CoverLayoutChrome`'s "editorial" case (top 40%, height 27%). It runs
+      // off the cover's outer edge, so it is as wide as the art.
       page.drawRectangle({
-        x: artLeft,
-        y: bandBottomY,
-        width: artWidth,
-        height: bandHeight,
+        x: art.x,
+        y: atY(0.4 + 0.27),
+        width: art.width,
+        height: trim.height * 0.27,
         color: SCRIM,
         opacity: 0.68,
       });
-      return;
+      return photo;
     }
 
     case "portrait": {
       // The photograph as a framed print on the book's own paper, the name
       // set on the paper beneath it.
-      page.drawRectangle({ ...full, color: brandRgb(palette.paper) });
+      page.drawRectangle({ ...art, color: brandRgb(palette.paper) });
       const window: Rect = {
-        x: artLeft + PORTRAIT_WINDOW.x * artWidth,
-        y: artHeight - (PORTRAIT_WINDOW.y + PORTRAIT_WINDOW.h) * artHeight,
-        width: PORTRAIT_WINDOW.w * artWidth,
-        height: PORTRAIT_WINDOW.h * artHeight,
+        x: atX(PORTRAIT_WINDOW.x),
+        y: atY(PORTRAIT_WINDOW.y + PORTRAIT_WINDOW.h),
+        width: PORTRAIT_WINDOW.w * trim.width,
+        height: PORTRAIT_WINDOW.h * trim.height,
       };
-      const mat = PORTRAIT_MAT * artWidth;
+      const mat = PORTRAIT_MAT * trim.width;
       page.drawRectangle({
         x: window.x - mat,
         y: window.y - mat,
@@ -394,62 +508,65 @@ async function drawCoverLayout(
         height: window.height + mat * 2,
         color: PAPER,
       });
-      await drawPhotoOrFallback(pdf, page, coverFile, targetPpi, window);
-      drawPlate(page, { meta, palette, fonts, artLeft, artWidth, artHeight });
-      return;
+      const photo = await drawPhotoOrFallback(pdf, page, coverPhoto, targetPpi, window);
+      drawPlate(page, { meta, palette, fonts, trim });
+      return photo;
     }
 
     case "keepsake": {
-      page.drawRectangle({ ...full, color: brandRgb(palette.paper) });
+      page.drawRectangle({ ...art, color: brandRgb(palette.paper) });
       const ink = brandRgb(palette.inkSoft);
       KEEPSAKE_RULES.forEach((inset, index) => {
         page.drawRectangle({
-          x: artLeft + inset * artWidth,
-          y: inset * artHeight,
-          width: artWidth * (1 - inset * 2),
-          height: artHeight * (1 - inset * 2),
+          x: trim.x + inset * trim.width,
+          y: trim.y + inset * trim.height,
+          width: trim.width * (1 - inset * 2),
+          height: trim.height * (1 - inset * 2),
           borderColor: ink,
           borderWidth: index === 0 ? 1.6 : 0.8,
           borderOpacity: index === 0 ? 0.45 : 0.32,
         });
       });
-      const paw = KEEPSAKE_PAW.size * artWidth;
+      const paw = KEEPSAKE_PAW.size * trim.width;
       page.drawSvgPath(DOODLE_PATHS.paw.d, {
-        x: artLeft + artWidth / 2 - paw / 2,
-        y: artHeight - KEEPSAKE_PAW.cy * artHeight + paw / 2,
+        x: trim.x + trim.width / 2 - paw / 2,
+        y: atY(KEEPSAKE_PAW.cy) + paw / 2,
         scale: paw / 24,
         color: brandRgb(palette.accent),
         opacity: 0.85,
         borderWidth: DOODLE_STROKE,
       });
-      drawPlate(page, { meta, palette, fonts, artLeft, artWidth, artHeight });
-      return;
+      drawPlate(page, { meta, palette, fonts, trim });
+      return { placed: false };
     }
 
     case "monogram": {
-      page.drawRectangle({ ...full, color: brandRgb(palette.paper) });
-      const initial = meta.petName.trim().slice(0, 1).toUpperCase();
-      if (initial) {
-        const size = MONOGRAM_LETTER.size * artWidth;
+      page.drawRectangle({ ...art, color: brandRgb(palette.paper) });
+      // The first letter the face can draw: an emoji at the front of a name
+      // would otherwise be half a character, which prints as nothing at all.
+      const [first] = [...drawable(fonts.serif, meta.petName.trim())];
+      const initial = first ? [...first.toUpperCase()][0]! : "";
+      if (initial.trim()) {
+        const size = MONOGRAM_LETTER.size * trim.width;
         const width = fonts.serif.widthOfTextAtSize(initial, size);
-        page.drawText(drawable(fonts.serif, initial), {
-          x: artLeft + artWidth / 2 - width / 2,
-          y: artHeight - MONOGRAM_LETTER.cy * artHeight - size * 0.35,
+        page.drawText(initial, {
+          x: trim.x + trim.width / 2 - width / 2,
+          y: atY(MONOGRAM_LETTER.cy) - size * BASELINE_DROP,
           size,
           font: fonts.serif,
           color: brandRgb(palette.accent),
           opacity: MONOGRAM_LETTER.opacity,
         });
       }
-      drawPlate(page, { meta, palette, fonts, artLeft, artWidth, artHeight });
-      return;
+      drawPlate(page, { meta, palette, fonts, trim });
+      return { placed: false };
     }
 
     case "classic":
     default: {
-      await drawPhotoOrFallback(pdf, page, coverFile, targetPpi, full);
-      await drawScrim(pdf, page, artLeft, artWidth, artHeight * CLASSIC_SCRIM_HEIGHT, 0);
-      return;
+      const photo = await drawFullBleedPhoto(pdf, page, coverPhoto, targetPpi, panel);
+      await drawScrim(pdf, page, panel);
+      return photo;
     }
   }
 }
@@ -465,23 +582,16 @@ function drawPlate(
     meta: BookMeta;
     palette: BookPalette;
     fonts: BookFonts;
-    artLeft: number;
-    artWidth: number;
-    artHeight: number;
+    trim: Rect;
   },
 ): void {
-  const { meta, palette, fonts, artLeft, artWidth, artHeight } = args;
-  const centerX = artLeft + artWidth / 2;
+  const { meta, palette, fonts, trim } = args;
+  const centerX = trim.x + trim.width / 2;
+  const ruleY = trim.y + trim.height - PLATE_RULE_Y * trim.height;
 
   page.drawLine({
-    start: {
-      x: centerX - PLATE_RULE_HALF_WIDTH * artWidth,
-      y: artHeight - PLATE_RULE_Y * artHeight,
-    },
-    end: {
-      x: centerX + PLATE_RULE_HALF_WIDTH * artWidth,
-      y: artHeight - PLATE_RULE_Y * artHeight,
-    },
+    start: { x: centerX - PLATE_RULE_HALF_WIDTH * trim.width, y: ruleY },
+    end: { x: centerX + PLATE_RULE_HALF_WIDTH * trim.width, y: ruleY },
     thickness: 0.9,
     color: brandRgb(palette.accent),
     opacity: 0.7,
@@ -489,7 +599,7 @@ function drawPlate(
 
   const years = lifespanText(meta);
   if (!years) return;
-  const size = artWidth * 0.032;
+  const size = trim.width * 0.032;
   const tracking = size * 0.34;
   const text = drawable(fonts.sans, years);
   const width =
@@ -498,7 +608,7 @@ function drawPlate(
   for (const character of [...text]) {
     page.drawText(character, {
       x: cursor,
-      y: artHeight - PLATE_YEARS_Y * artHeight - size * 0.8,
+      y: trim.y + trim.height - PLATE_YEARS_Y * trim.height - size * 0.8,
       size,
       font: fonts.sans,
       color: brandRgb(palette.inkSoft),
@@ -507,51 +617,147 @@ function drawPlate(
   }
 }
 
+/**
+ * A photograph that fills the front cover out to the sheet's edges.
+ *
+ * The trim carries exactly the editor's crop: the photo centre-cropped to
+ * the square, edge to edge of the 8.5in board, so what the customer framed
+ * is what is printed. The bleed and the board wrap beyond it are filled with
+ * the same picture mirrored across each edge, the way a canvas print is
+ * wrapped: the image runs on without a seam if the cut wanders into the
+ * bleed, and the wrap, which folds round the board's edge, carries nothing
+ * of its own.
+ *
+ * It used to be one larger image stretched over the trim, bleed and wrap
+ * together and centred on all three. The wrap only reaches past the outer
+ * edge, so the pet's face sat off-centre on the finished board, and the
+ * board showed only the middle of what the editor had shown.
+ */
+async function drawFullBleedPhoto(
+  pdf: PDFDocument,
+  page: PDFPage,
+  coverPhoto: CoverPhoto,
+  targetPpi: number,
+  panel: CoverPanel,
+): Promise<PhotoOutcome> {
+  const { trim, art } = panel;
+  const image = await printPhoto(pdf, coverPhoto, targetPpi, trim);
+  if (!image) {
+    page.drawRectangle({ ...art, color: PAPER_SOFT });
+    return { placed: false };
+  }
+
+  page.pushOperators(
+    pushGraphicsState(),
+    rectangle(art.x, art.y, art.width, art.height),
+    clip(),
+    endPath(),
+  );
+  page.drawImage(image.embedded, trim);
+  for (const across of [-1, 0, 1]) {
+    for (const up of [-1, 0, 1]) {
+      if (across === 0 && up === 0) continue;
+      // The neighbouring square this copy would fill; none past the art.
+      const x = trim.x + across * trim.width;
+      const y = trim.y + up * trim.height;
+      if (x >= art.x + art.width || x + trim.width <= art.x) continue;
+      if (y >= art.y + art.height || y + trim.height <= art.y) continue;
+      // Mirrored across the trim edge it shares with that square.
+      const edgeX = across > 0 ? trim.x + trim.width : trim.x;
+      const edgeY = up > 0 ? trim.y + trim.height : trim.y;
+      page.pushOperators(
+        pushGraphicsState(),
+        concatTransformationMatrix(
+          across ? -1 : 1,
+          0,
+          0,
+          up ? -1 : 1,
+          across ? edgeX * 2 : 0,
+          up ? edgeY * 2 : 0,
+        ),
+      );
+      page.drawImage(image.embedded, trim);
+      page.pushOperators(popGraphicsState());
+    }
+  }
+  page.pushOperators(popGraphicsState());
+  return { placed: true, ppi: image.ppi };
+}
+
+/**
+ * Places the cover photograph in `rect` (the framed portrait's window), or
+ * a flat panel where it cannot be — which the caller reports, because a
+ * print file must never carry one.
+ */
 async function drawPhotoOrFallback(
   pdf: PDFDocument,
   page: PDFPage,
-  coverFile: File | undefined,
+  coverPhoto: CoverPhoto,
   targetPpi: number,
   rect: Rect,
-): Promise<void> {
-  if (coverFile) {
-    try {
-      const placement = await rasterizeForPlacement(
-        coverFile,
-        rect.width / PT_PER_INCH,
-        rect.height / PT_PER_INCH,
-        targetPpi,
-        0.9,
-      );
-      const embedded = await pdf.embedJpg(
-        new Uint8Array(await placement.blob.arrayBuffer()),
-      );
-      page.drawImage(embedded, rect);
-      return;
-    } catch {
-      // fall through to the flat placeholder below
-    }
+): Promise<PhotoOutcome> {
+  const image = await printPhoto(pdf, coverPhoto, targetPpi, rect);
+  if (!image) {
+    page.drawRectangle({ ...rect, color: PAPER_SOFT });
+    return { placed: false };
   }
-  page.drawRectangle({ ...rect, color: PAPER_SOFT });
+  page.drawImage(image.embedded, rect);
+  return { placed: true, ppi: image.ppi };
+}
+
+/** The cover photograph, cropped and sized for `rect` and embedded; null if it cannot be. */
+async function printPhoto(
+  pdf: PDFDocument,
+  coverPhoto: CoverPhoto,
+  targetPpi: number,
+  rect: Rect,
+): Promise<{ embedded: PDFImage; ppi: number } | null> {
+  if (!coverPhoto.file) return null;
+  try {
+    const placement = await rasterizeForPrint(coverPhoto.file, {
+      widthInches: rect.width / PT_PER_INCH,
+      heightInches: rect.height / PT_PER_INCH,
+      targetPpi,
+      quality: 0.9,
+      sourceSize: coverPhoto.size,
+    });
+    const embedded = await pdf.embedJpg(new Uint8Array(await placement.blob.arrayBuffer()));
+    return { embedded, ppi: placement.ppi };
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The classic scrim: one embedded alpha ramp stretched over the band. It used
  * to be 28 stacked translucent bands, and wherever two overlapped the opacity
  * doubled, so the "gradient" printed as a set of dark stripes.
+ *
+ * The band is the bottom `CLASSIC_SCRIM_HEIGHT` of the trim, as on screen;
+ * below the trim it carries on at its darkest through the bleed and the wrap,
+ * so the bottom edge of the board is as dark as the editor's.
  */
-async function drawScrim(
-  pdf: PDFDocument,
-  page: PDFPage,
-  x: number,
-  width: number,
-  height: number,
-  baseY: number,
-): Promise<void> {
+async function drawScrim(pdf: PDFDocument, page: PDFPage, panel: CoverPanel): Promise<void> {
+  const { trim, art } = panel;
   const image = await pdf.embedPng(
     verticalAlphaRampPng(hexToRgb01(brand.colors.ink), [...CLASSIC_SCRIM_STOPS]),
   );
-  page.drawImage(image, { x, y: baseY, width, height });
+  page.drawImage(image, {
+    x: art.x,
+    y: trim.y,
+    width: art.width,
+    height: trim.height * CLASSIC_SCRIM_HEIGHT,
+  });
+  if (trim.y > art.y) {
+    page.drawRectangle({
+      x: art.x,
+      y: art.y,
+      width: art.width,
+      height: trim.y - art.y,
+      color: SCRIM,
+      opacity: CLASSIC_SCRIM_STOPS[0].alpha,
+    });
+  }
 }
 
 function drawCenteredText(
@@ -567,52 +773,11 @@ function drawCenteredText(
   page.drawText(text, {
     x: center.x - textWidth / 2,
     // Baseline sits a bit below the visual center of the glyphs.
-    y: center.y - size * 0.35,
+    y: center.y - size * BASELINE_DROP,
     font,
     size,
     color,
     opacity: center.opacity ?? 1,
-  });
-}
-
-/** Left-aligned text — x is the left edge of the text. */
-function drawLeftText(
-  page: PDFPage,
-  text: string,
-  font: PDFFont,
-  size: number,
-  color: ReturnType<typeof rgb>,
-  pos: { x: number; y: number; opacity?: number },
-): void {
-  text = drawable(font, text);
-  page.drawText(text, {
-    x: pos.x,
-    y: pos.y - size * 0.35,
-    font,
-    size,
-    color,
-    opacity: pos.opacity ?? 1,
-  });
-}
-
-/** Right-aligned text — x is the right edge of the text. */
-function drawRightText(
-  page: PDFPage,
-  text: string,
-  font: PDFFont,
-  size: number,
-  color: ReturnType<typeof rgb>,
-  pos: { x: number; y: number; opacity?: number },
-): void {
-  text = drawable(font, text);
-  const textWidth = font.widthOfTextAtSize(text, size);
-  page.drawText(text, {
-    x: pos.x - textWidth,
-    y: pos.y - size * 0.35,
-    font,
-    size,
-    color,
-    opacity: pos.opacity ?? 1,
   });
 }
 
@@ -657,8 +822,10 @@ export async function drawPreviewKeptNote(
   args: { expiresAt: Date; top: number; left: number; width: number },
 ): Promise<void> {
   const { expiresAt, top, left, width } = args;
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const note = previewKeptNote(expiresAt);
+  // The book's own sans, already in the file, rather than a standard font
+  // the file would only name.
+  const regular = (await loadBookFonts(pdf)).sans;
+  const note = drawable(regular, previewKeptNote(expiresAt));
 
   const maxWidth = width * 0.92;
   let size = 9;

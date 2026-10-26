@@ -1,6 +1,8 @@
 /**
  * Advance widths and vertical metrics for every face a book page is set in,
- * read from the font files in `public/fonts` (and pdf-lib's Helvetica).
+ * read from the font files in `public/fonts` (and pdf-lib's Helvetica for
+ * the sans, which the screen sets in Helvetica and the PDF embeds as Arimo,
+ * a face drawn to the same widths).
  *
  * Generated, not hand-written. Text layout (`text.ts`) measures with these so
  * the screen and the printed page break lines in the same places without
