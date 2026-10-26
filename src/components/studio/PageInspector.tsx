@@ -9,7 +9,8 @@ import { CoverStylePicker } from "@/components/studio/CoverStylePicker";
 import { LayoutPicker } from "@/components/studio/LayoutPicker";
 import { NamePositionPicker } from "@/components/studio/controls/NamePositionPicker";
 import { PageVideos } from "@/components/studio/controls/PageVideos";
-import { PhotoPicker } from "@/components/studio/controls/PhotoPicker";
+import { PhotoPicker, photoLabel } from "@/components/studio/controls/PhotoPicker";
+import { UnprintableWarning } from "@/components/studio/controls/UnprintableWarning";
 import { Tabs } from "@/components/studio/controls/Tabs";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
 import {
@@ -158,6 +159,7 @@ function CoverPanel({
           className={inputClass}
         />
       </Field>
+      <UnprintableWarning text={meta.petName} />
 
       <Field label="Style">
         <CoverStylePicker
@@ -270,6 +272,7 @@ function TitlePanel({ photos }: { photos: PhotoAsset[] }) {
           className={inputClass}
         />
       </Field>
+      <UnprintableWarning text={meta.petName} />
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="From">
@@ -493,6 +496,7 @@ function ChapterPanel({
           className={inputClass}
         />
       </Field>
+      <UnprintableWarning text={chapter.title} />
 
       <Field label="Date line">
         <input
@@ -717,6 +721,7 @@ function PhotoPagePanel({
                 type="button"
                 onClick={() => setSlotIndex(index)}
                 aria-pressed={index === slotIndex}
+                aria-label={photoLabel(photo, index)}
                 className={`block aspect-square w-full overflow-hidden rounded-md ring-1 transition-all ${
                   index === slotIndex
                     ? "ring-2 ring-periwinkle"
@@ -736,7 +741,7 @@ function PhotoPagePanel({
               <button
                 type="button"
                 onClick={() => removeAlbumPhoto(photo.id)}
-                aria-label="Remove this photo from the book"
+                aria-label={`Remove ${photoLabel(photo, index)} from the book`}
                 className="absolute right-0.5 top-0.5 inline-flex size-6 items-center justify-center rounded-full bg-page-ink/70 text-white transition-colors hover:bg-red-600"
               >
                 <Trash2 aria-hidden className="size-3" />

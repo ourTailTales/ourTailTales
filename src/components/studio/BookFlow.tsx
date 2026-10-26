@@ -13,6 +13,7 @@ import { AlbumSize } from "@/components/studio/AlbumSize";
 import { BookStudio } from "@/components/studio/BookStudio";
 import { FinishBook } from "@/components/studio/FinishBook";
 import { PetIntake } from "@/components/studio/PetIntake";
+import { MissingChaptersNotice, StoryNotWritten } from "@/components/studio/StoryGaps";
 import { UploadMedia } from "@/components/editor/UploadMedia";
 import { nextBookStep } from "@/lib/book/progress";
 import { filesFromDataTransfer } from "@/lib/photo/process";
@@ -22,6 +23,7 @@ import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
 import {
   describeWait,
   secondsRemaining,
+  storyProgress,
   summarizeAlbum,
   useOurTailTalesStore,
   type AlbumVideoPreview,
@@ -48,6 +50,8 @@ export function BookFlow({
   onStartOver,
   onCreateStory,
   onStopStory,
+  onRetryStory,
+  onKeepBook,
   onRegenerate,
   onUnlock,
   onDownload,
@@ -64,6 +68,14 @@ export function BookFlow({
   onCreateStory: () => void;
   /** Gives up on the chapters still being written and opens what is done. */
   onStopStory: () => void;
+  /** Writes again whichever chapters are missing, and only those. */
+  onRetryStory: () => void;
+  /**
+   * The customer would rather have the book as it is than wait for the
+   * missing chapters. Only offered while the emailed copy is held back for
+   * them; null otherwise.
+   */
+  onKeepBook: (() => void) | null;
   onRegenerate: (chapterId: string) => void;
   onUnlock: () => void;
   onDownload: () => void;
@@ -110,6 +122,19 @@ export function BookFlow({
   const unwritten = chapters.filter(
     (chapter) => chapter.aiStatus !== "done",
   ).length;
+  const story = useMemo(() => storyProgress(chapters), [chapters]);
+  // No chapter has a word in it. That is not a book to open, however far the
+  // flow got: see `StoryNotWritten`.
+  const nothingWritten =
+    story.total > 0 && story.written === 0 && story.missing === story.total;
+  const gaps =
+    story.missing > 0 && !nothingWritten ? (
+      <MissingChaptersNotice
+        progress={story}
+        onRetry={onRetryStory}
+        onKeep={onKeepBook ?? undefined}
+      />
+    ) : null;
   const step = nextBookStep({
     funnelState,
     chapterCount: chapters.length,
@@ -364,9 +389,21 @@ export function BookFlow({
               onRemoveVideo={removeAlbumVideo}
             />
           </div>
+        ) : reading && nothingWritten && funnelState !== "exporting" ? (
+          <>
+            {notice ? <FlowNotice>{notice}</FlowNotice> : null}
+            <StoryNotWritten progress={story} petName={petName} onRetry={onRetryStory} />
+            <div className="mt-8 flex justify-center">
+              <StartOverButton
+                label="Start over with a different album"
+                onConfirm={onStartOver}
+              />
+            </div>
+          </>
         ) : reading && finishing ? (
           <div className="animate-fade-up py-2">
             {notice ? <FlowNotice>{notice}</FlowNotice> : null}
+            {gaps}
             <FinishBook
               onBack={onKeepEditing}
               onCheckout={onCheckout}
@@ -376,6 +413,7 @@ export function BookFlow({
           </div>
         ) : reading ? (
           <>
+            {gaps}
             <BookStudio
               unlocked={unlocked}
               price={bookSpec(chapterCount).price}
@@ -577,6 +615,15 @@ function Waiting({
               ? `About ${under} left. This happens on your own device.`
               : "This happens on your own device."}
         </p>
+        {writing ? (
+          // A phone that locks its screen suspends the page, and the
+          // chapters being written at that moment are lost with it. The
+          // screen is asked to stay on where the browser allows it; this is
+          // for the browsers that do not.
+          <p className="mt-1 text-sm font-medium text-page-ink">
+            Keep this screen open while we write.
+          </p>
+        ) : null}
       </div>
 
       {writing ? (

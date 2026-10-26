@@ -3,7 +3,7 @@
 import { FolderUp } from "lucide-react";
 import { useRef, type ChangeEvent } from "react";
 
-import { isLikelyMedia } from "@/lib/photo/process";
+import { isCustomerFile } from "@/lib/photo/process";
 import { MIN_PHOTOS_FOR_BOOK } from "@/lib/pricing";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
 import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
@@ -42,8 +42,11 @@ export function AddMediaControl({
   const folderRef = useRef<HTMLInputElement>(null);
   const readProgress = useOurTailTalesStore((state) => state.progress);
 
+  // Everything chosen goes through, photographs or not. Filtering here meant
+  // a pick of nothing usable was an empty list, which did nothing and said
+  // nothing; the flow sorts them and says what it had to leave out.
   const emit = (list: FileList | null): void => {
-    const files = Array.from(list ?? []).filter(isLikelyMedia);
+    const files = Array.from(list ?? []).filter(isCustomerFile);
     if (files.length > 0) onFiles(files);
   };
 

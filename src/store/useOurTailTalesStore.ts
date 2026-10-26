@@ -310,7 +310,14 @@ type Actions = {
   removeAlbumPhoto: (id: string) => void;
   removeAlbumVideo: (id: string) => void;
   hydrateDraft: () => void;
-  restoreLocalBook: (knownEmail?: string | null) => Promise<boolean>;
+  /**
+   * `bookId` opens one particular book of this address's, when the browser
+   * holds more than one; without it, the one worked on last.
+   */
+  restoreLocalBook: (
+    knownEmail?: string | null,
+    bookId?: string | null,
+  ) => Promise<boolean>;
   setFreePreviewReady: (ready: boolean) => void;
   setSaveStatus: (status: "saved" | "saving" | "error") => void;
   setCustomCover: (customCover: CustomCoverMeta | null) => void;
@@ -484,15 +491,29 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         .map((photo) => photo.capturedAt)
         .filter((value): value is number => value !== null && value !== undefined)
         .sort((a, b) => a - b);
+      // Where the size picker opens: a chapter for each year the album
+      // spans, held to what these photographs can actually fill. The
+      // customer confirms or changes it before anything is written.
+      //
+      // Only while that is still a suggestion. This runs after every batch,
+      // including photographs added from inside a finished book, and it used
+      // to put the count back to the album's default every time: a customer
+      // who had chosen and been shown eight chapters added three photos to a
+      // page and the price, the PDF's price, the ordered page count, the
+      // custom cover check and the order itself all moved to whatever the
+      // album's span came to. Once they have agreed a size, or the chapters
+      // exist, the number is theirs and nothing here touches it.
+      const settled = state.sizeConfirmed || state.chapters.length > 0;
       return {
         photos: deduped,
-        // Where the size picker opens: a chapter for each year the album
-        // spans, held to what these photographs can actually fill. The
-        // customer confirms or changes it before anything is written.
-        chapterCount: Math.min(
-          chaptersForSpan(dated.at(0) ?? null, dated.at(-1) ?? null),
-          maxSupportedChapters(usable),
-        ),
+        ...(settled
+          ? {}
+          : {
+              chapterCount: Math.min(
+                chaptersForSpan(dated.at(0) ?? null, dated.at(-1) ?? null),
+                maxSupportedChapters(usable),
+              ),
+            }),
         progress: { ...state.progress, phase: "done" },
         funnelState: "album_ready",
       };
@@ -782,8 +803,19 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
 
   setClaimedAt: (claimedAt) => set({ claimedAt }),
 
+  // The server draft is filed under the book's id, so a book that has just
+  // been given one is asked about again: the credentials in memory may be a
+  // previous book's.
   setLocalDraftId: (localDraftId) =>
-    set((state) => (state.localDraftId === localDraftId ? {} : { localDraftId })),
+    set((state) => {
+      if (state.localDraftId === localDraftId) return {};
+      const stored = localDraftId ? loadStoredDraft(state.leadEmail) : null;
+      return {
+        localDraftId,
+        draftId: stored?.draftId ?? null,
+        draftSecret: stored?.secret ?? null,
+      };
+    }),
 
   beginClaim: (draftId) =>
     set((state) => ({
@@ -886,10 +918,10 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
    * clears everything instead, which is the honest answer to "show me this
    * address's book" when there isn't one.
    */
-  restoreLocalBook: async (knownEmail) => {
+  restoreLocalBook: async (knownEmail, bookId) => {
     let restored: Awaited<ReturnType<typeof restoreLocalDraft>>;
     try {
-      restored = await restoreLocalDraft(knownEmail);
+      restored = await restoreLocalDraft(knownEmail, bookId);
     } catch (error) {
       // Storage refused to answer. That is not the same as "this address has
       // no book", and treating it as one is how an intact record gets thrown
@@ -925,12 +957,12 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       assetStore.releaseAll();
       releaseAllVideoPosters();
       clearCustomCoverFile();
-      const stored = loadStoredDraft(knownEmail);
+      // No server draft either. The one this browser may hold for the address
+      // belongs to a book that is not here any more; a new book gets its own
+      // the first time it is banked.
       set({
         ...initialState,
         leadEmail: knownEmail?.trim() || null,
-        draftId: stored?.draftId ?? null,
-        draftSecret: stored?.secret ?? null,
       });
       return false;
     }
@@ -978,7 +1010,6 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       releaseAllVideoPosters();
       clearCustomCoverFile();
       void clearLocalDraft();
-      const stored = loadStoredDraft(state.leadEmail);
       return {
         ...initialState,
         // The next book is a different one, with its own id once it is saved,
@@ -988,8 +1019,12 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         claimAttemptedFor: [],
         claim: state.claim?.phase === "saving" ? state.claim : null,
         leadEmail: state.leadEmail,
-        draftId: stored?.draftId ?? null,
-        draftSecret: stored?.secret ?? null,
+        // And its own server draft. It used to pick up the one this address
+        // already had, so the second book was banked over the first, the
+        // emailed link opened the new one, and an order for the first one
+        // printed a PDF of the second.
+        draftId: null,
+        draftSecret: null,
       };
     }),
 }));
@@ -1038,6 +1073,55 @@ export function summarizeAlbum(photos: PhotoAsset[]): AlbumSummary {
     lastAt: dated.at(-1) ?? null,
     maxChapters: maxSupportedChapters(placeable.length),
   };
+}
+
+/** What a chapter the customer stopped says, so it can be told from one that failed. */
+export const STORY_STOPPED_MESSAGE =
+  "You stopped this one. Write it again whenever you like.";
+
+export type StoryProgress = {
+  total: number;
+  written: number;
+  /** Chapters with no story because writing them went wrong or was stopped. */
+  missing: number;
+  /** Of those, the ones the customer stopped rather than the ones that failed. */
+  stopped: number;
+  /** The ids of every missing chapter, in book order. */
+  missingIds: string[];
+  /** Why the first chapter that failed (rather than was stopped) failed. */
+  reason: string | null;
+};
+
+/**
+ * How much of the book is written, from the chapters themselves.
+ *
+ * Read wherever a book could otherwise be shown, banked or mailed as if it
+ * were finished: an AI outage used to leave every chapter empty and still
+ * open the book, count it as created and email it out, because nothing ever
+ * asked whether there were any words in it.
+ */
+export function storyProgress(chapters: Chapter[]): StoryProgress {
+  const missing = chapters.filter((chapter) => chapter.aiStatus === "error");
+  const stopped = missing.filter(
+    (chapter) => chapter.aiError === STORY_STOPPED_MESSAGE,
+  );
+  return {
+    total: chapters.length,
+    written: chapters.filter((chapter) => chapter.aiStatus === "done").length,
+    missing: missing.length,
+    stopped: stopped.length,
+    missingIds: missing.map((chapter) => chapter.id),
+    reason:
+      missing.find((chapter) => chapter.aiError !== STORY_STOPPED_MESSAGE)
+        ?.aiError ?? null,
+  };
+}
+
+/** Every chapter written: the book is what it says it is. */
+export function bookIsWritten(chapters: Chapter[]): boolean {
+  return (
+    chapters.length > 0 && chapters.every((chapter) => chapter.aiStatus === "done")
+  );
 }
 
 export function photoMapOf(photos: PhotoAsset[]): Map<string, PhotoAsset> {

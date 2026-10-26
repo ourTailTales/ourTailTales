@@ -7,6 +7,17 @@ import { TEASER_PAGE_COUNT } from "@/lib/book/teaser";
 import { X } from "lucide-react";
 
 /**
+ * How sending went, as the server actually answered.
+ *
+ * `later` is an address kept for a book that is not written yet; `failed` is
+ * a send that did not happen, with the server's own words when it gave some.
+ */
+export type SampleDelivery =
+  | { status: "sent" }
+  | { status: "later" }
+  | { status: "failed"; message?: string };
+
+/**
  * Mounted only while open, so each visit starts from a clean state.
  *
  * Opening this already was the request — the customer clicked "Email me my
@@ -21,12 +32,14 @@ export function EmailSampleModal({
   initialEmail,
 }: {
   onClose: () => void;
-  /** Resolves true when the pages were sent now, false when they will be sent once the book exists. */
-  onSubmit: (email: string) => Promise<boolean>;
+  /** Resolves with what actually happened to the email. */
+  onSubmit: (email: string) => Promise<SampleDelivery>;
   initialEmail: string | null;
 }) {
   const [email, setEmail] = useState(initialEmail ?? "");
-  const [status, setStatus] = useState<"idle" | "working" | "sent" | "error">("idle");
+  const [status, setStatus] = useState<
+    "idle" | "working" | "sent" | "error" | "failed"
+  >("idle");
   const [message, setMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -48,19 +61,31 @@ export function EmailSampleModal({
     setStatus("working");
     setMessage("Sending your first pages…");
     try {
-      const sentNow = await onSubmit(email.trim());
-      setStatus("sent");
-      setMessage(
-        sentNow
-          ? "On its way. Check your inbox."
-          : "Saved. We'll email your first pages as soon as your book is written.",
-      );
+      const delivery = await onSubmit(email.trim());
+      // "On its way" only when the server said it sent it. This used to be
+      // shown whatever happened — a send already running for another
+      // address, a mail provider that was down, a key missing on the
+      // server — and the customer waited for an email that was never coming.
+      if (delivery.status === "sent") {
+        setStatus("sent");
+        setMessage("On its way. Check your inbox.");
+      } else if (delivery.status === "later") {
+        setStatus("sent");
+        setMessage("Saved. We'll email your first pages as soon as your book is written.");
+      } else {
+        setStatus("failed");
+        setMessage(
+          `We couldn\u2019t send the email just now. Your book is still here, on this screen.${
+            delivery.message ? ` ${delivery.message}` : ""
+          }`,
+        );
+      }
     } catch (error) {
-      setStatus("error");
+      setStatus("failed");
       setMessage(
-        error instanceof Error
-          ? error.message
-          : "The sample could not be built. Please try again.",
+        error instanceof Error && error.message
+          ? `We couldn\u2019t send the email just now. ${error.message}`
+          : "We couldn\u2019t send the email just now. Your book is still here, on this screen.",
       );
     }
   };
@@ -109,7 +134,7 @@ export function EmailSampleModal({
             disabled={status === "working" || status === "sent"}
             onChange={(event) => {
               setEmail(event.target.value);
-              if (status === "error") {
+              if (status === "error" || status === "failed") {
                 setStatus("idle");
                 setMessage(null);
               }
@@ -135,13 +160,23 @@ export function EmailSampleModal({
           disabled={status === "working" || status === "sent"}
           className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-periwinkle px-5 py-3 text-sm font-semibold text-white shadow-lift hover:bg-periwinkle-deep disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {status === "working" ? "Sending…" : status === "sent" ? "Done" : "Send my first pages"}
+          {status === "working"
+            ? "Sending…"
+            : status === "sent"
+              ? "Done"
+              : status === "failed"
+                ? "Try sending again"
+                : "Send my first pages"}
         </button>
 
         {message && (
           <p
             role="status"
-            className={`mt-4 text-sm ${status === "error" ? "text-periwinkle-deep" : "text-sage-deep"}`}
+            className={`mt-4 text-sm ${
+              status === "error" || status === "failed"
+                ? "text-periwinkle-deep"
+                : "text-sage-deep"
+            }`}
           >
             {message}
           </p>

@@ -57,7 +57,7 @@ export default async function ClaimPage({
           {draft.chapterCount
             ? `All ${draft.chapterCount} chapters, and every page between them.`
             : "Every chapter, and every page between them."}{" "}
-          Pick a password and it opens. Then you can change any of it.
+          Pick a password and every page opens. To change it, open it on the device you made it on.
         </p>
 
         {signedIn ? (

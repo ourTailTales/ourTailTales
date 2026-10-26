@@ -3,6 +3,7 @@
 import { Cat, Dog } from "lucide-react";
 import { useId, useState } from "react";
 
+import { UnprintableWarning } from "@/components/studio/controls/UnprintableWarning";
 import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
 
 /**
@@ -220,6 +221,15 @@ function PetCard({
               Their name is required
             </p>
           ) : null}
+          {/* Typed on the card that becomes the cover, so this is where to
+              hear that part of it will not print. Short, and in the card's
+              bottom margin: a second line here pushed the name up over the
+              animal. The full sentence is beside the name in the editor. */}
+          <UnprintableWarning
+            text={name}
+            compact
+            className="absolute inset-x-0 top-full mt-0.5 truncate text-center text-xs leading-4 text-pink-deep"
+          />
         </div>
       ) : null}
     </div>

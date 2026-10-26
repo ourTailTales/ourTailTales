@@ -78,9 +78,9 @@ export function PageZoom({
         style={{ width: "min(calc(100dvw - 2rem), calc(100dvh - 2rem))" }}
       >
         {page ? (
-          <PageCanvas page={page} meta={meta} chapters={chapters} photos={photos} />
+          <PageCanvas page={page} meta={meta} chapters={chapters} photos={photos} full />
         ) : (
-          <CoverCanvas meta={meta} photos={photoList} />
+          <CoverCanvas meta={meta} photos={photoList} full />
         )}
       </div>
     </div>

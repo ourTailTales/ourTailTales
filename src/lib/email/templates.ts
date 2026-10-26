@@ -34,8 +34,8 @@ export function teaserEmailHtml(args: {
 
   const rest =
     args.hiddenChapters > 0
-      ? `The rest is already written: ${plural(args.hiddenChapters, "chapter")} and ${plural(args.hiddenPages, "page")} more. Make your account and the whole book opens. You can change any of it, from the cover to every photo on every page.`
-      : "Make your account and the whole book is saved to your library, where you can change any of it: the cover, the chapters, every photo.";
+      ? `The rest is already written: ${plural(args.hiddenChapters, "chapter")} and ${plural(args.hiddenPages, "page")} more. Make your account and the whole book opens. You can change any of it, from the cover to every photo, on the device you made it on.`
+      : "Make your account and the book is saved to your library. You can change any of it, from the cover to every photo, on the device you made it on.";
 
   return layout({
     preheader: title,

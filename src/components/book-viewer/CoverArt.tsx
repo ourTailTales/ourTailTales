@@ -17,22 +17,29 @@ import type { BookMeta } from "@/types/book";
 import { getFullUrl } from "@/lib/photo/assetStore";
 import type { PhotoAsset } from "@/types/photo";
 
-/** First usable cover image: explicit pick, else the first thumbnail we have. */
+/**
+ * First usable cover image: explicit pick, else the first thumbnail we have.
+ *
+ * The original file only when `full` is asked for, which is the cover being
+ * read at size. A filmstrip frame or a tile is an inch across and the
+ * thumbnail is all it can show.
+ */
 export function coverImageUrl(
   photos: Iterable<PhotoAsset>,
   preferredId?: string | null,
+  full = false,
 ): string | null {
   const list = Array.from(photos);
+  const original = (id: string): string | undefined =>
+    full ? getFullUrl(id) : undefined;
   if (preferredId) {
-    // Prefer full-quality original for crisp cover display
-    const fullUrl = getFullUrl(preferredId);
+    const fullUrl = original(preferredId);
     if (fullUrl) return fullUrl;
     const preferred = list.find((photo) => photo.id === preferredId)?.thumbUrl;
     if (preferred) return preferred;
   }
-  // Fallback: first photo, prefer full URL
   const first = list.find((photo) => photo.thumbUrl);
-  if (first) return getFullUrl(first.id) ?? first.thumbUrl;
+  if (first) return original(first.id) ?? first.thumbUrl;
   return null;
 }
 

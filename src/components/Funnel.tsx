@@ -1,24 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { AuthGate } from "@/components/auth/AuthGate";
-import { EmailSampleModal } from "@/components/EmailSampleModal";
+import { EmailSampleModal, type SampleDelivery } from "@/components/EmailSampleModal";
+import { BookOnAnotherDevice } from "@/components/create/BookOnAnotherDevice";
+import { OtherBookOffer } from "@/components/create/OtherBookOffer";
 import { SaveStatusIndicator } from "@/components/create/SaveStatusIndicator";
+import { isLikelyEmail } from "@/components/editor/email-shape";
 import { BookFlow } from "@/components/studio/BookFlow";
+import { PrintCheck, type PrintCheckState } from "@/components/studio/PrintCheck";
 import { SiteHeader } from "@/components/SiteHeader";
 import { captureClientException, identifyLead, track } from "@/lib/analytics";
 import { previewFileName, teaserFileName } from "@/lib/book/pdf-file-names";
 import { summarizeTeaser } from "@/lib/book/teaser";
+import { newId } from "@/lib/photo/id";
 import {
+  describeLeftOut,
+  describeUnreadable,
   partitionMedia,
   startIngestion,
   type Ingestion,
 } from "@/lib/photo/process";
 import { makeVideoPreview } from "@/lib/photo/videoPreview";
 import { previewExpiryFrom } from "@/lib/drafts/expiry";
-import { getLocalDraftId, persistLocalDraft } from "@/lib/drafts/local";
+import {
+  BookOpenElsewhereError,
+  bookOwnership,
+  findOtherLocalBook,
+  getLocalDraftId,
+  onBookOwnershipChange,
+  persistLocalDraft,
+  type OtherLocalBook,
+} from "@/lib/drafts/local";
 import { saveBookProject } from "@/lib/books/cloud";
 import { bankBook } from "@/lib/drafts/upload";
 import { generateChapterStory } from "@/lib/story/client";
@@ -30,19 +45,24 @@ import { placedMemoriesReadyForCheckout } from "@/lib/video-memory/checkout-read
 import {
   draftHeaders,
   ensureDraftForBook,
+  loadAddressDraft,
   loadStoredDraft,
 } from "@/lib/video-memory/client";
 import { VideoMemoriesFlagProvider } from "@/lib/video-memory/flag-context";
 import {
+  bookIsWritten,
   exhaustedPartialClaims,
   photoMapOf,
+  STORY_STOPPED_MESSAGE,
+  storyProgress,
   useOurTailTalesStore,
   type ClaimOutcome,
 } from "@/store/useOurTailTalesStore";
 import { shouldAutoClaim } from "@/components/auth/auto-claim";
 import { useSessionEmail } from "@/components/auth/useSessionEmail";
 import { useIsAuthenticated } from "@/hooks/useIsAuthenticated";
-import { authConfigured } from "@/lib/supabase/auth-browser";
+import { holdScreenAwake } from "@/hooks/screen-wake-lock";
+import { authConfigured, createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 import { customerMessage } from "@/lib/customer-message";
 import { useShallow } from "zustand/react/shallow";
 
@@ -78,6 +98,31 @@ const STORY_TIMEOUT_MS = 90_000;
 
 /** The profile look is worth waiting a little for, not a lot. */
 const PROFILE_TIMEOUT_MS = 25_000;
+
+/**
+ * The breath taken before the chapters that failed are tried once more.
+ *
+ * Most failures are the writer being briefly busy or a phone dropping a
+ * request; a second go a few seconds later gets most of them, and nobody has
+ * to find a button for it. Once only: past that it is an outage, and the
+ * customer is told so rather than kept waiting on a loop.
+ */
+const STORY_RETRY_DELAY_MS = 5_000;
+
+/** How long a downloaded file's link is kept for the browser to finish with it. */
+const DOWNLOAD_URL_LIFETIME_MS = 60_000;
+
+const BOOK_ELSEWHERE_NOTICE =
+  "This book is open in another tab or window, so changes made here are not being saved. Carry on in the other one, or close it and reload this page.";
+
+/** How a teaser send ended: whether the server said it went, and to whom. */
+type TeaserOutcome = {
+  sent: boolean;
+  /** The address it went to, lower-cased, or null when there was none. */
+  to: string | null;
+  /** The server's own words when it did not go. */
+  message?: string;
+};
 
 /** Where the book is: still being edited, or being looked at before ordering. */
 export type FunnelStep = "edit" | "finish";
@@ -136,6 +181,7 @@ export function Funnel({
       albumVideos: state.albumVideos,
       leadEmail: state.leadEmail,
       bookExpiresAt: state.bookExpiresAt,
+      bookUrl: state.bookUrl,
       funnelState: state.funnelState,
       localDraftId: state.localDraftId,
       claimedAt: state.claimedAt,
@@ -185,8 +231,16 @@ export function Funnel({
    * never look again. The book already in memory stayed on screen, so a
    * different person saw the previous person's pet.
    */
-  const emailParam = searchParams.get("email")?.trim() || null;
-  const emailKey = emailParam ?? "";
+  //
+  // Only a real-looking address is taken from the link. `?email=garbage`
+  // used to be stored as the address the book would be sent to, and since
+  // there then was one, the "Email me my book" button never appeared.
+  const rawEmail = searchParams.get("email")?.trim() || null;
+  const emailParam = rawEmail && isLikelyEmail(rawEmail) ? rawEmail : null;
+  // One particular book of this address's, when the browser holds more than
+  // one. Without it the book worked on last is opened.
+  const bookParam = searchParams.get("book")?.trim() || null;
+  const emailKey = identityOf(emailParam, bookParam);
   // Derived rather than set: the moment the address changes this is false
   // again, without an effect having to remember to say so. `hydratedFor`
   // outlives the component, so a book restored on the editor route is ready
@@ -204,7 +258,7 @@ export function Funnel({
     let current = true;
     void useOurTailTalesStore
       .getState()
-      .restoreLocalBook(emailParam)
+      .restoreLocalBook(emailParam, bookParam)
       .finally(() => {
         hydratedFor = emailKey;
         if (!current) return;
@@ -220,7 +274,7 @@ export function Funnel({
     return () => {
       current = false;
     };
-  }, [emailParam, emailKey]);
+  }, [emailParam, bookParam, emailKey]);
 
   // The address in the URL is what a reload restores the book by. Somebody
   // who arrived with none and gave their address inside the editor had their
@@ -233,13 +287,13 @@ export function Funnel({
   const givenEmail = store.leadEmail?.trim() || null;
   useEffect(() => {
     if (embedded || !localReady || !givenEmail) return;
-    if (givenEmail === emailKey) return;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(givenEmail)) return;
-    hydratedFor = givenEmail;
-    router.replace(`${pathname}?email=${encodeURIComponent(givenEmail)}`, {
+    if (givenEmail === emailParam) return;
+    if (!isLikelyEmail(givenEmail)) return;
+    hydratedFor = identityOf(givenEmail, bookParam);
+    router.replace(pathFor(pathname, givenEmail, bookParam), {
       scroll: false,
     });
-  }, [embedded, emailKey, givenEmail, localReady, pathname, router]);
+  }, [embedded, emailParam, bookParam, givenEmail, localReady, pathname, router]);
 
   // Autosave: anything the customer types or picks — pet name, cover style,
   // chapter text, photo order, a custom cover upload — lands in
@@ -277,7 +331,8 @@ export function Funnel({
       return true;
     } catch (error) {
       useOurTailTalesStore.getState().setSaveStatus("error");
-      captureClientException(error);
+      // Expected, and already said on screen: another tab has this book.
+      if (!(error instanceof BookOpenElsewhereError)) captureClientException(error);
       return false;
     }
   }, []);
@@ -294,9 +349,8 @@ export function Funnel({
       autosaveTimer.current = null;
       void save();
     }, 800);
-    return () => {
-      if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
-    };
+    // No cleanup that clears the timer: the next run of this effect replaces
+    // it, which is the debounce, and leaving the page is handled below.
     // The album belongs in here as much as the text does. Without it, adding
     // photos or capturing an address did not re-key the draft until some
     // unrelated edit happened to come along.
@@ -313,6 +367,20 @@ export function Funnel({
     store.leadEmail,
     store.bookExpiresAt,
   ]);
+
+  // Leaving the editor inside the debounce window — finishing the book,
+  // following a link, the back button — saves now rather than never. The
+  // cleanup that ran on the way out used to clear the pending save instead,
+  // so the last edit before any navigation was thrown away.
+  useEffect(
+    () => () => {
+      if (!autosaveTimer.current) return;
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+      void save();
+    },
+    [save],
+  );
 
   // An edit followed by a close inside the debounce window was simply lost,
   // with the pill still reading "Saved". `visibilitychange` is the one that
@@ -342,6 +410,9 @@ export function Funnel({
       // With Video Memories off a video has nowhere to go, so it is left out
       // here, at the one place every upload path passes through.
       const videos = videoMemoriesEnabled ? media.videos : [];
+      // Files that were neither, in a drop or a pick that had some photos in
+      // it too. They used to vanish without a word.
+      const leftOut = files.length - media.images.length - media.videos.length;
       if (images.length === 0 && videos.length === 0) {
         // Dropping a folder of PDFs or raw files used to do nothing at all,
         // silently, which looks exactly like a broken page.
@@ -354,13 +425,19 @@ export function Funnel({
         }
         return;
       }
+      // Everything worth saying about this batch, said once at the end along
+      // with whatever reading it turned up.
+      const said: string[] = [];
       if (!videoMemoriesEnabled && media.videos.length > 0) {
-        setNotice(
+        said.push(
           media.videos.length === 1
             ? "We could not use 1 video. Only photos go in the book."
             : `We could not use ${media.videos.length} videos. Only photos go in the book.`,
         );
       }
+      const leftOutNote = describeLeftOut(leftOut, videoMemoriesEnabled);
+      if (leftOutNote) said.push(leftOutNote);
+      if (said.length > 0) setNotice(said.join(" "));
 
       // Only while the book is sitting still.
       //
@@ -397,6 +474,9 @@ export function Funnel({
       // What arrived, when these files were chosen for one page rather than
       // for the album at large.
       const arrived: string[] = [];
+      // What could not be opened at all, so the customer is told which and
+      // why. It used to be a number in the progress state that nothing read.
+      const unreadable: File[] = [];
 
       const photosDone = new Promise<void>((resolve) => {
         if (images.length === 0) {
@@ -412,7 +492,10 @@ export function Funnel({
               for (const photo of batch) if (photo.usable) arrived.push(photo.id);
             }
           },
-          onFailures: (count) => store.noteFailures(count),
+          onFailures: (count, failed) => {
+            store.noteFailures(count);
+            unreadable.push(...failed);
+          },
           onDone: resolve,
           onError: (message) => {
             store.failProcessing(message);
@@ -423,7 +506,7 @@ export function Funnel({
 
       const videosDone = (async () => {
         for (const file of videos) {
-          const id = crypto.randomUUID();
+          const id = newId();
           try {
             const preview = await makeVideoPreview(id, file);
             store.addAlbumVideos([{ id, fileName: file.name, ...preview }]);
@@ -443,8 +526,13 @@ export function Funnel({
         // a new one when the page they were meant for was already full.
         if (target && arrived.length > 0) {
           store.addPhotosToPage(target.chapterId, target.pageIndex, arrived);
-        } else if (target) {
-          setNotice(
+        } else if (
+          target &&
+          // Not when none of them could be opened: that is said below, and
+          // "too small to print" would be untrue.
+          (images.length === 0 || unreadable.length < images.length)
+        ) {
+          said.push(
             images.length > 0
               ? "Those pictures are too small to print, so they were kept in the album rather than put on the page."
               : videoMemoriesEnabled
@@ -452,6 +540,9 @@ export function Funnel({
                 : "Only photos can go on a page.",
           );
         }
+        const unreadableNote = describeUnreadable(unreadable);
+        if (unreadableNote) said.push(unreadableNote);
+        if (said.length > 0) setNotice(said.join(" "));
 
         useOurTailTalesStore.getState().setSaveStatus("saving");
         void save().then((ok) => {
@@ -475,8 +566,28 @@ export function Funnel({
 
   /** Set while chapters are being written, so the customer can stop it. */
   const storyRun = useRef<AbortController | null>(null);
+  /**
+   * A chapter failed while the page was hidden.
+   *
+   * iOS suspends a page whose screen locks or whose tab is put away, and kills
+   * whatever it had in flight, so a chapter that fails then failed because
+   * nobody was looking. Those are written again the moment the page is back.
+   */
+  const failedWhileHidden = useRef(false);
 
-  const runStories = useCallback(async (chapterIds: string[]) => {
+  /**
+   * Writes the chapters named, two at a time.
+   *
+   * `run` is the customer's Stop. It used to be listened to with an abort
+   * listener added per chapter, which never fires on a signal that has
+   * already been aborted, and the loop took the next chapter without asking:
+   * pressing "Stop and open what is written" stopped the chapter in flight
+   * and then carried on writing every other one before opening anything.
+   * Now the loop asks before each chapter and before each request, and on a
+   * stop every chapter not yet started is marked as stopped — which can be
+   * written again later — rather than left saying it is being written.
+   */
+  const runStories = useCallback(async (chapterIds: string[], run?: AbortSignal) => {
     const state = useOurTailTalesStore.getState();
     const photoMap = photoMapOf(state.photos);
     const context = {
@@ -490,8 +601,19 @@ export function Funnel({
     };
 
     const queue = [...chapterIds];
+    const stopTheRest = (): void => {
+      const actions = useOurTailTalesStore.getState();
+      for (const chapterId of queue.splice(0)) {
+        actions.setChapterAiStatus(chapterId, "error", STORY_STOPPED_MESSAGE);
+      }
+    };
+
     const worker = async (): Promise<void> => {
       for (;;) {
+        if (run?.aborted) {
+          stopTheRest();
+          return;
+        }
         const chapterId = queue.shift();
         if (!chapterId) return;
 
@@ -510,9 +632,11 @@ export function Funnel({
           STORY_TIMEOUT_MS,
         );
         const stopAll = (): void => chapterAbort.abort();
-        storyRun.current?.signal.addEventListener("abort", stopAll);
+        if (run?.aborted) chapterAbort.abort();
+        else run?.addEventListener("abort", stopAll, { once: true });
 
         try {
+          if (chapterAbort.signal.aborted) throw new Error("Stopped.");
           const { story, places, spotlightIds } = await generateChapterStory(
             chapter,
             photoMap,
@@ -530,6 +654,9 @@ export function Funnel({
             // same moment.
             usedPhrasesSoFar(chapterId),
           );
+          // Kept even if Stop was pressed while it arrived: it is written,
+          // and throwing it away to honour a stop would only cost the
+          // customer a chapter they have already waited for.
           actions.setChapterPlaces(chapterId, places);
           // Read again now that it is written: the chapter being written
           // alongside this one may have finished in the meantime, and neither
@@ -541,12 +668,15 @@ export function Funnel({
             spotlightIds,
           );
         } catch (error) {
-          const stopped = storyRun.current?.signal.aborted === true;
+          const stopped = run?.aborted === true;
+          if (!stopped && document.visibilityState === "hidden") {
+            failedWhileHidden.current = true;
+          }
           actions.setChapterAiStatus(
             chapterId,
             "error",
             stopped
-              ? "You stopped this one. Write it again whenever you like."
+              ? STORY_STOPPED_MESSAGE
               : chapterAbort.signal.aborted
                 ? "This chapter took too long to write. Try it again."
                 : customerMessage(
@@ -556,7 +686,7 @@ export function Funnel({
           );
         } finally {
           clearTimeout(timer);
-          storyRun.current?.signal.removeEventListener("abort", stopAll);
+          run?.removeEventListener("abort", stopAll);
         }
       }
     };
@@ -566,17 +696,65 @@ export function Funnel({
     );
   }, []);
 
-  /** One teaser at a time: the reload check and a fresh book can race. */
-  const teaserInFlight = useRef(false);
-  const deliverTeaser = useCallback(async (): Promise<void> => {
-    const state = useOurTailTalesStore.getState();
-    if (state.pages.length === 0 || teaserInFlight.current) return;
-    teaserInFlight.current = true;
-    try {
-      await deliverTeaserOnce();
-    } finally {
-      teaserInFlight.current = false;
+  /**
+   * One teaser at a time: the reload check and a fresh book can race.
+   *
+   * The second caller used to be turned away with nothing — `undefined`, which
+   * the email dialog read as success — so somebody who typed their address
+   * while the first send was still going was told "On its way" and nothing
+   * ever went to them. A second caller now waits for the first, and sends
+   * again if the first did not reach the address it is asking for.
+   */
+  const teaserRun = useRef<Promise<TeaserOutcome> | null>(null);
+  const deliverTeaser = useCallback(async (): Promise<TeaserOutcome> => {
+    for (;;) {
+      const running = teaserRun.current;
+      if (!running) break;
+      const outcome = await running.catch(() => null);
+      if (teaserRun.current === running) teaserRun.current = null;
+      const wanted = normalizedEmail(useOurTailTalesStore.getState().leadEmail);
+      if (outcome?.sent && outcome.to === wanted) return outcome;
+      if (outcome && !wanted) return outcome;
     }
+    if (useOurTailTalesStore.getState().pages.length === 0) {
+      return { sent: false, to: null };
+    }
+    const run = deliverTeaserOnce();
+    teaserRun.current = run;
+    try {
+      return await run;
+    } finally {
+      if (teaserRun.current === run) teaserRun.current = null;
+    }
+  }, []);
+
+  /**
+   * The customer would rather have the book with its gaps than wait for the
+   * missing chapters. Which book that was said for, so a different book does
+   * not inherit the choice.
+   */
+  const [keptAsIsFor, setKeptAsIsFor] = useState<string | null>(null);
+  const keptAsIs = useRef<string | null>(null);
+  useEffect(() => {
+    keptAsIs.current = keptAsIsFor;
+  }, [keptAsIsFor]);
+
+  /**
+   * Whether the emailed copy may go out on its own.
+   *
+   * Only for a book with words in every chapter, or one the customer has said
+   * to send as it is. An AI outage used to produce a book of empty chapters
+   * and mail the first ten of them straight to the customer's inbox, which
+   * is the one copy of it they keep.
+   */
+  const teaserMayGo = useCallback((): boolean => {
+    const state = useOurTailTalesStore.getState();
+    if (bookIsWritten(state.chapters)) return true;
+    return (
+      storyProgress(state.chapters).written > 0 &&
+      keptAsIs.current !== null &&
+      keptAsIs.current === state.localDraftId
+    );
   }, []);
 
   /**
@@ -615,11 +793,17 @@ export function Funnel({
         // is running out.
         if (data.banked) return;
       }
+      // Not a book with gaps in it. It goes once they are written, or once
+      // the customer says to send it as it is.
+      if (!teaserMayGo()) return;
       await deliverTeaser();
     })().catch((error: unknown) => captureClientException(error));
-  }, [localReady, emailKey, deliverTeaser]);
+  }, [localReady, emailKey, deliverTeaser, teaserMayGo]);
 
   const handleCreateStory = useCallback(async () => {
+    // One writing run at a time. The retry button, the step effect and the
+    // page coming back into view can all ask for one.
+    if (storyRun.current) return;
     const state = useOurTailTalesStore.getState();
 
     // Only what is still unwritten. A draft picked up after a reload or a
@@ -629,35 +813,119 @@ export function Funnel({
     const pending = state.chapters
       .filter((chapter) => chapter.aiStatus !== "done")
       .map((chapter) => chapter.id);
+    const firstWrite =
+      pending.length === state.chapters.length && state.chapters.length > 0;
 
-    storyRun.current = new AbortController();
+    const run = new AbortController();
+    storyRun.current = run;
+    failedWhileHidden.current = false;
     state.beginStoryGeneration();
-    await lookAtThePet(storyRun.current.signal);
-    await runStories(pending);
-    storyRun.current = null;
+    const letScreenSleep = holdScreenAwake();
+    try {
+      await lookAtThePet(run.signal);
+      await runStories(pending, run.signal);
+
+      // One more go at what failed, after a breath, and only while somebody
+      // can see the page: a retry fired into a suspended phone fails for the
+      // same reason the first try did.
+      const failed = retryableChapterIds();
+      if (failed.length > 0 && !run.signal.aborted) {
+        await pause(STORY_RETRY_DELAY_MS, run.signal);
+        await untilVisible(run.signal);
+        if (!run.signal.aborted) await runStories(failed, run.signal);
+      }
+    } finally {
+      letScreenSleep();
+      if (storyRun.current === run) storyRun.current = null;
+    }
+
     useOurTailTalesStore.getState().finishStoryGeneration();
     const completed = useOurTailTalesStore.getState();
-    track("story_generated", { chapters: completed.chapters.length });
+    const story = storyProgress(completed.chapters);
+    track("story_generated", {
+      chapters: story.total,
+      written: story.written,
+      missing: story.missing,
+    });
+
+    completed.setSaveStatus("saving");
+    const saved = await save();
+
+    // Not one chapter written. There is no book: nothing is counted as
+    // made, banked, or mailed, and the screen says what happened and offers
+    // to try again (`StoryNotWritten`).
+    if (story.written === 0) {
+      track("free_book_generation_failed", {
+        chapters: story.total,
+        stopped: story.stopped,
+      });
+      return;
+    }
+
     // The top of the book → order funnel: counted once, when a book is first
     // written, not again for a chapter retried later.
-    if (pending.length === state.chapters.length && state.chapters.length > 0) {
+    if (firstWrite) {
       track("book_created", {
         chapters: completed.chapters.length,
         photos: completed.photos.length,
+        missing: story.missing,
       });
     }
 
-    completed.setSaveStatus("saving");
-    if (!(await save())) {
+    if (!saved) {
       setNotice(
         "This browser could not save the finished book. Keep this tab open to read it.",
       );
     }
 
-    void deliverTeaser().catch((error: unknown) =>
-      captureClientException(error),
-    );
-  }, [runStories, deliverTeaser, save]);
+    // Once per book, and only a book with its words in it. A retry that
+    // fills the last gap sends it then; until then the notice on the book
+    // offers to send it as it is.
+    if (!completed.bookUrl && teaserMayGo()) {
+      void deliverTeaser().catch((error: unknown) =>
+        captureClientException(error),
+      );
+    }
+  }, [runStories, deliverTeaser, save, teaserMayGo]);
+
+  /** Writes one chapter again, from the editor's chapter panel. */
+  const regenerateChapter = useCallback(
+    async (chapterId: string) => {
+      await runStories([chapterId]);
+      const state = useOurTailTalesStore.getState();
+      // That was the last gap. The emailed copy was waiting for it.
+      if (!state.bookUrl && bookIsWritten(state.chapters)) {
+        void deliverTeaser().catch((error: unknown) =>
+          captureClientException(error),
+        );
+      }
+    },
+    [runStories, deliverTeaser],
+  );
+
+  /** "Keep the book as it is": send it now, gaps and all. */
+  const keepBookAsIs = useCallback(() => {
+    const state = useOurTailTalesStore.getState();
+    setKeptAsIsFor(state.localDraftId);
+    keptAsIs.current = state.localDraftId;
+    void deliverTeaser().catch((error: unknown) => captureClientException(error));
+  }, [deliverTeaser]);
+
+  // Back from a locked screen or another app: whatever failed while nobody
+  // was looking is written now. Only those — a chapter that failed in plain
+  // view failed for another reason, and keeps its button.
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (document.visibilityState !== "visible") return;
+      if (!failedWhileHidden.current || storyRun.current) return;
+      if (useOurTailTalesStore.getState().funnelState !== "editing") return;
+      if (retryableChapterIds().length === 0) return;
+      failedWhileHidden.current = false;
+      void handleCreateStory();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [handleCreateStory]);
 
   /**
    * Stop writing and open whatever is finished.
@@ -665,8 +933,8 @@ export function Funnel({
    * The wait had no exit at all: no cancel, and the only retry lived behind a
    * button on a screen you could not reach from here. A hung request was
    * therefore a dead end at the most expensive moment in the funnel. Stopping
-   * marks the rest as failed rather than losing them, and every one of them
-   * can be written again from the editor.
+   * marks the rest as stopped rather than losing them, and every one of them
+   * can be written again from the notice on the book.
    */
   const stopStory = useCallback(() => {
     storyRun.current?.abort();
@@ -966,7 +1234,7 @@ export function Funnel({
 
   /** Someone reached the book without ever giving us an address. */
   const handleEmailSubmit = useCallback(
-    async (email: string) => {
+    async (email: string): Promise<SampleDelivery> => {
       const state = useOurTailTalesStore.getState();
       state.setLeadEmail(email);
       identifyLead(email);
@@ -987,12 +1255,60 @@ export function Funnel({
       // Whether there was a book to send. Before the book is written there
       // is nothing to mail yet; the address is kept and the pages go out by
       // themselves once it is, and the dialog says that and not "on its way".
-      const hasBook = useOurTailTalesStore.getState().pages.length > 0;
-      await deliverTeaser();
-      return hasBook;
+      // A book whose chapters all failed is not written either.
+      const now = useOurTailTalesStore.getState();
+      if (now.pages.length === 0 || storyProgress(now.chapters).written === 0) {
+        return { status: "later" } satisfies SampleDelivery;
+      }
+      // Asked for by name, so a book with a chapter still missing goes as it
+      // is: that is the customer's choice to make, and they just made it.
+      if (!bookIsWritten(now.chapters)) {
+        setKeptAsIsFor(now.localDraftId);
+        keptAsIs.current = now.localDraftId;
+      }
+      try {
+        const outcome = await deliverTeaser();
+        return outcome.sent
+          ? ({ status: "sent" } satisfies SampleDelivery)
+          : ({ status: "failed", message: outcome.message } satisfies SampleDelivery);
+      } catch (error) {
+        captureClientException(error);
+        return {
+          status: "failed",
+          message: customerMessage(error, "Your book is still here, on this screen."),
+        } satisfies SampleDelivery;
+      }
     },
     [deliverTeaser],
   );
+
+  /** What checking the print files found, while it is on screen. */
+  const [printCheck, setPrintCheck] = useState<PrintCheckState | null>(null);
+  /** The answer the checkout is waiting for, while the soft-pages question is open. */
+  const softPagesAnswer = useRef<((choice: "continue" | "back") => void) | null>(null);
+
+  const askAboutSoftPages = useCallback(
+    (pages: number[]): Promise<"continue" | "back"> =>
+      new Promise((resolve) => {
+        softPagesAnswer.current = resolve;
+        setPrintCheck({ kind: "soft", pages });
+      }),
+    [],
+  );
+
+  const answerPrintCheck = useCallback((choice: "continue" | "back") => {
+    setPrintCheck(null);
+    const answer = softPagesAnswer.current;
+    softPagesAnswer.current = null;
+    answer?.(choice);
+  }, []);
+
+  /** Back to the book, with the order button ready again. */
+  const endCheckout = useCallback(() => {
+    useOurTailTalesStore.getState().setExporting(null);
+    useOurTailTalesStore.getState().goToEditing();
+    checkoutRunning.current = false;
+  }, []);
 
   const handleCheckout = useCallback(async () => {
     setNotice(null);
@@ -1021,17 +1337,19 @@ export function Funnel({
       // order page sees it first unlocks it.
       //
       // The draft is settled first, because the order has to name the same
-      // one the bank writes to. The bank itself then runs beside the order
-      // rather than ahead of it: it renders the whole book a second time.
-      // Before leaving for checkout it is given a little longer to finish,
-      // because a payment page that redirects to a bank would cut it off. If
-      // it still has not finished, or it failed, this browser remembers that
-      // the PDF is owed and the editor finishes the job the next time the
-      // book is opened here. A failure costs the PDF copy for now, never the
-      // printed book.
+      // one the bank writes to. The bank itself then runs after the print
+      // files rather than beside them: each one renders the whole book, and
+      // two whole-book renders at once is twice the photographs decoded at
+      // once, which is what made an iPhone reload the tab halfway through
+      // checkout. Before leaving for checkout it is given a little longer to
+      // finish, because a payment page that redirects to a bank would cut it
+      // off. If it still has not finished, or it failed, this browser
+      // remembers that the PDF is owed and the editor finishes the job the
+      // next time the book is opened here. A failure costs the PDF copy for
+      // now, never the printed book.
       let draftId = state.draftId;
       let draftSecret = state.draftSecret;
-      let banking: Promise<boolean> | null = null;
+      let bankable = false;
       const owedKey = state.leadEmail ?? "";
       if (placements.length === 0) {
         try {
@@ -1044,10 +1362,60 @@ export function Funnel({
           });
           draftId = draft.draftId;
           draftSecret = draft.secret;
-          markPdfOwed(owedKey);
-          banking = loadClaim()
-            .then((claim) => claim.bankCleanBookForOrder())
-            .then(
+          bankable = true;
+        } catch (draftError) {
+          captureClientException(draftError);
+        }
+      }
+
+      const prepare = await loadPrepare();
+      let prepared: Awaited<ReturnType<typeof prepare.prepareOrder>>;
+      try {
+        prepared = await prepare.prepareOrder({
+          meta: state.meta,
+          chapters: state.chapters,
+          pages: state.pages,
+          chapterCount: state.chapterCount,
+          photos: photoMapOf(state.photos),
+          email: state.leadEmail,
+          draftId,
+          draftSecret,
+          placements,
+          customCover: state.customCover,
+          onStatus: (message) => state.setExporting(message),
+        });
+      } catch (error) {
+        // Found before anything was ordered: a photograph this browser no
+        // longer has, a font that would not embed. The customer is shown
+        // which pages and can go straight to them, rather than reading a
+        // sentence about a print file and being left to find them.
+        if (error instanceof prepare.PrintFileProblem) {
+          endCheckout();
+          setPrintCheck({ kind: "problem", message: error.message, pages: error.pages });
+          return;
+        }
+        throw error;
+      }
+
+      // Pages that will print, only not as sharply as they should. Said
+      // before anybody pays rather than discovered when the book arrives,
+      // and theirs to decide: it is a warning, not a wall.
+      const softPages = prepared.lowResPages ?? [];
+      if (softPages.length > 0) {
+        const choice = await askAboutSoftPages(softPages);
+        if (choice !== "continue") {
+          endCheckout();
+          return;
+        }
+      }
+      const { orderId, orderToken } = prepared;
+
+      if (bankable) {
+        markPdfOwed(owedKey);
+        state.setExporting("Saving your PDF copy…");
+        const banking = loadClaim()
+          .then((claim) => claim.bankCleanBookForOrder())
+          .then(
             () => {
               clearPdfOwed(owedKey);
               return true;
@@ -1057,30 +1425,6 @@ export function Funnel({
               return false;
             },
           );
-        } catch (draftError) {
-          captureClientException(draftError);
-        }
-      }
-
-      const { orderId, orderToken } = await (await loadPrepare()).prepareOrder({
-        meta: state.meta,
-        chapters: state.chapters,
-        pages: state.pages,
-        chapterCount: state.chapterCount,
-        photos: photoMapOf(state.photos),
-        email: state.leadEmail,
-        draftId,
-        draftSecret,
-        placements,
-        customCover: state.customCover,
-        onStatus: (message) => state.setExporting(message),
-      });
-
-      // The print files took a while, so the PDF copy has usually landed by
-      // now. If not, it gets a short grace period and then carries on in the
-      // background; the note left above covers the case where it is cut off.
-      if (banking) {
-        state.setExporting("Saving your PDF copy…");
         await Promise.race([
           banking,
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), PDF_BANK_GRACE_MS)),
@@ -1113,7 +1457,7 @@ export function Funnel({
       );
       checkoutRunning.current = false;
     }
-  }, [router, videoMemoriesEnabled]);
+  }, [router, videoMemoriesEnabled, askAboutSoftPages, endCheckout]);
 
   // A failed confirmation link lands back here with ?authError=. Derived
   // rather than stored: the parameter was previously set by the auth callback
@@ -1127,9 +1471,29 @@ export function Funnel({
    * the two steps, so the editor and the price list read the same book.
    */
   const withEmail = useCallback(
-    (path: string): string =>
-      emailParam ? `${path}?email=${encodeURIComponent(emailParam)}` : path,
-    [emailParam],
+    (path: string): string => pathFor(path, emailParam, bookParam),
+    [emailParam, bookParam],
+  );
+
+  /**
+   * Takes the customer to a page the print check named.
+   *
+   * Print pages count the cover as 0 and the interior from 1, which is the
+   * book's own `pageNumber`. Checkout starts from the finish step, so this is
+   * a move back to the editor, which turns to the page when it opens.
+   */
+  const goToPrintPage = useCallback(
+    (printPage: number) => {
+      answerPrintCheck("back");
+      const state = useOurTailTalesStore.getState();
+      const page =
+        printPage > 0
+          ? state.pages.find((entry) => entry.pageNumber === printPage)
+          : undefined;
+      state.revealPage(page?.id ?? null);
+      if (step === "finish") router.push(withEmail("/create"));
+    },
+    [answerPrintCheck, router, step, withEmail],
   );
 
   const goFinish = useCallback(() => {
@@ -1163,6 +1527,149 @@ export function Funnel({
     router.replace(withEmail("/create"));
   }, [nothingToFinish, router, withEmail]);
 
+  /**
+   * Another tab already has this book open, and is the one writing it.
+   * Kept for the book it is about, so opening another book clears it.
+   */
+  const [elsewhereFor, setElsewhereFor] = useState<string | null>(null);
+  useEffect(
+    () =>
+      onBookOwnershipChange((bookId, status) => {
+        setElsewhereFor((current) =>
+          status === "elsewhere" ? bookId : current === bookId ? null : current,
+        );
+      }),
+    [],
+  );
+  const bookElsewhere =
+    Boolean(localDraftId) &&
+    (elsewhereFor === localDraftId || bookOwnership(localDraftId) === "elsewhere");
+
+  /**
+   * The book that brought them here is somewhere else.
+   *
+   * Two ways to know: this browser holds server credentials for the address
+   * but no book to go with them (it made one, and the photographs have since
+   * been cleared away), or the account has books in its library and none of
+   * them is here. The second is the emailed link opened on another device,
+   * which used to land on an empty editor as if the book had never existed.
+   */
+  const [startedFresh, setStartedFresh] = useState(false);
+  const emptyHere =
+    localReady &&
+    !embedded &&
+    !startedFresh &&
+    store.photos.length === 0 &&
+    store.funnelState === "idle";
+  // Read from this browser's own storage, so it can be known on the spot.
+  const leftBehind = useMemo(
+    () => (emptyHere && emailParam ? loadAddressDraft(emailParam) !== null : false),
+    [emptyHere, emailParam],
+  );
+  /** The account's latest book, asked once per signed-in visit. */
+  const [libraryBook, setLibraryBook] = useState<
+    { petName: string | null } | null | undefined
+  >(undefined);
+  const askLibrary = emptyHere && !leftBehind && isAuthenticated && libraryBook === undefined;
+  useEffect(() => {
+    if (!askLibrary) return;
+    let current = true;
+    void (async () => {
+      try {
+        const { data } = await createAuthBrowserClient()
+          .from("book_projects")
+          .select("pet_name")
+          .order("updated_at", { ascending: false })
+          .limit(1);
+        const latest = (data as { pet_name: string | null }[] | null)?.[0];
+        if (current) setLibraryBook(latest ? { petName: latest.pet_name } : null);
+      } catch {
+        // Not knowing is not worth a message.
+        if (current) setLibraryBook(null);
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [askLibrary]);
+  const elsewhereBook = !emptyHere
+    ? null
+    : leftBehind
+      ? { petName: null }
+      : isAuthenticated
+        ? (libraryBook ?? null)
+        : null;
+
+  /**
+   * The address on this book already has another book on this device.
+   *
+   * Asked whenever the book on screen and its address change, and answered
+   * once per pair for the length of the visit: "keep this new one" is not
+   * asked again until the next one.
+   */
+  const hasAlbum = store.photos.length > 0 || store.pages.length > 0;
+  const offerFor =
+    localReady && !embedded && givenEmail && isLikelyEmail(givenEmail)
+      ? `${normalizedEmail(givenEmail)}|${localDraftId ?? ""}|${hasAlbum}`
+      : null;
+  const [offerFound, setOfferFound] = useState<{
+    key: string;
+    book: OtherLocalBook | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!offerFor || !givenEmail) return;
+    let current = true;
+    void findOtherLocalBook(givenEmail, localDraftId)
+      .then((found) => {
+        if (!current) return;
+        setOfferFound({
+          key: offerFor,
+          book:
+            found && !offerDismissed(found.localDraftId, localDraftId) ? found : null,
+        });
+      })
+      .catch(() => {
+        // Storage would not say. Nothing is offered, and nothing is lost.
+      });
+    return () => {
+      current = false;
+    };
+  }, [offerFor, givenEmail, localDraftId]);
+  const otherBook = offerFor && offerFound?.key === offerFor ? offerFound.book : null;
+
+  const openOtherBook = useCallback(
+    (book: OtherLocalBook) => {
+      // Whatever is pending for the book on screen is written before it goes:
+      // it stays on this device under its own id.
+      if (autosaveTimer.current) {
+        clearTimeout(autosaveTimer.current);
+        autosaveTimer.current = null;
+      }
+      void save().finally(() => {
+        setOfferFound(null);
+        router.push(pathFor("/create", givenEmail, book.localDraftId));
+      });
+    },
+    [givenEmail, router, save],
+  );
+
+  const keepThisBook = useCallback(
+    (book: OtherLocalBook) => {
+      dismissOffer(book.localDraftId, localDraftId);
+      setOfferFound((found) => (found ? { ...found, book: null } : found));
+    },
+    [localDraftId],
+  );
+
+  const storyState = storyProgress(store.chapters);
+  // While the emailed copy is waiting on missing chapters, the customer can
+  // say to send it as it is. Once it has gone there is nothing to hold.
+  const canKeepAsIs =
+    storyState.missing > 0 &&
+    storyState.written > 0 &&
+    !store.bookUrl &&
+    keptAsIsFor !== localDraftId;
+
   const stage = !localReady || nothingToFinish ? (
     <div className="flex min-h-[calc(100dvh-5rem)] items-center justify-center">
       <span
@@ -1180,7 +1687,9 @@ export function Funnel({
       }}
       onCreateStory={() => void handleCreateStory()}
       onStopStory={stopStory}
-      onRegenerate={(chapterId) => void runStories([chapterId])}
+      onRetryStory={() => void handleCreateStory()}
+      onKeepBook={canKeepAsIs ? keepBookAsIs : null}
+      onRegenerate={(chapterId) => void regenerateChapter(chapterId)}
       onUnlock={handleUnlock}
       onDownload={() => void handleDownload()}
       onCheckout={() => void handleCheckout()}
@@ -1189,8 +1698,38 @@ export function Funnel({
       onKeepEditing={() => router.push(withEmail("/create"))}
       unlocked={unlocked}
       downloading={downloadingPdf}
-      notice={notice ?? claimNotice ?? authErrorNotice}
+      notice={
+        (bookElsewhere ? BOOK_ELSEWHERE_NOTICE : null) ??
+        notice ??
+        claimNotice ??
+        authErrorNotice
+      }
     />
+  );
+
+  // Above the book, where they are the first thing read.
+  const banners = (
+    <>
+      {elsewhereBook && !otherBook ? (
+        <div className="mx-auto w-full max-w-[90rem] px-5 sm:px-8">
+          <BookOnAnotherDevice
+            petName={elsewhereBook.petName}
+            signedIn={isAuthenticated}
+            onStartNew={() => setStartedFresh(true)}
+          />
+        </div>
+      ) : null}
+      {otherBook && givenEmail ? (
+        <div className="mx-auto w-full max-w-[90rem] px-5 sm:px-8">
+          <OtherBookOffer
+            email={givenEmail}
+            petName={otherBook.petName}
+            onOpen={() => openOtherBook(otherBook)}
+            onKeep={() => keepThisBook(otherBook)}
+          />
+        </div>
+      ) : null}
+    </>
   );
 
   return (
@@ -1201,6 +1740,7 @@ export function Funnel({
           aria-label="Create your free pet story"
           className="w-full scroll-mt-4"
         >
+          {banners}
           {stage}
         </section>
       ) : (
@@ -1232,6 +1772,7 @@ export function Funnel({
               />
             </div>
           </div>
+          {banners}
           {stage}
         </main>
       )}
@@ -1241,6 +1782,15 @@ export function Funnel({
           initialEmail={store.leadEmail}
           onClose={() => setAuthOpen(false)}
           onAuthenticated={handleAuthenticated}
+        />
+      )}
+
+      {printCheck && (
+        <PrintCheck
+          check={printCheck}
+          onGoToPage={goToPrintPage}
+          onContinue={() => answerPrintCheck("continue")}
+          onClose={() => answerPrintCheck("back")}
         />
       )}
 
@@ -1271,7 +1821,7 @@ export function Funnel({
  */
 async function lookAtThePet(stop: AbortSignal): Promise<void> {
   const state = useOurTailTalesStore.getState();
-  if (state.meta.petProfile) return;
+  if (state.meta.petProfile || stop.aborted) return;
 
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), PROFILE_TIMEOUT_MS);
@@ -1313,9 +1863,9 @@ function usedPhrasesSoFar(excludingChapterId: string): {
   };
 }
 
-async function deliverTeaserOnce(): Promise<void> {
+async function deliverTeaserOnce(): Promise<TeaserOutcome> {
   const state = useOurTailTalesStore.getState();
-  if (state.pages.length === 0) return;
+  if (state.pages.length === 0) return { sent: false, to: null };
 
   const teaser = summarizeTeaser(state.pages, state.chapters);
   const pdf = await (await loadSamplePdf()).renderTeaserPdf({
@@ -1341,10 +1891,11 @@ async function deliverTeaserOnce(): Promise<void> {
   track("free_pdf_stored", { chapters: state.chapterCount });
 
   const email = useOurTailTalesStore.getState().leadEmail;
-  if (!email) return;
+  const to = normalizedEmail(email);
+  if (!email || !to) return { sent: false, to: null };
 
   const draft = loadStoredDraft(email);
-  if (!draft) return;
+  if (!draft) return { sent: false, to };
 
   const response = await fetch("/api/email/send-sample", {
     method: "POST",
@@ -1361,17 +1912,29 @@ async function deliverTeaserOnce(): Promise<void> {
   });
   const data = (await response.json().catch(() => ({}))) as {
     sent?: boolean;
+    reason?: string;
     error?: string;
   };
-  if (!response.ok || !data.sent) {
+  if (!response.ok || data.sent !== true) {
     captureClientException(
-      new Error(data.error ?? "The book email was not sent."),
+      new Error(data.error ?? data.reason ?? "The book email was not sent."),
     );
-    return;
+    // The server's sentence when it wrote one for the customer; a `reason`
+    // is ours ("not configured"), and means nothing to them.
+    return { sent: false, to, message: response.ok ? undefined : data.error };
   }
   track("teaser_email_sent", { chapters: state.chapterCount });
+  return { sent: true, to };
 }
 
+/**
+ * Hands a file to the browser to save.
+ *
+ * The link is let go of a minute later rather than straight after the
+ * click. Safari on iOS opens the file asynchronously, after the click has
+ * returned, and a link revoked in the same tick downloaded nothing at all —
+ * the button spun, stopped, and no PDF appeared.
+ */
 function downloadBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -1380,5 +1943,95 @@ function downloadBlob(blob: Blob, fileName: string): void {
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
+}
+
+/** Chapters that failed for a reason worth trying again: not the ones the customer stopped. */
+function retryableChapterIds(): string[] {
+  return useOurTailTalesStore
+    .getState()
+    .chapters.filter(
+      (chapter) =>
+        chapter.aiStatus === "error" && chapter.aiError !== STORY_STOPPED_MESSAGE,
+    )
+    .map((chapter) => chapter.id);
+}
+
+/** Waits, unless the customer stops first. */
+function pause(ms: number, stop: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (stop.aborted) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      stop.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    stop.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** Resolves once the page is in front of somebody again, or the customer stops. */
+function untilVisible(stop: AbortSignal): Promise<void> {
+  if (document.visibilityState === "visible" || stop.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      if (document.visibilityState !== "visible" && !stop.aborted) return;
+      document.removeEventListener("visibilitychange", done);
+      stop.removeEventListener("abort", done);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", done);
+    stop.addEventListener("abort", done, { once: true });
+  });
+}
+
+function normalizedEmail(email: string | null | undefined): string | null {
+  return email?.trim().toLowerCase() || null;
+}
+
+/** Which book a mount of the editor is for: the address, and the book when one was named. */
+function identityOf(email: string | null, bookId: string | null): string {
+  return `${email ?? ""}#${bookId ?? ""}`;
+}
+
+/** A path on this flow that carries the address, and the book when one was named. */
+function pathFor(path: string, email: string | null, bookId: string | null): string {
+  const query = new URLSearchParams();
+  if (email) query.set("email", email);
+  if (bookId) query.set("book", bookId);
+  const search = query.toString();
+  return search ? `${path}?${search}` : path;
+}
+
+const OFFER_DISMISSED_KEY = "ott.otherBookKept";
+
+function offerKey(otherId: string, thisId: string | null): string {
+  return `${otherId}>${thisId ?? "new"}`;
+}
+
+/** "Keep this new one", remembered for the visit so it is not asked again. */
+function offerDismissed(otherId: string, thisId: string | null): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(OFFER_DISMISSED_KEY);
+    const kept = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(kept) && kept.includes(offerKey(otherId, thisId));
+  } catch {
+    return false;
+  }
+}
+
+function dismissOffer(otherId: string, thisId: string | null): void {
+  try {
+    const raw = window.sessionStorage.getItem(OFFER_DISMISSED_KEY);
+    const kept = raw ? (JSON.parse(raw) as unknown) : [];
+    const list = Array.isArray(kept) ? kept.filter((entry) => typeof entry === "string") : [];
+    list.push(offerKey(otherId, thisId));
+    window.sessionStorage.setItem(OFFER_DISMISSED_KEY, JSON.stringify(list.slice(-20)));
+  } catch {
+    // Asked again next time, which is all this costs.
+  }
 }

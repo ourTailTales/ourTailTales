@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   advanceBatchProgress,
   beginBatchProgress,
+  bookIsWritten,
   secondsRemaining,
+  STORY_STOPPED_MESSAGE,
+  storyProgress,
   useOurTailTalesStore,
 } from "@/store/useOurTailTalesStore";
+import type { Chapter } from "@/types/book";
+import type { PhotoAsset } from "@/types/photo";
 
 describe("upload batch progress", () => {
   it("starts each additive upload as a fresh batch", () => {
@@ -130,5 +135,96 @@ describe("saving a book to the account", () => {
     expect(store().claim).toEqual({ draftId: "book-1", phase: "saving" });
     store().endClaim("book-1", "abandoned");
     expect(store().claim).toBeNull();
+  });
+});
+
+describe("photos added after the size is agreed", () => {
+  const YEAR = 365.25 * 24 * 60 * 60 * 1000;
+  /** A spread of distinct photographs across `years`, none near-duplicates. */
+  const album = (count: number, years: number): PhotoAsset[] =>
+    Array.from({ length: count }, (_, index) => {
+      // A different 64-bit hash for every photo, far apart from each other.
+      const half = (salt: number): string =>
+        (Math.imul(index + 1, salt) ^ Math.imul(index + 7, 0x27d4eb2d))
+          .toString(16)
+          .replace("-", "")
+          .padStart(8, "0")
+          .slice(-8);
+      const hex = half(0x9e3779b1) + half(0x85ebca77);
+      return {
+        id: `p${index}`,
+        fileName: `p${index}.jpg`,
+        fileSize: 1000 + index,
+        capturedAt: Date.UTC(2010, 0, 1) + (index / (count - 1)) * years * YEAR,
+        dateSource: "exif",
+        width: 3000,
+        height: 2000,
+        orientation: "landscape",
+        qualityScore: 0.9,
+        dHash: hex,
+        fingerprint: `${1000 + index}:3000x2000:${index}`,
+        isDuplicate: false,
+        usable: true,
+        thumbUrl: "",
+      };
+    });
+
+  beforeEach(() => {
+    useOurTailTalesStore.setState({
+      photos: album(100, 11.5),
+      chapters: [],
+      chapterCount: 5,
+      sizeConfirmed: false,
+    });
+  });
+
+  it("suggests a length from the album before one is chosen", () => {
+    useOurTailTalesStore.getState().finishProcessing();
+    expect(useOurTailTalesStore.getState().chapterCount).toBe(12);
+  });
+
+  it("leaves the chosen length, and so the price, alone", () => {
+    useOurTailTalesStore.getState().chooseBookSize(8);
+    expect(useOurTailTalesStore.getState().chapterCount).toBe(8);
+    useOurTailTalesStore.getState().finishProcessing();
+    expect(useOurTailTalesStore.getState().chapterCount).toBe(8);
+  });
+
+  it("leaves a written book's length alone even when the size flag is not set", () => {
+    // A restored book: chapters exist, so it was sized long ago.
+    useOurTailTalesStore.setState({
+      chapterCount: 7,
+      chapters: [{ id: "c1" } as Chapter],
+    });
+    useOurTailTalesStore.getState().finishProcessing();
+    expect(useOurTailTalesStore.getState().chapterCount).toBe(7);
+  });
+});
+
+describe("how much of the story is written", () => {
+  const chapter = (id: string, aiStatus: Chapter["aiStatus"], aiError?: string): Chapter =>
+    ({ id, aiStatus, aiError }) as Chapter;
+
+  it("counts what failed, what was stopped, and why", () => {
+    const progress = storyProgress([
+      chapter("a", "done"),
+      chapter("b", "error", STORY_STOPPED_MESSAGE),
+      chapter("c", "error", "Our writer is very busy right now."),
+      chapter("d", "pending"),
+    ]);
+    expect(progress).toEqual({
+      total: 4,
+      written: 1,
+      missing: 2,
+      stopped: 1,
+      missingIds: ["b", "c"],
+      reason: "Our writer is very busy right now.",
+    });
+  });
+
+  it("calls a book written only when every chapter is", () => {
+    expect(bookIsWritten([])).toBe(false);
+    expect(bookIsWritten([chapter("a", "done"), chapter("b", "error")])).toBe(false);
+    expect(bookIsWritten([chapter("a", "done"), chapter("b", "done")])).toBe(true);
   });
 });

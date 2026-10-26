@@ -220,3 +220,28 @@ holds the test-mode secret on production+preview.
 - **Payments.** Link is hidden in the card form (`wallets.link: "never"`). A partial refund adjusts the recorded sales tax.
 - **Editor.** `Funnel` selects only the store fields it renders from; filmstrip thumbnails are memoised. The upload step says how many photographs were set aside and why. The delivery step has a "Try again" after a failed quote.
 - **Tests.** The five page-layout tests were rewritten for the "company for a page of one, two at most" rule introduced in `ca76d59`. All tests pass.
+
+## Changes of 26 October 2026 (audit fixes)
+
+A full audit of create → preview → PDF → hardcover found the issues below; all are fixed in code on `claude/relaxed-cray-4d01xs` (three commits). 815 tests, lint, typecheck and `next build` pass; every migration was applied to a fresh Postgres 16.
+
+- **Printed cover.** The spine title printed on the back cover and the front design was laid out on trim + bleed + wrap (name on the bottom trim, off centre). Every panel now comes from `coverPanels()` in `src/lib/book/coverGeometry.ts`. Helvetica was never embedded: the book's sans is now Arimo (metrically identical to Helvetica, OFL) and the "Inter" cover option embeds Inter. Emoji and characters a font cannot draw are filtered, and the editor warns about them. `prepareOrder` renders and checks everything before creating the order and throws `PrintFileProblem` for missing photos or non-embedded fonts.
+- **Payments that never reached us.** Fulfilment and the PDF grant moved to `src/lib/order/fulfill-payment.ts` and `src/lib/drafts/grant-digital.ts`. A missed webhook is now recovered by the book page (from the Checkout `session_id` it returns with) and by the reconcile, which sweeps succeeded PaymentIntents on unpaid orders and paid Checkout sessions. A second cron entry runs the reconcile at 15:00 UTC.
+- **Money vs. files.** Cleanup cancels an abandoned checkout's PaymentIntent and closes the order (`EXPIRED_CHECKOUT_REASON`) before deleting files; `payable` refuses an order without print files; PDF checkouts expire inside the draft's lifetime; the grant requires the clean file; a second payment for an already-bought PDF is refunded automatically.
+- **Refunds and printing.** Submission re-checks `status = 'paid'` just before creating the job and records it only against a paid order (cancelling the job at Lulu otherwise). A refund after submission cancels the Lulu job when Lulu still allows it.
+- **Mode guard.** Test Stripe keys with `LULU_ENV=production` now close hardcover checkout (`ALLOW_TEST_PAYMENTS_TO_PRINT=true` for a deliberate test); `rk_live_` counts as live.
+- **Lulu** (checked against Lulu's published OpenAPI spec, `api.lulu.com/api-docs/openapi-specs/openapi_public.yml`): tracking is read from line items; the lost-job lookup uses `?search=` (`external_id` is not a list filter); `ERROR`/`PRODUCTION_READY` are mapped; Lulu-side rejections, errors and cancellations hold the order; long `UNPAID` jobs alert. The dotted `pod_package_id` is Lulu's current format (non-dotted support ends 1 February 2027). New operator route: `POST /api/admin/orders/<id>/reprint` (`?damaged=1` for a replacement copy).
+- **Addresses.** One server-side schema (`src/lib/order/address-rules.ts`) with Lulu's label limits (name 35, street/city 30), state and ZIP; PO boxes get mail only; a missing shipping cost is refused rather than charged as $0; shipping is not taxed twice under Stripe Tax.
+- **Email and alerts.** Resend's returned errors are checked; undelivered order/PDF/shipped emails alert; production on `resend.dev` logs loudly; `OPS_ALERT_WEBHOOK_URL` adds a second alert channel. The "Email me my book" dialog only says sent when it was.
+- **Creation flow.** The chapter count (and price) no longer changes when photos are added after the size is chosen; failed chapters are shown to everyone with a retry, retried once automatically, and a book with no words is never emailed; Stop stops; local drafts are keyed per book (migrated in place), so a second book under one email no longer overwrites the first; unreadable photos (HEIC in Chrome, etc.) are explained; two tabs no longer delete each other's photos; missing/soft photos are reported before checkout.
+- **Abuse and privacy.** Daily AI ceilings count only valid requests; IPv6 is limited per /64; payment setup is limited per caller; the sample email's one-inbox rule is atomic. Analytics redaction walks arrays and covers `token=`; Vercel Analytics URLs are redacted.
+- **Migrations.** `20260924071339` no longer fails on a fresh database. New: `20261026090000_order_reconcile_rotation.sql` (optional; the reconcile falls back without it).
+
+### Needs a human (not code)
+
+1. Verify `ourtailtales.com` in Resend and set `EMAIL_FROM`. Until then customers receive no email.
+2. Live Stripe webhook on `https://www.ourtailtales.com/api/stripe/webhook` with all five events; its secret in Vercel Production.
+3. Vercel: Deployment Protection must not block the webhooks; Hobby is non-commercial — move to Pro and make the second cron hourly.
+4. Supabase: apply `20261026090000_order_reconcile_rotation.sql`; raise the project's upload size limit to at least 300 MB (12-chapter print interiors are ~250 MB at 300 ppi).
+5. Lulu: register the `PRINT_JOB_STATUS_CHANGED` webhook (Lulu deactivates a webhook after 5 failed deliveries in a row — re-activate it if so) and keep a card on file.
+6. Order physical proofs of a 5- and a 12-chapter book in each design before launch.

@@ -256,12 +256,24 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
   return `data:${blob.type || "image/jpeg"};base64,${btoa(binary)}`;
 }
 
+/**
+ * What a failed chapter says.
+ *
+ * Our route answers with a sentence written for the customer and that is
+ * passed on. Anything else — a gateway timeout, a proxy's own page — used to
+ * become "Story generation failed (502)", and that is what a customer read
+ * under the chapter that was not written.
+ */
 async function safeMessage(response: Response): Promise<string> {
+  const fallback =
+    response.status === 429 || response.status === 503
+      ? "Our writer is very busy right now. Try this chapter again in a minute."
+      : "This chapter could not be written just now. Try it again.";
   try {
     const data = (await response.json()) as { error?: string };
-    return data.error ?? `Story generation failed (${response.status})`;
+    return data.error?.trim() || fallback;
   } catch {
-    return `Story generation failed (${response.status})`;
+    return fallback;
   }
 }
 

@@ -48,9 +48,13 @@ export function LockedWall({
       </h2>
 
       <p className="mt-2 max-w-prose text-sm leading-6 text-page-ink-soft">
+        {/* The photographs never leave this device, so this is the only
+            place the book can be edited. It used to promise the library
+            would let them "change any of it", and somebody who opened it
+            on their laptop found a copy they could only read. */}
         {chapters} and {pages} are already written. Make an account and the
-        whole book opens and stays in your library. Then you can change any of
-        it: the cover, the chapters, every photo.
+        whole book opens, with a copy kept in your library. You can change any
+        of it on this device: the cover, the chapters, every photo.
       </p>
 
       <button

@@ -1,6 +1,5 @@
 "use client";
 
-import { getFullUrl } from "@/lib/photo/assetStore";
 import type { PhotoAsset } from "@/types/photo";
 
 /**
@@ -9,6 +8,11 @@ import type { PhotoAsset } from "@/types/photo";
  * Used wherever a page has a photo the customer can change: the cover, the
  * title page, a slot on a photo page. The `selectedId` is the photo currently
  * in that spot, so the grid always shows which one they are replacing.
+ *
+ * Every tile is the browsing thumbnail. It used to be the original file, so
+ * opening the cover's picker on a phone decoded every twelve-megapixel
+ * photograph in the album to fill squares eighty pixels wide — the editor
+ * stalled, and on an iPhone the tab reloaded and the edit was gone.
  */
 export function PhotoPicker({
   photos,
@@ -30,15 +34,18 @@ export function PhotoPicker({
 
   return (
     <ol className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
-      {photos.map((photo) => {
+      {photos.map((photo, index) => {
         const active = selectedId === photo.id;
-        const url = getFullUrl(photo.id) ?? photo.thumbUrl;
         return (
           <li key={photo.id} className="relative">
             <button
               type="button"
               onClick={() => onPick(photo.id)}
               aria-pressed={active}
+              // The picture is all the button holds, and a picture with no
+              // words is a list of identical unnamed buttons to anybody
+              // listening rather than looking.
+              aria-label={photoLabel(photo, index)}
               className={`block w-full overflow-hidden rounded-md ring-1 transition-all ${
                 active
                   ? "ring-2 ring-periwinkle"
@@ -48,7 +55,7 @@ export function PhotoPicker({
               <span className="block aspect-square">
                 {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
                 <img
-                  src={url}
+                  src={photo.thumbUrl}
                   alt=""
                   loading="lazy"
                   className="h-full w-full object-cover"
@@ -65,4 +72,20 @@ export function PhotoPicker({
       })}
     </ol>
   );
+}
+
+/** "Photo 3, 14 May 2021", or just "Photo 3" when the file never said when. */
+export function photoLabel(
+  photo: Pick<PhotoAsset, "capturedAt" | "dateSource">,
+  index: number,
+): string {
+  const name = `Photo ${index + 1}`;
+  if (photo.capturedAt === null || photo.dateSource === "unknown") return name;
+  const date = new Date(photo.capturedAt);
+  if (Number.isNaN(date.getTime())) return name;
+  return `${name}, ${date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  })}`;
 }

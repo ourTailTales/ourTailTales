@@ -62,6 +62,17 @@ export type PageCanvasProps = {
   trimmed?: boolean;
   /** Skip photos entirely. Used for filmstrip thumbnails far from the viewport. */
   placeholder?: boolean;
+  /**
+   * Draw the photographs from the original files rather than the browsing
+   * thumbnails.
+   *
+   * Only for the page somebody is actually looking at — the one in the
+   * editor's window, or blown up to fill the screen. Every other use is a
+   * tile, a design sample or a filmstrip frame an inch across, and decoding a
+   * twelve-megapixel original for each of those is what made a phone run out
+   * of memory in the editor. The thumbnail is plenty at that size.
+   */
+  full?: boolean;
 };
 
 export function PageCanvas({
@@ -71,6 +82,7 @@ export function PageCanvas({
   photos,
   trimmed = true,
   placeholder = false,
+  full = false,
 }: PageCanvasProps) {
   const chapter = useMemo(
     () => chapters.find((entry) => entry.id === page.chapterId),
@@ -88,6 +100,7 @@ export function PageCanvas({
         chapter={chapter}
         photos={photos}
         placeholder={placeholder}
+        full={full}
       />
     </div>
   );
@@ -118,13 +131,16 @@ export function PageCanvas({
 export function CoverCanvas({
   meta,
   photos,
+  full = false,
 }: {
   meta: BookMeta;
   photos: PhotoAsset[];
+  /** The original file rather than the thumbnail — see `PageCanvas`. */
+  full?: boolean;
 }) {
   const photoUrl = useMemo(
-    () => coverImageUrl(photos, meta.coverPhotoId),
-    [photos, meta.coverPhotoId],
+    () => coverImageUrl(photos, meta.coverPhotoId, full),
+    [photos, meta.coverPhotoId, full],
   );
 
   return (
@@ -141,8 +157,9 @@ export function CoverCanvas({
 
 /**
  * The web face for each of a design's font roles — the same families and
- * weights the PDF embeds. Sans is Helvetica on both, rather than the site's
- * Inter, so a Modern page measures the same on screen as on paper.
+ * weights the PDF embeds. Sans is Helvetica on screen rather than the site's
+ * Inter; the PDF embeds Arimo, which is metrically identical to Helvetica, so
+ * a Modern page still measures the same on screen as on paper.
  */
 const FACES: Record<FontRole, CSSProperties> = {
   hand: { fontFamily: "var(--font-caveat)", fontWeight: 600 },
@@ -180,12 +197,14 @@ function PageBody({
   chapter,
   photos,
   placeholder,
+  full,
 }: {
   page: BookPage;
   meta: BookMeta;
   chapter: Chapter | undefined;
   photos: Map<string, PhotoAsset>;
   placeholder: boolean;
+  full: boolean;
 }) {
   const design = useMemo(
     () => designPage(page, designContext({ meta, chapter, photos })),
@@ -207,6 +226,7 @@ function PageBody({
           print={print}
           photos={photos}
           placeholder={placeholder}
+          full={full}
         />
       ))}
       {design.prints.flatMap((print, index) => [
@@ -302,15 +322,20 @@ function PrintView({
   print,
   photos,
   placeholder,
+  full,
 }: {
   print: Print;
   photos: Map<string, PhotoAsset>;
   placeholder: boolean;
+  full: boolean;
 }) {
   const window = photoWindow(print);
   const photoId = print.photoId;
   const photo = photoId ? photos.get(photoId) : undefined;
-  const url = photoId && !placeholder ? (getFullUrl(photoId) ?? photo?.thumbUrl) : null;
+  const url =
+    photoId && !placeholder
+      ? ((full ? getFullUrl(photoId) : undefined) ?? photo?.thumbUrl ?? null)
+      : null;
   const inner = {
     left: pct(window.x / print.w),
     top: pct(window.y / print.h),

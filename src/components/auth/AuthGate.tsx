@@ -271,7 +271,10 @@ export function AuthGate({
         ) : (
           <p className="mt-2 text-sm leading-6 text-ink-soft">
             {mode === "signUp"
-              ? "Pick a password and every page opens. Your book is saved to your library, where you can change any of it."
+              ? // Editing happens where the photographs are, which is this
+              // browser: the library keeps a copy to read and order from,
+              // not one that can be edited from another phone.
+              "Pick a password and every page opens. A copy is kept in your library, and you can change any of it here, on this device."
               : mode === "forgotPassword"
                 ? "We'll email you a link to pick a new one."
                 : "Sign in and your book opens where you left it."}

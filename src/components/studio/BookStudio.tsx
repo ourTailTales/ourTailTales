@@ -114,9 +114,13 @@ const CarouselPage = memo(function CarouselPage({
             chapters={chapters}
             photos={photos}
             placeholder={slide.locked || draw === "shape"}
+            // The originals only for the page being read. Its neighbours are
+            // drawn so a swipe has something to land on, and the thumbnail is
+            // what they show until they are the one in the window.
+            full={current}
           />
         ) : (
-          <CoverCanvas meta={meta} photos={photoList} />
+          <CoverCanvas meta={meta} photos={photoList} full={current} />
         )}
       </div>
 
@@ -433,22 +437,32 @@ export function BookStudio({
    * back at all, and without this, choosing a layout that used up the
    * chapter's last page left the selection meaning the next chapter's opener.
    */
+  //
+  // Asked from outside the editor too: the print check sends the customer
+  // here to look at a page it found a problem on. The book is not rebuilt for
+  // that, so the ask is listened to as well as the book, and on arrival the
+  // book turns to the page instead of opening on its cover.
   const shelf = useRef(slides);
+  const revealAsked = useOurTailTalesStore((state) => state.revealPageId);
   useEffect(() => {
     const before = shelf.current;
     shelf.current = slides;
-    if (before === slides) return;
+    if (before === slides && !revealAsked) return;
 
     const asked = useOurTailTalesStore.getState().revealPageId;
     const revealed = asked
       ? slides.findIndex((entry) => entry.page?.id === asked)
       : -1;
-    if (asked) useOurTailTalesStore.getState().revealPage(null);
+    // An ask for a page that is not built yet waits for the rebuild that
+    // makes it.
+    if (asked && (revealed !== -1 || before !== slides)) {
+      useOurTailTalesStore.getState().revealPage(null);
+    }
 
     const next =
       revealed !== -1 ? revealed : followSelection(before, slides, selected);
     if (next !== selected) setSelected(next);
-  }, [slides, selected]);
+  }, [slides, selected, revealAsked]);
 
   // The moment someone runs out of free book is the number worth watching.
   const wallSeen = useRef(false);
