@@ -406,8 +406,10 @@ export function photoPlacement(print: Print): { x: number; y: number; w: number;
   const aspect = print.photoAspect;
   if (!print.focus || !aspect || !(aspect > 0) || window.w <= 0 || window.h <= 0) return { ...window, whole: false };
   const fits = window.w / window.h;
-  const w = aspect > fits ? window.h * aspect : window.w;
-  const h = aspect > fits ? window.h : window.w / aspect;
+  // Zoomed (`Print.zoom`, the owner's crop): the same, drawn larger.
+  const zoom = Math.max(1, print.zoom ?? 1);
+  const w = (aspect > fits ? window.h * aspect : window.w) * zoom;
+  const h = (aspect > fits ? window.h : window.w / aspect) * zoom;
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
   const x = clamp(window.x + window.w / 2 - print.focus.x * w, window.x + window.w - w, window.x);
   const y = clamp(window.y + window.h / 2 - print.focus.y * h, window.y + window.h - h, window.y);

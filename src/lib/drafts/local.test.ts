@@ -392,3 +392,40 @@ describe("pickBookRecord", () => {
     expect(local.pickBookRecord(records, "anon")).toBeNull();
   });
 });
+
+describe("the owner's page edits", () => {
+  it("are saved with the book and come back exactly, through the browser's store and through JSON", async () => {
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    const state = book(tab, { petName: "Rex", email: "owner@example.com", photoIds: ["a1", "a2"] });
+    const edits = {
+      theme: "garden" as const,
+      elements: {
+        "t:title": { dx: 0.02, dy: -0.01, scale: 1.2, rotate: 4, font: "lora", color: "#123456", align: "left" as const, text: ["Lake days", null] },
+        "o:heart": { hidden: true },
+        "p:0": { focus: { x: 0.3, y: 0.7 }, zoom: 1.6, photoId: "a1" },
+      },
+      added: [{ id: "s1", art: "heart", cx: 0.4, cy: 0.6, size: 0.08, rotation: 12, sticker: true }],
+    };
+    state.meta = {
+      ...state.meta,
+      closingPhotoId: "a2",
+      closingLine: "Good dog.",
+      pageEdits: { cover: edits, back: { theme: "garden", elements: { "t:closing": { text: ["Always ours."] } } } },
+    };
+    state.chapters = [{ ...state.chapters[0]!, openerEdits: edits, pageEdits: [null, edits] }];
+    await tab.local.persistLocalDraft(state);
+
+    const again = await openTab();
+    const restored = await again.local.restoreLocalDraft("owner@example.com");
+    expect(restored?.meta.pageEdits).toEqual(state.meta.pageEdits);
+    expect(restored?.meta.closingPhotoId).toBe("a2");
+    expect(restored?.chapters[0]?.openerEdits).toEqual(edits);
+    expect(restored?.chapters[0]?.pageEdits).toEqual([null, edits]);
+    // What the account's copy of the book is sent as.
+    expect(JSON.parse(JSON.stringify({ meta: state.meta, chapters: state.chapters }))).toEqual({
+      meta: state.meta,
+      chapters: state.chapters,
+    });
+  });
+});

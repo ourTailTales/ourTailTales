@@ -84,6 +84,15 @@ export type Chapter = {
    * than throwing it away.
    */
   pagePlan?: PlannedPage[];
+  /**
+   * The owner's own changes to each photo page — words moved, a sticker
+   * added, a photograph cropped — by page, beside `pageLayouts` and
+   * `pageNotes` and for the same reason: pages are rebuilt from chapters on
+   * every edit (see `lib/book/design/overrides`).
+   */
+  pageEdits?: (PageEdits | null)[];
+  /** The same, for the chapter's opening page. */
+  openerEdits?: PageEdits;
   /** What the writer said this chapter is about ("snow", "a second dog"), so no other chapter takes the same angle. */
   angle?: string;
   /** The writer saw another animal with the pet in several of this chapter's pictures. */
@@ -337,4 +346,81 @@ export type BookMeta = {
    * classic ourTailTales colors.
    */
   paletteIndex?: number;
+  /**
+   * The photograph on the closing page, when the owner chose one. Unset (or
+   * no longer in the book), it is the last photograph of the last chapter.
+   */
+  closingPhotoId?: string | null;
+  /**
+   * The owner's changes to the pages that belong to the whole book rather
+   * than to a chapter: the title page, the closing page, the imprint, and
+   * the front and back of the cover (see `lib/book/design/overrides`).
+   */
+  pageEdits?: Partial<Record<BookPageKey, PageEdits>>;
+};
+
+/* ------------------------------ the owner's edits ------------------------------ */
+
+/** The pages whose edits live on the book rather than on a chapter. */
+export type BookPageKey = "title" | "closing" | "imprint" | "cover" | "back";
+
+/**
+ * What the owner changed about one element of a page — a block of words, a
+ * photograph, an ornament — relative to where the design put it.
+ *
+ * Everything is a change *to* the design, never a copy of it: the page is
+ * still drawn by its theme every time, and these are applied on top, the
+ * same way on screen and in print. Positions are in the page's own 0..1
+ * space, and the element is found again by its id
+ * (`lib/book/design/overrides`).
+ */
+export type ElementEdit = {
+  /** Moved by, as a share of the page. */
+  dx?: number;
+  dy?: number;
+  /** Grown or shrunk by: 1 is the design's own size. */
+  scale?: number;
+  /** Turned by, degrees clockwise. */
+  rotate?: number;
+  /** Taken off the page. */
+  hidden?: boolean;
+  /** Words: what each paragraph of the block says instead; null keeps the design's. */
+  text?: (string | null)[];
+  /** Words: the face they are set in (a `FaceId`). */
+  font?: string;
+  /** Words: their colour, `#rrggbb`. */
+  color?: string;
+  align?: "left" | "center" | "right";
+  /** A photograph: the point kept in the middle of its frame, 0..1 across and down the picture. */
+  focus?: { x: number; y: number };
+  /** A photograph: how far it is zoomed into its frame, 1 to 4. */
+  zoom?: number;
+  /** The photograph a crop was made for: another photograph in the frame starts uncropped. */
+  photoId?: string;
+};
+
+/** A sticker or ornament from the theme's kit that the owner put on a page. */
+export type AddedOrnament = {
+  id: string;
+  art: string;
+  cx: number;
+  cy: number;
+  /** Width, as a share of the page. */
+  size: number;
+  rotation: number;
+  flip?: boolean;
+  /** Drawn with the white die-cut edge. */
+  sticker?: boolean;
+};
+
+/** Everything the owner changed on one page. */
+export type PageEdits = {
+  /**
+   * The theme the changes were made in. Positions, sizes, faces and colours
+   * belong to one theme's composition, so in another theme only the words
+   * are kept.
+   */
+  theme?: ThemeId;
+  elements?: Record<string, ElementEdit>;
+  added?: AddedOrnament[];
 };

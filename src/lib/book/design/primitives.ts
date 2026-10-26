@@ -120,6 +120,8 @@ export type Print = Rotated & {
   focus?: { x: number; y: number };
   /** The photograph's own width over its height, for placing it by `focus`. */
   photoAspect?: number;
+  /** How far the photograph is zoomed into its window, past just covering it: 1 or more. */
+  zoom?: number;
 };
 
 export type PrintShape =

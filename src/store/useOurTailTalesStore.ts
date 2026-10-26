@@ -6,8 +6,11 @@ import { pickCover, pickHero, proposeChapters } from "@/lib/photo/cluster";
 import { newId } from "@/lib/photo/id";
 import { groupDuplicates, selectablePhotos } from "@/lib/photo/dedupe";
 import {
+  addPhotoPage as addPageToChapter,
   addPhotosToPage as placeOnPage,
   applyPageLayout,
+  movePhotoPage as movePageInChapter,
+  removePhotoPage as removePageFromChapter,
   applyPageNote,
   paginateBook,
   photoPageIndex,
@@ -24,7 +27,15 @@ import {
 import { distinctTitle, titlesClash } from "@/lib/story/lines";
 import { chapterBodyIds } from "@/lib/story/client";
 import { coverPhotoIdFrom } from "@/lib/story/profile";
-import { withTheme } from "@/lib/book/design";
+import { resolveTheme, withTheme } from "@/lib/book/design";
+import {
+  hasLayoutEditsOutside,
+  keepWordsOnly,
+  mapAllEdits,
+  readEdits,
+  writeEdits,
+  type EditTarget,
+} from "@/lib/book/page-edits";
 import * as assetStore from "@/lib/photo/assetStore";
 import { clearCustomCoverFile } from "@/lib/book/customCoverStore";
 import {
@@ -42,6 +53,7 @@ import type {
   BookPage,
   Chapter,
   CustomCoverMeta,
+  PageEdits,
   PhotoLayoutId,
   PlaceLabel,
 } from "@/types/book";
@@ -149,6 +161,11 @@ type State = {
   revealPending: "first" | "extended" | null;
   /** The reveal has been shown for this book, so a later retry does not repeat it. */
   revealShown: boolean;
+  /**
+   * Said once when a change of look set the owner's layout edits aside
+   * (their words are kept), until they have read it. Not persisted.
+   */
+  editsNotice: string | null;
 };
 
 /**
@@ -353,6 +370,36 @@ type Actions = {
     text: string,
   ) => void;
 
+  /**
+   * The owner's edits to one page (moved words, a sticker, a crop) changed
+   * by `change`, which is given the page's edits and the book's theme and
+   * returns the new ones (helpers in lib/book/page-edits).
+   */
+  editPage: (
+    target: EditTarget,
+    change: (edits: PageEdits | undefined, theme: ThemeId) => PageEdits | undefined,
+  ) => void;
+  /** One page back to its design. */
+  resetPageEdits: (target: EditTarget) => void;
+  /** Every page back to its design. */
+  resetAllEdits: () => void;
+  dismissEditsNotice: () => void;
+  /** The photograph on the closing page; null hands it back to the book. */
+  setClosingPhoto: (photoId: string | null) => void;
+  /** A chapter moved to another place in the book. */
+  reorderChapter: (chapterId: string, toIndex: number) => void;
+  /**
+   * A chapter taken out of the book. Never below the shortest book we print
+   * (BASE_CHAPTERS), and the book's priced length comes down with it.
+   */
+  deleteChapter: (chapterId: string) => void;
+  /** One of a chapter's photo pages moved within the chapter. */
+  movePhotoPage: (chapterId: string, from: number, to: number) => void;
+  /** One of a chapter's photo pages taken out; its photographs stay in the album. */
+  deletePhotoPage: (chapterId: string, pageIndex: number) => void;
+  /** A new photo page after this one, from the chapter's unused photographs. */
+  addPhotoPage: (chapterId: string, afterIndex: number) => void;
+
   setLeadEmail: (email: string) => void;
   setExporting: (message: string | null) => void;
   goToEditing: () => void;
@@ -492,6 +539,7 @@ const initialState: State = {
   coverPickedByOwner: false,
   revealPending: null,
   revealShown: false,
+  editsNotice: null,
 };
 
 export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
@@ -757,12 +805,24 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
     }),
 
   setTheme: (themeId) =>
-    set((state) => ({
-      meta:
+    set((state) => {
+      const meta =
         themeId === null
           ? { ...state.meta, themeId: undefined }
-          : withTheme(state.meta, themeId),
-    })),
+          : withTheme(state.meta, themeId);
+      // Where things were moved to belonged to the old look's composition. In
+      // the new one they start from its design again; what the owner wrote
+      // is kept, and they are told.
+      const theme = resolveTheme(meta, state.chapters);
+      if (!hasLayoutEditsOutside(meta, state.chapters, theme)) return { meta };
+      const kept = mapAllEdits(meta, state.chapters, (edits) => keepWordsOnly(edits));
+      return {
+        meta: kept.meta,
+        chapters: kept.chapters,
+        editsNotice:
+          "The new look starts from its own design, so the things you moved, resized or added are back where it puts them. Your words are kept.",
+      };
+    }),
 
   setChapterScene: (chapterId, scene) =>
     set((state) => ({
@@ -1002,6 +1062,98 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       };
     }),
 
+  editPage: (target, change) =>
+    set((state) => {
+      const theme = resolveTheme(state.meta, state.chapters);
+      const next = change(readEdits(target, state.meta, state.chapters), theme);
+      return writeEdits(target, state.meta, state.chapters, next);
+    }),
+
+  resetPageEdits: (target) =>
+    set((state) => writeEdits(target, state.meta, state.chapters, undefined)),
+
+  resetAllEdits: () =>
+    set((state) => {
+      const cleared = mapAllEdits(state.meta, state.chapters, () => undefined);
+      return cleared.changed
+        ? { meta: cleared.meta, chapters: cleared.chapters, editsNotice: null }
+        : {};
+    }),
+
+  dismissEditsNotice: () => set({ editsNotice: null }),
+
+  setClosingPhoto: (photoId) =>
+    set((state) => {
+      const meta = { ...state.meta };
+      if (photoId) meta.closingPhotoId = photoId;
+      else delete meta.closingPhotoId;
+      return { meta, pages: paginateBook(meta, state.chapters, photoFactsOf(state.photos)) };
+    }),
+
+  reorderChapter: (chapterId, toIndex) =>
+    set((state) => {
+      const from = state.chapters.findIndex((chapter) => chapter.id === chapterId);
+      if (from === -1) return {};
+      const to = clamp(toIndex, 0, state.chapters.length - 1);
+      if (to === from) return {};
+      const moved = [...state.chapters];
+      const [chapter] = moved.splice(from, 1);
+      moved.splice(to, 0, chapter!);
+      const chapters = moved.map((entry, index) =>
+        entry.index === index ? entry : { ...entry, index },
+      );
+      return { chapters, pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)) };
+    }),
+
+  deleteChapter: (chapterId) =>
+    set((state) => {
+      if (state.chapters.length <= BASE_CHAPTERS) return {};
+      if (!state.chapters.some((chapter) => chapter.id === chapterId)) return {};
+      const chapters = state.chapters
+        .filter((chapter) => chapter.id !== chapterId)
+        .map((entry, index) => (entry.index === index ? entry : { ...entry, index }));
+      return {
+        chapters,
+        // The book is priced by its chapters: one fewer is one fewer to pay
+        // for, and a book is never priced shorter than it prints.
+        chapterCount: Math.max(BASE_CHAPTERS, Math.min(state.chapterCount, chapters.length)),
+        pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)),
+      };
+    }),
+
+  movePhotoPage: (chapterId, from, to) =>
+    set((state) => {
+      const chapters = state.chapters.map((chapter) =>
+        chapter.id === chapterId ? movePageInChapter(chapter, from, to) : chapter,
+      );
+      const pages = paginateBook(state.meta, chapters, photoFactsOf(state.photos));
+      // The reader goes with the page they moved.
+      const landed = pages.find(
+        (page) => page.chapterId === chapterId && page.chapterPageIndex === to,
+      );
+      return { chapters, pages, revealPageId: landed?.id ?? null };
+    }),
+
+  deletePhotoPage: (chapterId, pageIndex) =>
+    set((state) => {
+      const chapters = state.chapters.map((chapter) =>
+        chapter.id === chapterId ? removePageFromChapter(chapter, pageIndex) : chapter,
+      );
+      return { chapters, pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)) };
+    }),
+
+  addPhotoPage: (chapterId, afterIndex) =>
+    set((state) => {
+      const chapters = state.chapters.map((chapter) =>
+        chapter.id === chapterId ? addPageToChapter(chapter, afterIndex) : chapter,
+      );
+      const pages = paginateBook(state.meta, chapters, photoFactsOf(state.photos));
+      const landed = pages.find(
+        (page) => page.chapterId === chapterId && page.chapterPageIndex === afterIndex + 1,
+      );
+      return { chapters, pages, revealPageId: landed?.id ?? null };
+    }),
+
   setLeadEmail: (email) => set({ leadEmail: email }),
 
   setExporting: (message) =>
@@ -1066,10 +1218,11 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       assetStore.releaseAsset(id);
       const photos = state.photos.filter((photo) => photo.id !== id);
       const empty = photos.length === 0 && state.albumVideos.length === 0;
-      const meta =
+      let meta =
         state.meta.coverPhotoId === id
           ? { ...state.meta, coverPhotoId: null }
           : state.meta;
+      if (meta.closingPhotoId === id) meta = { ...meta, closingPhotoId: null };
       // A photograph that has left the album has left the book with it. This
       // used to take it out of the album alone, which was harmless while the
       // only way to remove one was from the album step — but the editor can

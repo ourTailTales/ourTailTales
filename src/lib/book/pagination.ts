@@ -23,10 +23,12 @@ import type {
   Chapter,
   LayoutId,
   PhotoLayoutId,
+  PageEdits,
   PhotoNote,
   PlannedPage,
 } from "@/types/book";
 import type { Orientation } from "@/types/photo";
+import { keepWordsOnly, withPageEditsList } from "@/lib/book/page-edits";
 
 /**
  * The most photo pages a chapter can run to. The opener is the first of its
@@ -184,8 +186,15 @@ export function paginateBook(
     }
   }
 
+  // The owner's choice, while the book still has that photograph to give it;
+  // otherwise the last photograph of the last chapter.
+  const chosenClosing =
+    meta.closingPhotoId &&
+    (photos.size === 0 || photos.has(meta.closingPhotoId))
+      ? meta.closingPhotoId
+      : null;
   const closingPhoto =
-    chapters.at(-1)?.photoIds.at(-1) ?? chapters.at(-1)?.heroPhotoId ?? null;
+    chosenClosing ?? chapters.at(-1)?.photoIds.at(-1) ?? chapters.at(-1)?.heroPhotoId ?? null;
 
   push({
     id: "page-closing",
@@ -561,7 +570,13 @@ export function applyPageLayout(
     }
   }
 
-  return settleChapter(chapter, plan, body, chosen, chapterPageNotes(chapter), hero);
+  // A page laid out anew starts from its new design: where things had been
+  // moved to belonged to the old one. What the owner wrote on it stays.
+  const edits = [...(chapter.pageEdits ?? [])];
+  if (before[pageIndex] !== layoutId && edits[pageIndex]) {
+    edits[pageIndex] = keepWordsOnly(edits[pageIndex] ?? undefined) ?? null;
+  }
+  return settleChapter(chapter, plan, body, chosen, chapterPageNotes(chapter), hero, edits);
 }
 
 /**
@@ -587,6 +602,7 @@ function settleChapter(
   chosen: readonly (PhotoLayoutId | null)[],
   notes: readonly ((string | null)[] | null)[],
   hero: string | null,
+  edits: readonly (PageEdits | null | undefined)[] = chapter.pageEdits ?? [],
 ): Chapter {
   const laid = fitPlanToPages(plan, capacitiesOf(chosen));
   const kept = laid.pages
@@ -594,6 +610,7 @@ function settleChapter(
       page,
       layout: chosen[index] ?? null,
       note: notes[index] ?? null,
+      edit: edits[index] ?? null,
     }))
     .filter((entry) => entry.page.photos.length > 0);
 
@@ -602,13 +619,16 @@ function settleChapter(
   const heroAt = hero ? chapter.photoIds.indexOf(hero) : -1;
   if (hero && heroAt !== -1) photoIds.splice(Math.min(heroAt, photoIds.length), 0, hero);
 
-  return {
-    ...chapter,
-    photoIds,
-    pagePlan: kept.map((entry) => entry.page),
-    pageLayouts: withoutTrailingDefaults(kept.map((entry) => entry.layout)),
-    pageNotes: withoutTrailingNotes(kept.map((entry) => entry.note)),
-  };
+  return withPageEditsList(
+    {
+      ...chapter,
+      photoIds,
+      pagePlan: kept.map((entry) => entry.page),
+      pageLayouts: withoutTrailingDefaults(kept.map((entry) => entry.layout)),
+      pageNotes: withoutTrailingNotes(kept.map((entry) => entry.note)),
+    },
+    kept.map((entry) => entry.edit),
+  );
 }
 
 /** Trailing "let the book decide" entries carry no information. */
@@ -658,4 +678,136 @@ export function withoutDedicationPages(pages: BookPage[]): BookPage[] {
 export function titlePageHeading(petName: string): string {
   const name = petName.trim();
   return name ? `For ${name}` : "Their Story";
+}
+
+/* ------------------------------ whole pages ------------------------------ */
+
+/**
+ * A chapter's photo pages as the book prints them, for moving whole pages
+ * about: each page's photographs, and the layout, words and edits that go
+ * with it.
+ */
+function chapterPages(chapter: Chapter): {
+  hero: string | null;
+  body: string[];
+  pages: PlannedPage[];
+  chosen: (PhotoLayoutId | null)[];
+  notes: ((string | null)[] | null)[];
+  edits: (PageEdits | null)[];
+} {
+  const hero = chapter.heroPhotoId ?? chapter.photoIds[0] ?? null;
+  const body = chapter.photoIds.filter((id) => id !== hero);
+  const chosen = chapterPageLayouts(chapter);
+  const laid = fitPlanToPages(chapterPlan(chapter, body, new Map()), capacitiesOf(chosen));
+  const pages = laid.pages.filter((page) => page.photos.length > 0);
+  const count = pages.length;
+  return {
+    hero,
+    body,
+    pages,
+    chosen: chosen.slice(0, count),
+    notes: chapterPageNotes(chapter).slice(0, count),
+    edits: Array.from({ length: count }, (_, index) => chapter.pageEdits?.[index] ?? null),
+  };
+}
+
+/** How many photo pages a chapter prints. */
+export function photoPageCount(chapter: Chapter): number {
+  return chapterPages(chapter).pages.length;
+}
+
+/** The fewest photo pages a chapter keeps: below this a page cannot be taken out. */
+export const MIN_PHOTO_PAGES_KEPT = 2;
+
+/** The chapter's photographs, put back in the order its pages now run. */
+function bodyInPageOrder(pages: readonly PlannedPage[], body: readonly string[]): string[] {
+  const placed = pages.flatMap((page) => page.photos);
+  const seen = new Set(placed);
+  return [...placed, ...body.filter((id) => !seen.has(id))];
+}
+
+function move<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item as T);
+  return next;
+}
+
+/**
+ * One of a chapter's photo pages moved to another place in the chapter, with
+ * its photographs, layout, words and edits. Pages follow the order of their
+ * photographs in the chapter, so the photographs are reordered to match.
+ */
+export function movePhotoPage(chapter: Chapter, from: number, to: number): Chapter {
+  const { hero, body, pages, chosen, notes, edits } = chapterPages(chapter);
+  if (from < 0 || from >= pages.length) return chapter;
+  const target = Math.max(0, Math.min(to, pages.length - 1));
+  if (target === from) return chapter;
+  const nextPages = move(pages, from, target);
+  return settleChapter(
+    chapter,
+    nextPages,
+    bodyInPageOrder(nextPages, body),
+    move(chosen, from, target),
+    move(notes, from, target),
+    hero,
+    move(edits, from, target),
+  );
+}
+
+/**
+ * One of a chapter's photo pages taken out of the book. Its photographs go
+ * back to the chapter's unused ones, where any page can take them again, and
+ * the chapter keeps at least `MIN_PHOTO_PAGES_KEPT` pages.
+ */
+export function removePhotoPage(chapter: Chapter, index: number): Chapter {
+  const { hero, body, pages, chosen, notes, edits } = chapterPages(chapter);
+  if (index < 0 || index >= pages.length || pages.length <= MIN_PHOTO_PAGES_KEPT) return chapter;
+  const leaving = new Set(pages[index]!.photos);
+  const without = <T,>(list: readonly T[]) => list.filter((_, at) => at !== index);
+  const nextPages = without(pages);
+  // Still the chapter's to swap back in, whatever happens to the page.
+  const candidateIds = [...chapter.candidateIds, ...[...leaving].filter((id) => !chapter.candidateIds.includes(id))];
+  return settleChapter(
+    { ...chapter, candidateIds },
+    nextPages,
+    bodyInPageOrder(nextPages, body.filter((id) => !leaving.has(id))),
+    without(chosen),
+    without(notes),
+    hero,
+    without(edits),
+  );
+}
+
+/** Whether a page can be added after this one: room in the chapter, and an unused photograph to put on it. */
+export function canAddPhotoPage(chapter: Chapter): boolean {
+  return photoPageCount(chapter) < PHOTO_PAGES_PER_CHAPTER && sparePhotos(chapter).length > 0;
+}
+
+/**
+ * A new photo page after one of a chapter's pages, holding up to `count` of
+ * the chapter's unused photographs taken nearest to that page. Nothing
+ * happens when the chapter has all the pages it may have or nothing spare
+ * to put on one — the price is per chapter, and a chapter's pages never run
+ * past what its chapter was priced at.
+ */
+export function addPhotoPage(chapter: Chapter, after: number, count = 1): Chapter {
+  const { hero, body, pages, chosen, notes, edits } = chapterPages(chapter);
+  if (pages.length >= PHOTO_PAGES_PER_CHAPTER) return chapter;
+  const at = Math.max(-1, Math.min(after, pages.length - 1));
+  const spares = nearestSpares(chapter, pages[at]?.photos ?? [], Math.max(0, at), Math.max(1, Math.min(count, 4))).filter(
+    (id) => id !== hero,
+  );
+  if (spares.length === 0) return chapter;
+  const insert = <T,>(list: readonly T[], item: T) => [...list.slice(0, at + 1), item, ...list.slice(at + 1)];
+  const nextPages = insert(pages, { photos: spares });
+  return settleChapter(
+    chapter,
+    nextPages,
+    bodyInPageOrder(nextPages, body),
+    insert(chosen, null),
+    insert(notes, null),
+    hero,
+    insert(edits, null),
+  );
 }

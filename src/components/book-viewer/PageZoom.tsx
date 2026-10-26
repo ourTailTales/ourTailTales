@@ -31,9 +31,12 @@ export function PageZoom({
   photos,
   photoList,
   onClose,
+  surface,
 }: {
   /** Null for the cover. */
   page: BookPage | null;
+  /** Which board of the cover, when `page` is null. */
+  surface?: "front" | "back";
   label: string;
   meta: BookMeta;
   chapters: Chapter[];
@@ -80,7 +83,7 @@ export function PageZoom({
         {page ? (
           <PageCanvas page={page} meta={meta} chapters={chapters} photos={photos} full />
         ) : (
-          <CoverCanvas meta={meta} photos={photoList} full />
+          <CoverCanvas meta={meta} photos={photoList} full surface={surface} />
         )}
       </div>
     </div>

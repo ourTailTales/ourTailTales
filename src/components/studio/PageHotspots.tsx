@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ImageMinus, Pencil, Replace, X } from "lucide-rea
 import { useEffect, useMemo, useRef } from "react";
 
 import { designContext, designPage } from "@/lib/book/design";
+import { photoPlacement } from "@/lib/book/design/geometry";
 import { photoWindow, type Print } from "@/lib/book/design/primitives";
 import { BLEED_INCHES, PAGE_INCHES, TRIM_INCHES, layoutNoteCount } from "@/lib/book/layouts";
 import { MAX_NOTE_LENGTH, chapterPageNotes, photoPageIndex } from "@/lib/book/pagination";
@@ -65,11 +66,15 @@ export function effectivePpi(
   return Math.min(width / inchesWide, height / inchesHigh);
 }
 
-/** Whether a print's photograph would come out soft. */
+/**
+ * Whether a print's photograph would come out soft — measured against the
+ * size it is drawn at, which a zoomed crop makes larger than its frame.
+ */
 export function printIsSoft(print: Print, photos: Map<string, PhotoAsset>): boolean {
   const photo = print.photoId ? photos.get(print.photoId) : undefined;
   if (!photo) return false;
-  return effectivePpi(photo, photoWindow(print)) < SOFT_PPI;
+  const placed = photoPlacement(print);
+  return effectivePpi(photo, placed.whole ? placed : photoWindow(print)) < SOFT_PPI;
 }
 
 /**
@@ -429,11 +434,14 @@ export function SwapSheet({
   const meta = useOurTailTalesStore((state) => state.meta);
   const placePhoto = useOurTailTalesStore((state) => state.placePhoto);
   const setCoverPhoto = useOurTailTalesStore((state) => state.setCoverPhoto);
+  const setClosingPhoto = useOurTailTalesStore((state) => state.setClosingPhoto);
 
   const page = slide.page;
   const chapter = chapters.find((entry) => entry.id === page?.chapterId);
   const usesCover = !page || page.kind === "title";
-  const current = usesCover ? meta.coverPhotoId : outgoingId;
+  // The closing page's photograph is the book's to choose, not a chapter's.
+  const usesClosing = page?.kind === "closing";
+  const current = usesCover ? meta.coverPhotoId : usesClosing ? (page?.photoIds[0] ?? null) : outgoingId;
 
   const { mine, rest, inBook } = useMemo(() => {
     const album = selectablePhotos(photos);
@@ -452,6 +460,7 @@ export function SwapSheet({
       return;
     }
     if (usesCover) setCoverPhoto(incoming);
+    else if (usesClosing) setClosingPhoto(incoming);
     else if (chapter && outgoingId) placePhoto(chapter.id, outgoingId, incoming);
     track("photo_swapped", { page: page?.kind ?? "cover", fromChapter: mine.some((p) => p.id === incoming) });
     onClose();

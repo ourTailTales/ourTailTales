@@ -6,6 +6,7 @@ import { ImageMinus, Info, RefreshCw } from "lucide-react";
 import { AddMediaControl } from "@/components/editor/AddMediaControl";
 import { CustomCoverPanel } from "@/components/editor/CustomCoverPanel";
 import { CoverStylePicker } from "@/components/studio/CoverStylePicker";
+import { ChapterOrder, ClosingEditor, PageOrder } from "@/components/studio/controls/BookStructure";
 import { LayoutPicker } from "@/components/studio/LayoutPicker";
 import { NamePositionPicker } from "@/components/studio/controls/NamePositionPicker";
 import { PageVideos } from "@/components/studio/controls/PageVideos";
@@ -98,6 +99,17 @@ export function PageInspector({
     );
   }
 
+  if (!slide.page && slide.surface === "back") {
+    return (
+      <Panel
+        title="Back cover"
+        hint="The places they've been, the closing line and the colophon. Tap any words on it to change them, move them or restyle them."
+      >
+        <ClosingEditor photos={photos} />
+      </Panel>
+    );
+  }
+
   if (!slide.page) {
     return (
       <CoverPanel
@@ -123,10 +135,9 @@ export function PageInspector({
       );
     case "closing":
       return (
-        <Panel
-          title="Closing"
-          hint="The last page uses a photo from the final chapter. Change that chapter's photos and this follows."
-        />
+        <Panel title="Closing" hint="The book's last page. Tap anything on it to move or restyle it.">
+          <ClosingEditor photos={photos} />
+        </Panel>
       );
     default:
       return (
@@ -198,8 +209,8 @@ function CoverPanel({
 
       {themedFront ? (
         <p className="text-sm text-page-ink-faint">
-          This theme letters the name for you. Pick another style above to set
-          your own font and position.
+          This theme letters the name for you. Tap the name on the cover to
+          change its font, size, colour or position.
         </p>
       ) : (
         <>
@@ -630,6 +641,8 @@ function ChapterPanel({
           emptyLabel="This chapter has no photos yet."
         />
       </Field>
+
+      <ChapterOrder chapterId={chapter.id} />
     </Panel>
   );
 }
@@ -881,6 +894,9 @@ function PhotoPagePanel({
               ),
           },
           { id: "photos", label: "Photos", content: () => photosTab },
+          ...(chapter && pageIndex !== null
+            ? [{ id: "page", label: "Page", content: () => <PageOrder chapterId={chapter.id} pageIndex={pageIndex} /> }]
+            : []),
           // Only with Video Memories switched on. `PageVideos` is the one
           // place that talks to `/api/videos` and `/api/placements`, so not
           // mounting it is also what keeps those calls from being made.
