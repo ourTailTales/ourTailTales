@@ -19,6 +19,11 @@
  * - `desert`: Desert Bloom, flowering cacti and a big soft sun, for the desert.
  * - `forgetmenot`: Forget-Me-Not, soft skies and little stars; made for
  *   remembering a pet who has died, and gentle enough for one who has not.
+ * - `dreams`: Sweet Dreams, moons, clouds and stars, for nappers and cuddlers.
+ * - `lake`: Lake Days, dragonflies, cattails and a red canoe, for the lake and the river.
+ * - `tropical`: Tropical Getaway, hibiscus, palms and flamingo floats, for warm escapes.
+ * - `roadtrip`: Road Trip, a camper van, folded maps and route lines, for a pet who's been everywhere.
+ * - `treats`: Sweet Treats, cupcakes, sprinkles and balloons, for the playful and zoomy.
  * - `classic`: Clean Classic, minimal, for owners who want no ornament.
  * - `bold`: Clean Bold, large photographs, also without ornament.
  */
@@ -31,6 +36,11 @@ export type ThemeId =
   | "cafe"
   | "desert"
   | "forgetmenot"
+  | "dreams"
+  | "lake"
+  | "tropical"
+  | "roadtrip"
+  | "treats"
   | "classic"
   | "bold";
 
@@ -76,6 +86,11 @@ export const THEME_IDS: readonly ThemeId[] = [
   "cafe",
   "desert",
   "forgetmenot",
+  "dreams",
+  "lake",
+  "tropical",
+  "roadtrip",
+  "treats",
   "classic",
   "bold",
 ];

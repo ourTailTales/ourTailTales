@@ -176,8 +176,14 @@ export class Decorator {
         const top = (item.edge ?? (y0 === 0 ? "top" : "bottom")) === "top";
         attempts.push(this.shape(item, 0.5, top ? -0.012 + h / 2 : 1.012 - h / 2, size, 0, inX < 0, true));
       } else {
+        // A corner piece with a sky in it (a moon over clouds) keeps to the
+        // top corners and stays the right way up.
+        const upright = item.edge !== undefined;
+        if (upright && (item.edge === "top") !== (y0 === 0)) return false;
         for (const reach of [0.3, 0.24, 0.17, 0.1]) {
-          const rotation = between(this.random, -25, 25) + (corner === 1 || corner === 2 ? 90 : 0) * (this.random() < 0.5 ? 1 : 0);
+          const rotation = upright
+            ? between(this.random, -1, 1) * Math.min(tilt, 12)
+            : between(this.random, -25, 25) + (corner === 1 || corner === 2 ? 90 : 0) * (this.random() < 0.5 ? 1 : 0);
           attempts.push(this.shape(item, x0 + inX * size * reach, y0 + inY * h * reach, size, rotation, this.random() < 0.5, true));
         }
       }

@@ -541,36 +541,36 @@ export function petalConfetti(pen: Pen, seed = 1): void {
 /* ------------------------------ the library ------------------------------ */
 
 export const TROPICAL = {
-  hibiscus: defineArt("tropical-hibiscus", 100, 100, (pen) => hibiscus(pen, 50, 52, 44, 3, { turn: 8 })),
-  hibiscusPink: defineArt("tropical-hibiscus-pink", 100, 100, (pen) => hibiscus(pen, 50, 52, 44, 5, { turn: -14, light: "shellLight", color: "lilac", deep: "lilacDeep" })),
-  plumeria: defineArt("tropical-plumeria", 100, 100, (pen) => {
+  tropicalHibiscus: defineArt("tropical-hibiscus", 100, 100, (pen) => hibiscus(pen, 50, 52, 44, 3, { turn: 8 })),
+  tropicalHibiscusPink: defineArt("tropical-hibiscus-pink", 100, 100, (pen) => hibiscus(pen, 50, 52, 44, 5, { turn: -14, light: "shellLight", color: "lilac", deep: "lilacDeep" })),
+  tropicalPlumeria: defineArt("tropical-plumeria", 100, 100, (pen) => {
     pen.at(28, 76, -50, () => pen.path("M0 0 C-10 -14 -6 -36 6 -48 C16 -32 12 -12 0 0Z", { fill: "leaf" }));
     plumeria(pen, 46, 44, 32, 12);
     plumeria(pen, 76, 72, 20, 40, "lilac");
   }),
-  monstera: defineArt("tropical-monstera", 120, 140, (pen) => monstera(pen, 60, 136, 130, 0, "leaf", 2)),
-  palmFrond: defineArt("tropical-palm-frond", 120, 220, (pen) => palmFrond(pen, 40, 216, 200, 6, 3, 0.25)),
-  pineapple: defineArt("tropical-pineapple", 100, 150, (pen) => pineapple(pen)),
-  umbrella: defineArt("tropical-umbrella", 100, 120, (pen) => umbrella(pen)),
-  coconutDrink: defineArt("tropical-coconut-drink", 120, 130, (pen) => coconutDrink(pen)),
-  flamingoFloat: defineArt("tropical-flamingo-float", 160, 150, (pen) => flamingoFloat(pen)),
-  sunglasses: defineArt("tropical-sunglasses", 120, 60, (pen) => sunglasses(pen)),
-  sunHat: defineArt("tropical-sun-hat", 140, 100, (pen) => sunHat(pen)),
-  palmTree: defineArt("tropical-palm-tree", 160, 240, (pen) => palmTree(pen, 4)),
-  petalConfetti: defineArt("tropical-petal-confetti", 160, 120, (pen) => petalConfetti(pen, 6)),
-  corner: defineArt("tropical-corner", 400, 400, (pen) => tropicalCorner(pen, 3)),
-  cornerMemorial: defineArt("tropical-corner-memorial", 400, 400, (pen) => tropicalCorner(pen, 3, true)),
-  sunsetHero: defineArt("tropical-sunset-hero", 300, 240, (pen) => sunsetHero(pen, 2)),
-  lei: defineArt("tropical-lei", 600, 130, (pen) => lei(pen, 5)),
-  lagoon: defineArt("tropical-lagoon", 1200, 220, (pen) => lagoon(pen, 4)),
-  frondShade: defineArt("tropical-frond-shade", 1200, 1200, (pen) => frondShade(pen, 2)),
-  tape: defineArt("tropical-tape-plumeria", 240, 60, (pen) => plumeriaTape(pen, 2)),
-  banner: defineArt("tropical-ribbon-banner", 280, 100, (pen) => ribbonBanner(pen)),
-  wreath: defineArt("tropical-wreath", 600, 600, (pen) => tropicalWreath(pen, 5)),
-  wreathMemorial: defineArt("tropical-wreath-memorial", 600, 600, (pen) => tropicalWreath(pen, 5, true)),
+  tropicalMonstera: defineArt("tropical-monstera", 120, 140, (pen) => monstera(pen, 60, 136, 130, 0, "leaf", 2)),
+  tropicalPalmFrond: defineArt("tropical-palm-frond", 120, 220, (pen) => palmFrond(pen, 40, 216, 200, 6, 3, 0.25)),
+  tropicalPineapple: defineArt("tropical-pineapple", 100, 150, (pen) => pineapple(pen)),
+  tropicalUmbrella: defineArt("tropical-umbrella", 100, 120, (pen) => umbrella(pen)),
+  tropicalCoconutDrink: defineArt("tropical-coconut-drink", 120, 130, (pen) => coconutDrink(pen)),
+  tropicalFlamingoFloat: defineArt("tropical-flamingo-float", 160, 150, (pen) => flamingoFloat(pen)),
+  tropicalSunglasses: defineArt("tropical-sunglasses", 120, 60, (pen) => sunglasses(pen)),
+  tropicalSunHat: defineArt("tropical-sun-hat", 140, 100, (pen) => sunHat(pen)),
+  tropicalPalmTree: defineArt("tropical-palm-tree", 160, 240, (pen) => palmTree(pen, 4)),
+  tropicalPetalConfetti: defineArt("tropical-petal-confetti", 160, 120, (pen) => petalConfetti(pen, 6)),
+  tropicalCorner: defineArt("tropical-corner", 400, 400, (pen) => tropicalCorner(pen, 3)),
+  tropicalCornerMemorial: defineArt("tropical-corner-memorial", 400, 400, (pen) => tropicalCorner(pen, 3, true)),
+  tropicalSunsetHero: defineArt("tropical-sunset-hero", 300, 240, (pen) => sunsetHero(pen, 2)),
+  tropicalLei: defineArt("tropical-lei", 600, 130, (pen) => lei(pen, 5)),
+  tropicalLagoon: defineArt("tropical-lagoon", 1200, 220, (pen) => lagoon(pen, 4)),
+  tropicalFrondShade: defineArt("tropical-frond-shade", 1200, 1200, (pen) => frondShade(pen, 2)),
+  tropicalTape: defineArt("tropical-tape-plumeria", 240, 60, (pen) => plumeriaTape(pen, 2)),
+  tropicalBanner: defineArt("tropical-ribbon-banner", 280, 100, (pen) => ribbonBanner(pen), { textBoxes: { label: { x: 56, y: 32, w: 172, h: 36 } } }),
+  tropicalWreath: defineArt("tropical-wreath", 600, 600, (pen) => tropicalWreath(pen, 5)),
+  tropicalWreathMemorial: defineArt("tropical-wreath-memorial", 600, 600, (pen) => tropicalWreath(pen, 5, true)),
 };
 
 /** The pieces drawn to be stuck on with a white die-cut edge. */
 export const TROPICAL_STICKERS: readonly (keyof typeof TROPICAL)[] = [
-  "hibiscus", "pineapple", "coconutDrink", "flamingoFloat", "sunglasses", "sunHat", "plumeria",
+  "tropicalHibiscus", "tropicalPineapple", "tropicalCoconutDrink", "tropicalFlamingoFloat", "tropicalSunglasses", "tropicalSunHat", "tropicalPlumeria",
 ];

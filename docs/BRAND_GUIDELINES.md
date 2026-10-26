@@ -46,8 +46,9 @@ chapters happened. The owner sees the suggestion first and can switch with one
 tap. Code: `src/lib/book/design/` (`resolveTheme`, `suggestTheme`, `sceneOf`),
 vocabulary in `src/types/theme.ts`.
 
-Themes, grouped in the picker as "Florals & seasons", "Places we've been" and
-"Simple", the suggested one always shown first with the reason:
+Fifteen themes, grouped in the picker as "Florals & seasons", "Just like
+them", "Places we've been" and "Simple", the suggested one always shown first
+with the reason:
 - **Garden Party** (the default): soft peonies, daisies, lavender and leafy
   sprigs; blush, sage, lilac and butter on cream; dotted or ditsy-floral paper.
 - **Wildflower Meadow**: for parks and countryside. Poppies, cornflowers,
@@ -63,9 +64,23 @@ Themes, grouped in the picker as "Florals & seasons", "Places we've been" and
   soft watercolour sky, clouds, forget-me-nots, a faint rainbow, little stars,
   a feather, paw prints; an envelope sealed with a heart names the place. No
   churches, graves or wings. Gentle enough for a pet who is still here.
+- **Sweet Dreams** ("Just like them"): for the napper and the cuddler. A
+  sleepy crescent moon, puffy clouds, soft stars, a counting sheep, a jar of
+  stars, moonflowers; lavender, periwinkle and butter on a dusk wash; a cloud
+  label names the place. Rounded type, a soft hand.
+- **Sweet Treats** ("Just like them"): for the playful, zoomy one. Cupcakes,
+  sprinkles, bone and paw cookies, balloons, bunting, a lace doily naming the
+  place, a cake only when a chapter is a celebration; raspberry, pink, mint and
+  lemon. Never suggested for a book of remembering.
 - **Seaside Summer**: for books mostly by the water. Shells, starfish, sea
   grass, little waves; coral, seafoam and sand; gingham and cabana stripes;
   postcards, "admit one" tickets, postmarks.
+- **Lake Days**: for lakes and rivers. Dragonflies, cattails, lily pads, a
+  red canoe, a dock, ducklings and a frog; lake blue, reed green and sunshine
+  yellow; a pennant names the place, a "lake log" card carries the words.
+- **Tropical Getaway**: for warm, sunny beaches. Hibiscus, palm fronds,
+  monstera, pineapples, a flamingo float, a sunset; coral, raspberry and
+  lagoon teal on cream; a ribbon banner names the place.
 - **Cozy Woodland**: for trails, mountains and forests. Ferns, pine,
   mushrooms, acorns and leaves; moss, rust and mustard; grid and topographic
   papers; trail passes, wooden signs.
@@ -75,13 +90,21 @@ Themes, grouped in the picker as "Florals & seasons", "Places we've been" and
 - **Desert Bloom**: for the desert. Flowering cacti and succulents, a big soft
   sun, mesas, a hummingbird, a road sign naming the place; terracotta, peach
   and sage.
+- **Road Trip**: for books that went to many places. A camper van, a folded
+  road map under the page, a dashed route with pins, a luggage tag ("bound
+  for") and a mile marker numbering each chapter, signposts, a 70s sunset;
+  rust, mustard and teal on kraft. Never suggested for a book of remembering.
 - **Clean Classic** and **Clean Bold**: for owners who want no ornament.
   Never the default.
 
-The book suggests a theme from where its chapters happened (water → Seaside,
-mountains and forests → Woodland, snow → Cozy Winter, desert → Desert Bloom,
-city → Café, parks and countryside → Wildflower Meadow), then from the pet,
-and otherwise Garden Party.
+The book suggests a theme from where its chapters happened (the sea →
+Seaside, warm tropical beaches → Tropical Getaway, lakes and rivers → Lake
+Days, mountains and forests → Woodland, snow → Cozy Winter, desert → Desert
+Bloom, city → Café, parks and countryside → Wildflower Meadow, four or more
+different places with none in charge → Road Trip), then from the pet (a calm,
+cuddly pet → Sweet Dreams; a playful, lively one → Sweet Treats), and
+otherwise Garden Party. A book for a pet who has died is never offered Sweet
+Treats or Road Trip.
 
 **No two pages alike.** Every page of photographs is printed on a background
 in its theme's character (a painted wash, petals or snow drifting, a torn

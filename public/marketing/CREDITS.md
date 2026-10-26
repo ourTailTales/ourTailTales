@@ -3,7 +3,8 @@
 ## Book page renders (`book/*.webp`)
 
 These are renders of ourTailTales' own book-design mockups: the Garden Party, Seaside Summer, Cozy Woodland and Clean Classic page designs.
-The layouts, ornaments and lettering are original work.
+The theme showcase (`book/themes/<theme>-{opener,photos,thumb}.webp`) is rendered by the book engine itself: the same "Summers at Cannon Beach" chapter, with the beach photos below, printed to PDF in each of the fifteen designs.
+The layouts, ornaments and lettering are original work, and the type is set in the OFL fonts under `public/fonts/`.
 The dog photos placed on those pages are stand-ins, listed below.
 "Biscuit" is a fictional pet, and the photos are not all of the same dog.
 

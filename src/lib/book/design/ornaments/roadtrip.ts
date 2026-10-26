@@ -458,8 +458,8 @@ export function mapSheet(pen: Pen, seed = 1): void {
   pen.path("M-10 400 H1210 M-10 800 H1210", { stroke: "sand", width: 3 });
   for (const x of [300, 600, 900]) pen.path(`M${x} -10 V1210`, { stroke: "sand", width: 3 });
   pen.path(smoothPath([[-20, 260], [200, 340], [420, 280], [640, 420], [860, 360], [1220, 470]], false, 1), { stroke: "sea", sop: 0.45, width: 12, cap: "round" });
-  pen.path("M760 760 C860 700 1000 720 1040 820 C1080 920 960 980 860 940 C760 900 700 820 760 760Z", { fill: "leafLight", op: 0.35 });
-  pen.path("M140 900 C200 860 300 880 320 940 C340 1000 260 1040 200 1020 C140 1000 100 940 140 900Z", { fill: "leafLight", op: 0.35 });
+  pen.path("M760 760 C860 700 1000 720 1040 820 C1080 920 960 980 860 940 C760 900 700 820 760 760Z", { fill: "leafLight", op: 0.2 });
+  pen.path("M140 900 C200 860 300 880 320 940 C340 1000 260 1040 200 1020 C140 1000 100 940 140 900Z", { fill: "leafLight", op: 0.2 });
   for (let k = 0; k < 6; k += 1) {
     const pts: Point[] = [];
     const vertical = k % 2 === 0;
@@ -472,8 +472,8 @@ export function mapSheet(pen: Pen, seed = 1): void {
   }
   pen.path(smoothPath([[120, 1100], [320, 820], [520, 700], [700, 520], [920, 300], [1080, 140]], false, 1), {
     stroke: "autumn",
-    sop: 0.45,
-    width: 5,
+    sop: 0.3,
+    width: 4.5,
     dash: [16, 14],
     cap: "round",
   });
@@ -578,31 +578,31 @@ export function stripeTape(pen: Pen, seed = 1): void {
 /* ------------------------------ the library ------------------------------ */
 
 export const ROADTRIP = {
-  camper: defineArt("road-camper", 170, 120, (pen) => camper(pen)),
-  camperPeach: defineArt("road-camper-peach", 170, 120, (pen) => camper(pen, { body: "shell", stripe: "blueDeep" })),
-  sunset: defineArt("road-sunset-stripes", 200, 130, (pen) => sunsetStripes(pen)),
-  roadHero: defineArt("road-hero", 320, 240, (pen) => roadHero(pen, 3)),
-  map: defineArt("road-folded-map", 170, 130, (pen) => foldedMap(pen)),
-  heartPin: defineArt("road-heart-pin", 80, 110, (pen) => heartPin(pen, 40, 104, 1)),
-  route: defineArt("road-route", 600, 150, (pen) => route(pen)),
-  dashArrow: defineArt("road-dash-arrow", 160, 80, (pen) => dashArrow(pen)),
-  compass: defineArt("road-compass", 100, 100, (pen) => compass(pen)),
-  kraftTag: defineArt("road-kraft-tag", 170, 100, (pen) => kraftTag(pen)),
-  stamp: defineArt("road-stamp", 130, 156, (pen) => roadStamp(pen)),
-  postcard: defineArt("road-postcard", 160, 104, (pen) => postcard(pen)),
-  mileMarker: defineArt("road-mile-marker", 70, 130, (pen) => mileMarker(pen)),
-  suitcase: defineArt("road-suitcase", 140, 120, (pen) => suitcase(pen)),
-  signpost: defineArt("road-signpost", 130, 170, (pen) => signpost(pen)),
-  poppy: defineArt("road-poppy", 100, 150, (pen) => poppyStem(pen)),
-  verge: defineArt("road-verge", 320, 220, (pen) => verge(pen, 4)),
-  vergeMemorial: defineArt("road-verge-memorial", 320, 220, (pen) => verge(pen, 4, true)),
-  corner: defineArt("road-corner", 400, 400, (pen) => roadCorner(pen, 2)),
-  hills: defineArt("road-hills", 1200, 300, (pen) => hillsBand(pen, 5)),
-  mapSheet: defineArt("road-map-sheet", 1200, 1200, (pen) => mapSheet(pen, 3)),
-  tape: defineArt("road-tape-stripes", 240, 60, (pen) => stripeTape(pen, 4)),
-  ring: defineArt("road-ring", 600, 600, (pen) => routeRing(pen, 6)),
-  ringMemorial: defineArt("road-ring-memorial", 600, 600, (pen) => routeRing(pen, 6, true)),
+  roadCamper: defineArt("road-camper", 170, 120, (pen) => camper(pen)),
+  roadCamperPeach: defineArt("road-camper-peach", 170, 120, (pen) => camper(pen, { body: "shell", stripe: "blueDeep" })),
+  roadSunset: defineArt("road-sunset-stripes", 200, 130, (pen) => sunsetStripes(pen)),
+  roadRoadHero: defineArt("road-hero", 320, 240, (pen) => roadHero(pen, 3)),
+  roadMap: defineArt("road-folded-map", 170, 130, (pen) => foldedMap(pen)),
+  roadHeartPin: defineArt("road-heart-pin", 80, 110, (pen) => heartPin(pen, 40, 104, 1)),
+  roadRoute: defineArt("road-route", 600, 150, (pen) => route(pen)),
+  roadDashArrow: defineArt("road-dash-arrow", 160, 80, (pen) => dashArrow(pen)),
+  roadCompass: defineArt("road-compass", 100, 100, (pen) => compass(pen)),
+  roadKraftTag: defineArt("road-kraft-tag", 170, 100, (pen) => kraftTag(pen), { textBoxes: { label: { x: 44, y: 24, w: 80, h: 56 } } }),
+  roadStamp: defineArt("road-stamp", 130, 156, (pen) => roadStamp(pen)),
+  roadPostcard: defineArt("road-postcard", 160, 104, (pen) => postcard(pen)),
+  roadMileMarker: defineArt("road-mile-marker", 70, 130, (pen) => mileMarker(pen), { textBoxes: { plate: { x: 15, y: 14, w: 40, h: 58 } } }),
+  roadSuitcase: defineArt("road-suitcase", 140, 120, (pen) => suitcase(pen)),
+  roadSignpost: defineArt("road-signpost", 130, 170, (pen) => signpost(pen)),
+  roadPoppy: defineArt("road-poppy", 100, 150, (pen) => poppyStem(pen)),
+  roadVerge: defineArt("road-verge", 320, 220, (pen) => verge(pen, 4)),
+  roadVergeMemorial: defineArt("road-verge-memorial", 320, 220, (pen) => verge(pen, 4, true)),
+  roadCorner: defineArt("road-corner", 400, 400, (pen) => roadCorner(pen, 2)),
+  roadHills: defineArt("road-hills", 1200, 300, (pen) => hillsBand(pen, 5)),
+  roadMapSheet: defineArt("road-map-sheet", 1200, 1200, (pen) => mapSheet(pen, 3)),
+  roadTape: defineArt("road-tape-stripes", 240, 60, (pen) => stripeTape(pen, 4)),
+  roadRing: defineArt("road-ring", 600, 600, (pen) => routeRing(pen, 6)),
+  roadRingMemorial: defineArt("road-ring-memorial", 600, 600, (pen) => routeRing(pen, 6, true)),
 };
 
 /** The pieces drawn to be stuck on with a white die-cut edge. */
-export const ROADTRIP_STICKERS: readonly (keyof typeof ROADTRIP)[] = ["camper", "camperPeach", "sunset", "heartPin", "compass", "suitcase", "map"];
+export const ROADTRIP_STICKERS: readonly (keyof typeof ROADTRIP)[] = ["roadCamper", "roadCamperPeach", "roadSunset", "roadHeartPin", "roadCompass", "roadSuitcase", "roadMap"];

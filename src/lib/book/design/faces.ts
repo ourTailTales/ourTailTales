@@ -55,6 +55,31 @@ export const FACE_IDS = [
   "alegreyaSans",
   "alegreyaSansItalic",
   "greatVibes",
+  "fredoka",
+  "borel",
+  "mynerve",
+  "nunito",
+  "nunitoItalic",
+  "nunitoHeavy",
+  "meriendaBold",
+  "dancing",
+  "itim",
+  "yeseva",
+  "grandHotel",
+  "handlee",
+  "mulish",
+  "mulishItalic",
+  "righteous",
+  "damion",
+  "courier",
+  "courierItalic",
+  "amatic",
+  "baloo",
+  "balooSemi",
+  "leckerli",
+  "playpen",
+  "shantell",
+  "shantellItalic",
 ] as const;
 
 export type FaceId = (typeof FACE_IDS)[number];
@@ -140,6 +165,36 @@ export const FACES: Record<FaceId, FaceSpec> = {
     minSize: 7.5,
   },
   greatVibes: { file: "greatVibes", css: { family: local("great-vibes"), weight: 400 }, minSize: 20 },
+  /* Sweet Dreams */
+  fredoka: { file: "fredoka", css: { family: local("fredoka"), weight: 600 }, minSize: 9, fallback: "nunitoHeavy" },
+  borel: { file: "borel", css: { family: local("borel"), weight: 400 }, minSize: 18, fallback: "nunitoHeavy" },
+  mynerve: { file: "mynerve", css: { family: local("mynerve"), weight: 400 }, minSize: 11 },
+  nunito: { file: "nunito", css: { family: local("nunito"), weight: 400 }, minSize: 7 },
+  nunitoItalic: { file: "nunitoItalic", css: { family: local("nunito-italic"), weight: 400, style: "italic" }, minSize: 7 },
+  nunitoHeavy: { file: "nunitoHeavy", css: { family: local("nunito-heavy"), weight: 800 }, minSize: 6.5 },
+  /* Lake Days */
+  meriendaBold: { file: "meriendaBold", css: { family: local("merienda-bold"), weight: 700 }, minSize: 9 },
+  dancing: { file: "dancing", css: { family: local("dancing"), weight: 600 }, minSize: 12 },
+  itim: { file: "itim", css: { family: local("itim"), weight: 400 }, minSize: 10 },
+  /* Tropical Getaway */
+  yeseva: { file: "yeseva", css: { family: local("yeseva"), weight: 400 }, minSize: 10 },
+  grandHotel: { file: "grandHotel", css: { family: local("grand-hotel"), weight: 400 }, minSize: 13 },
+  handlee: { file: "handlee", css: { family: local("handlee"), weight: 400 }, minSize: 10.5, fallback: "mulish" },
+  mulish: { file: "mulish", css: { family: local("mulish"), weight: 400 }, minSize: 7 },
+  mulishItalic: { file: "mulishItalic", css: { family: local("mulish-italic"), weight: 400, style: "italic" }, minSize: 7 },
+  /* Road Trip */
+  righteous: { file: "righteous", css: { family: local("righteous"), weight: 400 }, minSize: 9 },
+  damion: { file: "damion", css: { family: local("damion"), weight: 400 }, minSize: 13 },
+  courier: { file: "courier", css: { family: local("courier-regular"), weight: 400 }, minSize: 7.5 },
+  courierItalic: { file: "courierItalic", css: { family: local("courier-italic"), weight: 400, style: "italic" }, minSize: 7.5 },
+  amatic: { file: "amatic", css: { family: local("amatic"), weight: 700 }, minSize: 12 },
+  /* Sweet Treats */
+  baloo: { file: "baloo", css: { family: local("baloo"), weight: 800 }, minSize: 9 },
+  balooSemi: { file: "balooSemi", css: { family: local("baloo-semi"), weight: 600 }, minSize: 6.5 },
+  leckerli: { file: "leckerli", css: { family: local("leckerli"), weight: 400 }, minSize: 13, fallback: "baloo" },
+  playpen: { file: "playpen", css: { family: local("playpen"), weight: 500 }, minSize: 9.5 },
+  shantell: { file: "shantell", css: { family: local("shantell"), weight: 400 }, minSize: 7.5 },
+  shantellItalic: { file: "shantellItalic", css: { family: local("shantell-italic"), weight: 400, style: "italic" }, minSize: 7.5 },
 };
 
 /** The `--font-book-*` variables the theme faces are read from on screen. */

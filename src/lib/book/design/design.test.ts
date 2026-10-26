@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   DECORATED_THEMES,
@@ -137,6 +137,11 @@ function isFrame(shape: OrnamentShape): boolean {
 function overOrnaments(design: PageDesign): OrnamentShape[] {
   return design.over.filter((shape): shape is OrnamentShape => shape.kind === "ornament" && !isFrame(shape));
 }
+
+// Every test here is synchronous work, and fifteen themes of it run for well
+// over a minute. Hand the worker's event loop back between tests, so it can
+// answer the runner; otherwise vitest's RPC times out ("onTaskUpdate").
+afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 describe("every theme", () => {
   for (const theme of THEMES) {
@@ -391,7 +396,7 @@ describe("variety", () => {
     }
   });
 
-  it("mixes frame shapes through a book", () => {
+  it("mixes frame shapes through a book", { timeout: 30000 }, () => {
     for (const theme of DECORATED) {
       const { pages, contextFor } = book(theme);
       const shapes = new Set(pages.flatMap((page) => designPage(page, contextFor(page)).prints.map((print) => print.shape ?? "rect")));
@@ -481,19 +486,25 @@ describe("covers", () => {
 describe("choosing a theme", () => {
   const meta: BookMeta = { petName: "Biscuit", birthYear: "", deathYear: "", coverPhotoId: null };
 
-  it("offers ten, named and grouped for the picker", () => {
+  it("offers fifteen, named and grouped for the picker", () => {
     expect(THEME_OPTIONS.map((option) => option.name)).toEqual([
       "Garden Party",
       "Wildflower Meadow",
       "Cozy Winter",
       "Forget-Me-Not",
+      "Sweet Dreams",
+      "Sweet Treats",
       "Seaside Summer",
+      "Lake Days",
+      "Tropical Getaway",
       "Cozy Woodland",
       "Café in the City",
       "Desert Bloom",
+      "Road Trip",
       "Clean Classic",
       "Clean Bold",
     ]);
+    expect(THEME_OPTIONS.filter((option) => option.group === "personality").map((option) => option.id)).toEqual(["dreams", "treats"]);
     for (const option of THEME_OPTIONS) {
       expect(option.swatches.length).toBeGreaterThan(2);
       expect(option.blurb.length).toBeLessThan(90);
@@ -575,6 +586,41 @@ describe("choosing a theme", () => {
     expect(suggestTheme(meta, [at(0, "home", "A"), at(1, "home", "B"), at(2, "home", "C"), at(3, "home", "D")], { rules: [roadTrip, ...SUGGESTION_RULES] })).toEqual({ id: "desert", reason: "4 places in 4 chapters" });
     const lakeOnly = sceneRule("woodland", ["lake"], "on a lake");
     expect(suggestTheme(meta, [at(0, "lake", "Tahoe"), at(1, "home", "Home")], { rules: [lakeOnly] }).reason).toBe("1 of 2 chapters are on a lake");
+  });
+
+  it("sends lakes to Lake Days, tropical beaches to Tropical Getaway and a book of many places on a road trip", () => {
+    const at = (index: number, scene: SceneId, city: string, country = "United States") => ({ ...chapterAt(index, scene, city), places: [{ city, region: "", country }] });
+    expect(suggestTheme(meta, [at(0, "lake", "Lake Tahoe"), at(1, "lake", "Clear Lake"), at(2, "home", "Home")])).toEqual({ id: "lake", reason: "2 of 3 chapters are at the lake or the river" });
+    // Lakes and beaches in equal measure stay by the sea.
+    expect(suggestTheme(meta, [at(0, "lake", "Lake Tahoe"), at(1, "beach", "Cannon Beach"), at(2, "home", "Home")]).id).toBe("seaside");
+    expect(suggestTheme(meta, [at(0, "beach", "Kaanapali", "Hawaii"), at(1, "beach", "Poipu", "Kauai"), at(2, "home", "Home")])).toEqual({
+      id: "tropical",
+      reason: "2 of 3 chapters are somewhere sunny and tropical",
+    });
+    // One warm holiday does not make a book of trails tropical.
+    expect(suggestTheme(meta, [at(0, "mountains", "Mount Hood"), at(1, "forest", "Olympic"), at(2, "beach", "Kaanapali", "Hawaii")]).id).toBe("woodland");
+    const trip = [at(0, "beach", "Big Sur"), at(1, "mountains", "Yosemite"), at(2, "city", "Portland"), at(3, "desert", "Moab"), at(4, "park", "Boise")];
+    expect(suggestTheme(meta, trip)).toEqual({ id: "roadtrip", reason: "5 different places, one very good traveller" });
+    // Never the open road for a book of remembering.
+    expect(suggestTheme({ ...meta, stillHere: false }, trip).id).toBe("forgetmenot");
+  });
+
+  it("suits a sleepy pet to Sweet Dreams and a zoomy one to Sweet Treats, never Treats in memory", () => {
+    const withVibe = (personality: "cozy" | "playful" | "gentle" | "goofy" | "regal", energy: "calm" | "lively", suggestedTheme?: "garden" | "woodland") => ({
+      ...meta,
+      species: "dog",
+      petProfile: { appearance: "", accessories: [], motifs: [], palettes: [], vibe: { personality, energy, ...(suggestedTheme ? { suggestedTheme } : {}) } },
+    });
+    const home = [chapterAt(0, "home"), chapterAt(1, "home")];
+    expect(suggestTheme(withVibe("cozy", "calm"), home)).toEqual({ id: "dreams", reason: "Made for a calm, cuddly dog" });
+    expect(suggestTheme(withVibe("gentle", "calm", "garden"), home).id).toBe("dreams");
+    expect(suggestTheme(withVibe("playful", "lively"), home)).toEqual({ id: "treats", reason: "Made for a playful, happy dog" });
+    expect(suggestTheme(withVibe("goofy", "lively"), home).id).toBe("treats");
+    expect(suggestTheme(withVibe("regal", "calm"), home).id).toBe("garden");
+    // The AI's own pick still wins over the mood, and the places over both.
+    expect(suggestTheme(withVibe("playful", "lively", "woodland"), home).id).toBe("woodland");
+    expect(suggestTheme(withVibe("playful", "lively"), [chapterAt(0, "snow"), chapterAt(1, "snow")]).id).toBe("winter");
+    expect(suggestTheme({ ...withVibe("playful", "lively"), stillHere: false }, home).id).toBe("forgetmenot");
   });
 
   it("keeps the old designs' books looking as they did", () => {

@@ -30,11 +30,7 @@ function disc(cx: number, cy: number, r: number): string {
   return `M${f(cx + r)} ${f(cy)} A${f(r)} ${f(r)} 0 1 1 ${f(cx - r)} ${f(cy)} A${f(r)} ${f(r)} 0 1 1 ${f(cx + r)} ${f(cy)}Z`;
 }
 
-/**
- * A polygon cut to a convex outline (Sutherland–Hodgman). Used instead of a
- * clip for stripes on a sticker: the die-cut edge follows every filled shape,
- * clipped or not, so a stripe must not reach past the piece's outline.
- */
+/** A polygon cut to a convex outline (Sutherland–Hodgman): stripes cut to a party hat. */
 export function clipToConvex(polygon: readonly Point[], convex: readonly Point[]): Point[] {
   let out: Point[] = [...polygon];
   const sign = Math.sign(
@@ -546,6 +542,8 @@ export function doily(pen: Pen): void {
   const d = `${smoothPath(edge, true, 1)}${holes}`;
   pen.at(1.5, 2.5, 0, () => pen.path(d, { fill: "#28323c", op: 0.1 }));
   pen.path(d, { fill: "white" });
+  // A blush of pink in the middle, so the lace reads against cream paper.
+  pen.circle(100, 100, 58, { fill: "petalLight", op: 0.55 });
   pen.circle(100, 100, 58, { stroke: "petal", sop: 0.6, width: 1.4, dash: [3, 4], cap: "round" });
   pen.circle(100, 100, 88, { stroke: "edge", sop: 0.7, width: 1 });
 }
@@ -648,34 +646,34 @@ export function treatsWreath(pen: Pen, seed = 1, memorial = false): void {
 /* ------------------------------ the library ------------------------------ */
 
 export const TREATS = {
-  cupcake: defineArt("treats-cupcake", 100, 130, (pen) => cupcake(pen)),
-  cupcakeMint: defineArt("treats-cupcake-mint", 100, 130, (pen) => cupcake(pen, "leafLight", "leaf", "petal")),
-  boneCookie: defineArt("treats-bone-cookie", 140, 80, (pen) => boneCookie(pen)),
-  pawCookie: defineArt("treats-paw-cookie", 100, 100, (pen) => pawCookie(pen)),
-  donut: defineArt("treats-donut", 100, 100, (pen) => donut(pen)),
-  lollipop: defineArt("treats-lollipop", 90, 150, (pen) => lollipop(pen)),
-  iceCream: defineArt("treats-ice-cream", 90, 150, (pen) => iceCream(pen)),
-  macarons: defineArt("treats-macarons", 130, 110, (pen) => macarons(pen)),
-  balloons: defineArt("treats-balloons", 120, 190, (pen) => balloons(pen)),
-  balloonDog: defineArt("treats-balloon-dog", 150, 120, (pen) => balloonDog(pen)),
-  partyHat: defineArt("treats-party-hat", 100, 130, (pen) => partyHat(pen)),
-  gift: defineArt("treats-gift", 110, 110, (pen) => gift(pen)),
-  sprinkles: defineArt("treats-sprinkles", 140, 100, (pen) => sprinkles(pen, 5)),
-  confetti: defineArt("treats-confetti", 160, 120, (pen) => confetti(pen, 3)),
-  streamers: defineArt("treats-streamers", 200, 160, (pen) => streamers(pen)),
-  cakeHero: defineArt("treats-cake-hero", 300, 280, (pen) => cakeHero(pen)),
-  cakeMemorial: defineArt("treats-cake-memorial", 300, 280, (pen) => cakeHero(pen, true)),
-  bunting: defineArt("treats-bunting", 600, 130, (pen) => bunting(pen, 2)),
-  dripBand: defineArt("treats-drip-band", 1200, 170, (pen) => dripBand(pen, 4)),
-  doily: defineArt("treats-doily", 200, 200, (pen) => doily(pen)),
-  tape: defineArt("treats-tape-sprinkles", 240, 60, (pen) => sprinkleTape(pen, 6)),
-  corner: defineArt("treats-corner", 400, 400, (pen) => treatsCorner(pen, 3)),
-  cornerMemorial: defineArt("treats-corner-memorial", 400, 400, (pen) => treatsCorner(pen, 3, true)),
-  wreath: defineArt("treats-wreath", 600, 600, (pen) => treatsWreath(pen, 5)),
-  wreathMemorial: defineArt("treats-wreath-memorial", 600, 600, (pen) => treatsWreath(pen, 5, true)),
+  treatsCupcake: defineArt("treats-cupcake", 100, 130, (pen) => cupcake(pen)),
+  treatsCupcakeMint: defineArt("treats-cupcake-mint", 100, 130, (pen) => cupcake(pen, "leafLight", "leaf", "petal")),
+  treatsBoneCookie: defineArt("treats-bone-cookie", 140, 80, (pen) => boneCookie(pen)),
+  treatsPawCookie: defineArt("treats-paw-cookie", 100, 100, (pen) => pawCookie(pen)),
+  treatsDonut: defineArt("treats-donut", 100, 100, (pen) => donut(pen)),
+  treatsLollipop: defineArt("treats-lollipop", 90, 150, (pen) => lollipop(pen)),
+  treatsIceCream: defineArt("treats-ice-cream", 90, 150, (pen) => iceCream(pen)),
+  treatsMacarons: defineArt("treats-macarons", 130, 110, (pen) => macarons(pen)),
+  treatsBalloons: defineArt("treats-balloons", 120, 190, (pen) => balloons(pen)),
+  treatsBalloonDog: defineArt("treats-balloon-dog", 150, 120, (pen) => balloonDog(pen)),
+  treatsPartyHat: defineArt("treats-party-hat", 100, 130, (pen) => partyHat(pen)),
+  treatsGift: defineArt("treats-gift", 110, 110, (pen) => gift(pen)),
+  treatsSprinkles: defineArt("treats-sprinkles", 140, 100, (pen) => sprinkles(pen, 5)),
+  treatsConfetti: defineArt("treats-confetti", 160, 120, (pen) => confetti(pen, 3)),
+  treatsStreamers: defineArt("treats-streamers", 200, 160, (pen) => streamers(pen)),
+  treatsCakeHero: defineArt("treats-cake-hero", 300, 280, (pen) => cakeHero(pen)),
+  treatsCakeMemorial: defineArt("treats-cake-memorial", 300, 280, (pen) => cakeHero(pen, true)),
+  treatsBunting: defineArt("treats-bunting", 600, 130, (pen) => bunting(pen, 2)),
+  treatsDripBand: defineArt("treats-drip-band", 1200, 170, (pen) => dripBand(pen, 4)),
+  treatsDoily: defineArt("treats-doily", 200, 200, (pen) => doily(pen), { textBoxes: { label: { x: 56, y: 62, w: 88, h: 76 } } }),
+  treatsTape: defineArt("treats-tape-sprinkles", 240, 60, (pen) => sprinkleTape(pen, 6)),
+  treatsCorner: defineArt("treats-corner", 400, 400, (pen) => treatsCorner(pen, 3)),
+  treatsCornerMemorial: defineArt("treats-corner-memorial", 400, 400, (pen) => treatsCorner(pen, 3, true)),
+  treatsWreath: defineArt("treats-wreath", 600, 600, (pen) => treatsWreath(pen, 5)),
+  treatsWreathMemorial: defineArt("treats-wreath-memorial", 600, 600, (pen) => treatsWreath(pen, 5, true)),
 };
 
 /** The pieces drawn to be stuck on with a white die-cut edge. */
 export const TREATS_STICKERS: readonly (keyof typeof TREATS)[] = [
-  "cupcake", "boneCookie", "pawCookie", "donut", "lollipop", "iceCream", "macarons", "balloonDog", "partyHat", "gift",
+  "treatsCupcake", "treatsBoneCookie", "treatsPawCookie", "treatsDonut", "treatsLollipop", "treatsIceCream", "treatsMacarons", "treatsBalloonDog", "treatsPartyHat", "treatsGift",
 ];

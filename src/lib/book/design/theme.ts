@@ -1,6 +1,6 @@
 import { seasonOfMonth, type Season } from "@/lib/geo";
 import type { BookMeta, Chapter, DesignId, PlaceLabel } from "@/types/book";
-import { SCENE_IDS, type SceneId, type ThemeId } from "@/types/theme";
+import { SCENE_IDS, type Personality, type SceneId, type ThemeId } from "@/types/theme";
 
 /**
  * Which look a book is in, and what each of its chapters is about.
@@ -18,10 +18,11 @@ import { SCENE_IDS, type SceneId, type ThemeId } from "@/types/theme";
 export type { Season } from "@/lib/geo";
 
 /** How the picker groups the themes, in the order it shows the groups. */
-export type ThemeGroup = "florals" | "places" | "simple";
+export type ThemeGroup = "florals" | "personality" | "places" | "simple";
 
 export const THEME_GROUPS: readonly { id: ThemeGroup; label: string }[] = [
   { id: "florals", label: "Florals & seasons" },
+  { id: "personality", label: "Just like them" },
   { id: "places", label: "Places we've been" },
   { id: "simple", label: "Simple" },
 ];
@@ -66,10 +67,38 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
     group: "florals",
   },
   {
+    id: "dreams",
+    name: "Sweet Dreams",
+    blurb: "Moons, puffy clouds and soft stars, for nappers and cuddlers.",
+    swatches: ["#F8F5FC", "#6C5BA8", "#C8B6EA", "#B0BEF0", "#F8E3A3"],
+    group: "personality",
+  },
+  {
+    id: "treats",
+    name: "Sweet Treats",
+    blurb: "Cupcakes, sprinkles, balloons and bunting. Pure joy.",
+    swatches: ["#FFF9F5", "#AE3A6A", "#F59BB8", "#9EDCC6", "#F7E07A"],
+    group: "personality",
+  },
+  {
     id: "seaside",
     name: "Seaside Summer",
     blurb: "Shells, sea grass and postcards, for a pet who loves the water.",
     swatches: ["#FBF5EC", "#1D3F49", "#E0806C", "#A9DCCF", "#F6CB72"],
+    group: "places",
+  },
+  {
+    id: "lake",
+    name: "Lake Days",
+    blurb: "Dragonflies, cattails, lily pads and a red canoe.",
+    swatches: ["#FAF7EE", "#2F6F86", "#87A97E", "#9CCBE0", "#F5CF5F"],
+    group: "places",
+  },
+  {
+    id: "tropical",
+    name: "Tropical Getaway",
+    blurb: "Hibiscus, palms, pineapples and a flamingo float.",
+    swatches: ["#FFF8F0", "#B23A52", "#F4876F", "#7AD3CB", "#F9C74F"],
     group: "places",
   },
   {
@@ -89,8 +118,15 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
   {
     id: "desert",
     name: "Desert Bloom",
-    blurb: "Flowering cacti, a big soft sun and road-trip signs.",
+    blurb: "Flowering cacti, red mesas, a big soft sun and hummingbirds.",
     swatches: ["#FCF4EA", "#B9573A", "#F3B79A", "#98AE8A", "#F2C462"],
+    group: "places",
+  },
+  {
+    id: "roadtrip",
+    name: "Road Trip",
+    blurb: "A camper van, folded maps and a 70s sunset, for the well travelled.",
+    swatches: ["#FBF5E8", "#A9472B", "#E8B04B", "#2F8C8C", "#F0E0C4"],
     group: "places",
   },
   {
@@ -116,7 +152,21 @@ export function isThemeId(value: unknown): value is ThemeId {
 }
 
 /** The scrapbook themes — the ones with ornaments, and the ones the book picks between itself. */
-export const DECORATED_THEMES: readonly ThemeId[] = ["garden", "seaside", "woodland", "meadow", "winter", "cafe", "desert", "forgetmenot"];
+export const DECORATED_THEMES: readonly ThemeId[] = [
+  "garden",
+  "seaside",
+  "woodland",
+  "meadow",
+  "winter",
+  "cafe",
+  "desert",
+  "forgetmenot",
+  "dreams",
+  "lake",
+  "tropical",
+  "roadtrip",
+  "treats",
+];
 
 export function isDecorated(theme: ThemeId): boolean {
   return theme !== "classic" && theme !== "bold";
@@ -272,12 +322,51 @@ export function sceneRule(id: ThemeId, scenes: readonly SceneId[], where: string
  * point nowhere — they are Garden Party's, which is where a book lands when
  * nothing else claims it.
  *
- * Later themes add their own rules here: a lake theme would claim `lake`
- * and leave Seaside the beach; a tropical one would claim
- * `tropicalBeaches`; a road trip would claim a book of many `places`.
+ * Lake Days claims the lakes and rivers and leaves Seaside the beaches (a
+ * book of both, the beaches outnumbering the lakes, is still Seaside's);
+ * Tropical Getaway claims beaches somewhere warm, ahead of Seaside; Road
+ * Trip claims a book of many places where no one kind of place has half
+ * of it.
  */
 export const SUGGESTION_RULES: SuggestionRule[] = [
-  sceneRule("seaside", ["beach", "lake"], "by the water"),
+  {
+    id: "seaside",
+    claim: (signals) => {
+      const { beach, lake } = signals.scenes;
+      // A book mostly of lakes is Lake Days'.
+      if (lake > beach) return null;
+      const count = beach + lake;
+      return count > 0 ? { count, reason: countReason(count, signals.total, "by the water") } : null;
+    },
+  },
+  {
+    id: "lake",
+    claim: (signals) => {
+      const { beach, lake } = signals.scenes;
+      if (lake === 0 || beach >= lake) return null;
+      const count = lake + beach;
+      return { count, reason: countReason(count, signals.total, lake === count ? "at the lake or the river" : "by the water") };
+    },
+  },
+  {
+    id: "tropical",
+    claim: (signals) => {
+      const warm = signals.tropicalBeaches;
+      const water = signals.scenes.beach + signals.scenes.lake;
+      // Somewhere tropical for at least half the time by the water, and half the book.
+      if (warm === 0 || warm * 2 < water || warm * 2 < signals.total) return null;
+      return { count: warm, reason: countReason(warm, signals.total, "somewhere sunny and tropical"), strong: true };
+    },
+  },
+  {
+    id: "roadtrip",
+    claim: (signals) => {
+      const places = signals.places;
+      const biggest = Math.max(...Object.entries(signals.scenes).filter(([scene]) => scene !== "mixed").map(([, count]) => count));
+      if (places < 4 || biggest * 2 >= signals.total) return null;
+      return { count: places, reason: `${places} different places, one very good traveller`, strong: true };
+    },
+  },
   sceneRule("woodland", ["mountains", "forest"], "in the mountains or the woods"),
   sceneRule("winter", ["snow"], "in the snow"),
   sceneRule("desert", ["desert"], "in the desert"),
@@ -324,20 +413,42 @@ export function suggestTheme(
   chapters: readonly Chapter[],
   options: { latitudeOf?: (chapter: Chapter) => number | null | undefined; rules?: readonly SuggestionRule[] } = {},
 ): { id: ThemeId; reason: string } {
-  const place = placeTheme(placeSignals(chapters, options), options.rules ?? SUGGESTION_RULES);
+  const found = placeTheme(placeSignals(chapters, options), options.rules ?? SUGGESTION_RULES);
   if (meta.stillHere === false) {
+    // Never the party or the open road for a book of remembering.
+    const place = found && !CHEERFUL_ONLY.has(found.id) ? found : null;
     const strong = place && chapters.length >= 2 && place.count * 3 >= chapters.length * 2;
     if (strong) return { id: place.id, reason: place.reason };
     const name = meta.petName.trim();
     return { id: "forgetmenot", reason: `A gentle look for remembering ${name || "them"}` };
   }
-  if (place) return { id: place.id, reason: place.reason };
+  if (found) return { id: found.id, reason: found.reason };
   const vibe = meta.petProfile?.vibe;
+  const species = meta.species?.trim() || "pet";
   const suggested = vibe?.suggestedTheme;
-  if (suggested && isDecorated(suggested)) {
-    return { id: suggested, reason: `It suits a ${vibe.personality} ${meta.species?.trim() || "pet"}` };
+  // The AI's own pick, unless it only said the default.
+  if (suggested && isDecorated(suggested) && suggested !== "garden") {
+    return { id: suggested, reason: `It suits a ${vibe.personality} ${species}` };
   }
+  const mood = vibe ? moodTheme(vibe.personality, vibe.energy) : null;
+  if (mood === "dreams") return { id: "dreams", reason: `Made for a calm, cuddly ${species}` };
+  if (mood === "treats") return { id: "treats", reason: `Made for a playful, happy ${species}` };
   return { id: "garden", reason: "Soft florals suit almost every book" };
+}
+
+/** Themes too festive for a book about a pet who has died: never suggested for one. */
+const CHEERFUL_ONLY: ReadonlySet<ThemeId> = new Set<ThemeId>(["treats", "roadtrip"]);
+
+/**
+ * The theme a pet's character points to when its places point nowhere: the
+ * sleepy and the cuddly to Sweet Dreams, the playful and the goofy, full of
+ * beans, to Sweet Treats.
+ */
+export function moodTheme(personality: Personality, energy: "calm" | "lively"): ThemeId | null {
+  if (energy === "calm" && (personality === "cozy" || personality === "gentle" || personality === "sweet")) return "dreams";
+  if (personality === "cozy") return "dreams";
+  if (energy === "lively" && (personality === "playful" || personality === "goofy")) return "treats";
+  return null;
 }
 
 /**

@@ -19,7 +19,11 @@
  * book uses with fontTools' `varLib.instancer`, so the PDF embeds exactly the
  * outlines the screen draws. Lora and Quicksand reserve their names under the
  * OFL, so theirs are the upstream projects' own static files rather than
- * instances made here, and nothing with a Reserved Font Name is subset.
+ * instances made here, and nothing with a Reserved Font Name is subset:
+ * Dancing Script, Yeseva One, Grand Hotel, Handlee, Righteous and Leckerli
+ * One are the upstream files as published. Faces with no reserved name that
+ * came with whole other scripts or axes (Mynerve, Itim, Borel, Baloo 2,
+ * Playpen Sans, Shantell Sans) are pinned to one instance and cut to Latin.
  */
 export const FONT_FILES = {
   hand: "Caveat-SemiBold.ttf",
@@ -75,6 +79,35 @@ export const FONT_FILES = {
   alegreyaSansItalic: "AlegreyaSans-Italic.ttf",
   /* Forget-Me-Not */
   greatVibes: "GreatVibes-Regular.ttf",
+  /* Sweet Dreams */
+  fredoka: "Fredoka-SemiBold.ttf",
+  borel: "Borel-Regular.ttf",
+  mynerve: "Mynerve-Regular.ttf",
+  nunito: "Nunito-Regular.ttf",
+  nunitoItalic: "Nunito-Italic.ttf",
+  nunitoHeavy: "Nunito-ExtraBold.ttf",
+  /* Lake Days (with Merienda Bold, above) */
+  dancing: "DancingScript-SemiBold.ttf",
+  itim: "Itim-Regular.ttf",
+  /* Tropical Getaway */
+  yeseva: "YesevaOne-Regular.ttf",
+  grandHotel: "GrandHotel-Regular.ttf",
+  handlee: "Handlee-Regular.ttf",
+  mulish: "Mulish-Regular.ttf",
+  mulishItalic: "Mulish-Italic.ttf",
+  /* Road Trip */
+  righteous: "Righteous-Regular.ttf",
+  damion: "Damion-Regular.ttf",
+  courier: "CourierPrime-Regular.ttf",
+  courierItalic: "CourierPrime-Italic.ttf",
+  amatic: "AmaticSC-Bold.ttf",
+  /* Sweet Treats */
+  baloo: "Baloo2-ExtraBold.ttf",
+  balooSemi: "Baloo2-SemiBold.ttf",
+  leckerli: "LeckerliOne-Regular.ttf",
+  playpen: "PlaypenSans-Medium.ttf",
+  shantell: "ShantellSans-Regular.ttf",
+  shantellItalic: "ShantellSans-Italic.ttf",
 } as const;
 
 export type FontRoleName = keyof typeof FONT_FILES;

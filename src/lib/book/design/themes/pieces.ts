@@ -27,7 +27,7 @@ import {
   type Tape,
   type TextBlock,
 } from "@/lib/book/design/primitives";
-import { layoutTextBlock, measure } from "@/lib/book/design/text";
+import { faceFor, layoutTextBlock, measure } from "@/lib/book/design/text";
 import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
 import type { CardStyle, ThemeStyle } from "@/lib/book/design/themes/styles";
 import type { Orientation } from "@/types/photo";
@@ -213,7 +213,7 @@ export function themedPrint(args: {
     captionFont: args.style.fonts.hand,
     captionColor: args.style.colors.inkSoft,
     captionSize: Math.min(toPt(bottom) * 0.42, args.style.handSize * 1.25),
-    tapes: args.tape === "none" ? [] : tapesFor(base, args.random, args.style, args.tape),
+    tapes: args.tape === "none" ? [] : tapesFor(base, args.random, args.style, ROUND.has(shape) ? "top" : args.tape),
     ...(shape !== "rect" ? { shape } : {}),
     ...(shape === "rounded" ? { radius: 0.016 } : {}),
     ...focusFor(args.context, args.photoId, aspect),
@@ -412,16 +412,25 @@ export function noteCard(args: {
   if (look.keyline) {
     under.push({ kind: "path", ...card, w: card.w - fromPt(8), h: card.h - fromPt(8), d: rectPath(w - 8, h - 8), stroke: { color: colors.ink, width: 0.7, opacity: 0.8 } });
   }
+  // A card under a label bar is taped across one top corner, so the tape
+  // holds the card without lying over the label; the label moves aside.
+  const corner = look.header ? (random() < 0.5 ? -1 : 1) : 0;
+  const cornerRoom = fromPt(24);
   if (look.header) {
     const bar = rotateAround(card.cx, card.cy, 0, -card.h / 2 + fromPt(header / 2), rotation);
     under.push({ kind: "path", cx: bar.x, cy: bar.y, w: card.w, h: fromPt(header), rotation, d: rectPath(w, header), fill: colors.deep });
-    const label = args.place ? `${look.header} · ${args.place}` : look.header;
+    // The place joins the label when it fits at a readable size; a long one
+    // leaves the label to say just what the card is.
+    const room = toPt(card.w - pad * 2 - cornerRoom);
+    const full = (args.place ? `${look.header} · ${args.place}` : look.header).toUpperCase();
+    const label = measure(full, faceFor(fonts.label, full), 7, 1.6) <= room ? full : look.header.toUpperCase();
     const line = lineAt({
       baseline: 0,
-      w: card.w - pad * 2,
-      paragraph: { text: label.toUpperCase(), font: fonts.label, size: 8, tracking: 1.6, color: colors.card, shrinkTo: 6.5 },
+      w: card.w - pad * 2 - cornerRoom,
+      paragraph: { text: label, font: fonts.label, size: 8, tracking: 1.6, color: colors.card, shrinkTo: 6.5 },
     });
-    texts.push({ ...line, x: bar.x - line.w / 2, y: bar.y - line.h / 2 + fromPt(0.6), rotation });
+    const at = rotateAround(card.cx, card.cy, (-corner * cornerRoom) / 2, -card.h / 2 + fromPt(header / 2), rotation);
+    texts.push({ ...line, x: at.x - line.w / 2, y: at.y - line.h / 2 + fromPt(0.6), rotation });
   }
   if (postcard && written) {
     const stampAt = rotateAround(card.cx, card.cy, card.w / 2 - fromPt(32), -card.h / 2 + fromPt(36), rotation);
@@ -436,15 +445,17 @@ export function noteCard(args: {
     });
   }
 
-  const tapeAt = rotateAround(card.cx, card.cy, between(random, -0.16, 0.16) * card.w, -card.h / 2, rotation);
+  const tapeAt = corner
+    ? rotateAround(card.cx, card.cy, corner * (card.w / 2 - fromPt(7)), -card.h / 2 + fromPt(6), rotation)
+    : rotateAround(card.cx, card.cy, between(random, -0.16, 0.16) * card.w, -card.h / 2, rotation);
   const roll = pick(random, style.tapes);
   over.push({
     kind: "tape",
     cx: tapeAt.x,
     cy: tapeAt.y,
-    w: Math.min(Math.max(card.w * 0.32, 0.07), 0.13),
+    w: corner ? Math.min(Math.max(card.w * 0.24, 0.06), 0.08) : Math.min(Math.max(card.w * 0.32, 0.07), 0.13),
     h: 0.028,
-    rotation: rotation + between(random, -7, 7),
+    rotation: rotation + (corner ? corner * between(random, 38, 46) : between(random, -7, 7)),
     color: roll.color,
     opacity: 0.85,
     pattern: { id: roll.pattern, ink: "#ffffff" },

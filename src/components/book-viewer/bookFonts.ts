@@ -296,6 +296,231 @@ const bookGreatVibes = localFont({
   adjustFontFallback: false,
 });
 
+const bookFredoka = localFont({
+  src: "../../../public/fonts/Fredoka-SemiBold.ttf",
+  variable: "--font-book-fredoka",
+  weight: "600",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookBorel = localFont({
+  src: "../../../public/fonts/Borel-Regular.ttf",
+  variable: "--font-book-borel",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookMynerve = localFont({
+  src: "../../../public/fonts/Mynerve-Regular.ttf",
+  variable: "--font-book-mynerve",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookNunito = localFont({
+  src: "../../../public/fonts/Nunito-Regular.ttf",
+  variable: "--font-book-nunito",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookNunitoItalic = localFont({
+  src: "../../../public/fonts/Nunito-Italic.ttf",
+  variable: "--font-book-nunito-italic",
+  weight: "400",
+  style: "italic",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookNunitoHeavy = localFont({
+  src: "../../../public/fonts/Nunito-ExtraBold.ttf",
+  variable: "--font-book-nunito-heavy",
+  weight: "800",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookMeriendaBold = localFont({
+  src: "../../../public/fonts/Merienda-Bold.ttf",
+  variable: "--font-book-merienda-bold",
+  weight: "700",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookDancing = localFont({
+  src: "../../../public/fonts/DancingScript-SemiBold.ttf",
+  variable: "--font-book-dancing",
+  weight: "600",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookItim = localFont({
+  src: "../../../public/fonts/Itim-Regular.ttf",
+  variable: "--font-book-itim",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookYeseva = localFont({
+  src: "../../../public/fonts/YesevaOne-Regular.ttf",
+  variable: "--font-book-yeseva",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookGrandHotel = localFont({
+  src: "../../../public/fonts/GrandHotel-Regular.ttf",
+  variable: "--font-book-grand-hotel",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookHandlee = localFont({
+  src: "../../../public/fonts/Handlee-Regular.ttf",
+  variable: "--font-book-handlee",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookMulish = localFont({
+  src: "../../../public/fonts/Mulish-Regular.ttf",
+  variable: "--font-book-mulish",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookMulishItalic = localFont({
+  src: "../../../public/fonts/Mulish-Italic.ttf",
+  variable: "--font-book-mulish-italic",
+  weight: "400",
+  style: "italic",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookRighteous = localFont({
+  src: "../../../public/fonts/Righteous-Regular.ttf",
+  variable: "--font-book-righteous",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookDamion = localFont({
+  src: "../../../public/fonts/Damion-Regular.ttf",
+  variable: "--font-book-damion",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookCourierRegular = localFont({
+  src: "../../../public/fonts/CourierPrime-Regular.ttf",
+  variable: "--font-book-courier-regular",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookCourierItalic = localFont({
+  src: "../../../public/fonts/CourierPrime-Italic.ttf",
+  variable: "--font-book-courier-italic",
+  weight: "400",
+  style: "italic",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookAmatic = localFont({
+  src: "../../../public/fonts/AmaticSC-Bold.ttf",
+  variable: "--font-book-amatic",
+  weight: "700",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookBaloo = localFont({
+  src: "../../../public/fonts/Baloo2-ExtraBold.ttf",
+  variable: "--font-book-baloo",
+  weight: "800",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookBalooSemi = localFont({
+  src: "../../../public/fonts/Baloo2-SemiBold.ttf",
+  variable: "--font-book-baloo-semi",
+  weight: "600",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookLeckerli = localFont({
+  src: "../../../public/fonts/LeckerliOne-Regular.ttf",
+  variable: "--font-book-leckerli",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookPlaypen = localFont({
+  src: "../../../public/fonts/PlaypenSans-Medium.ttf",
+  variable: "--font-book-playpen",
+  weight: "500",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookShantell = localFont({
+  src: "../../../public/fonts/ShantellSans-Regular.ttf",
+  variable: "--font-book-shantell",
+  weight: "400",
+  style: "normal",
+  preload: false,
+  adjustFontFallback: false,
+});
+
+const bookShantellItalic = localFont({
+  src: "../../../public/fonts/ShantellSans-Italic.ttf",
+  variable: "--font-book-shantell-italic",
+  weight: "400",
+  style: "italic",
+  preload: false,
+  adjustFontFallback: false,
+});
+
 /** Every theme face's variable class, for `<html>`. */
 export const bookFontVariables = [
   bookFraunces.variable,
@@ -329,4 +554,29 @@ export const bookFontVariables = [
   bookAlegreyaSans.variable,
   bookAlegreyaSansItalic.variable,
   bookGreatVibes.variable,
+  bookFredoka.variable,
+  bookBorel.variable,
+  bookMynerve.variable,
+  bookNunito.variable,
+  bookNunitoItalic.variable,
+  bookNunitoHeavy.variable,
+  bookMeriendaBold.variable,
+  bookDancing.variable,
+  bookItim.variable,
+  bookYeseva.variable,
+  bookGrandHotel.variable,
+  bookHandlee.variable,
+  bookMulish.variable,
+  bookMulishItalic.variable,
+  bookRighteous.variable,
+  bookDamion.variable,
+  bookCourierRegular.variable,
+  bookCourierItalic.variable,
+  bookAmatic.variable,
+  bookBaloo.variable,
+  bookBalooSemi.variable,
+  bookLeckerli.variable,
+  bookPlaypen.variable,
+  bookShantell.variable,
+  bookShantellItalic.variable,
 ].join(" ");

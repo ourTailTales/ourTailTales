@@ -48,7 +48,10 @@ export type KitItem = {
   scenes?: readonly SceneId[];
   /** Places it would look wrong in — shells in the mountains, cacti in a forest. */
   away?: readonly SceneId[];
-  /** For a band: the edge it runs along. Otherwise the edge of the corner it was asked for. */
+  /**
+   * For a band: the edge it runs along. For a corner piece: the only edge
+   * whose corners it goes in, kept upright there (a sky belongs at the top).
+   */
   edge?: "top" | "bottom";
 };
 

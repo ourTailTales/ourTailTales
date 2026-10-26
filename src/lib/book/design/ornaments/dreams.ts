@@ -57,16 +57,6 @@ export function inset(pen: Pen, x: number, y: number, s: number, dx: number, dy:
   pen.with(multiply(translate(x + dx, y + dy), multiply(scale(s), translate(-x, -y))), body);
 }
 
-/**
- * An invisible silhouette for the sticker's die-cut edge. `stickerBacking`
- * builds the white edge from filled shapes only, so a piece drawn in strokes
- * (a Z, a mug handle) lays one of these under them: zero fill opacity, so it
- * prints nothing itself, but the edge follows it.
- */
-export function dieCut(pen: Pen, d: string): void {
-  pen.path(d, { fill: "white", op: 0 });
-}
-
 /** A crescent: a circle of radius R with a circle of radius r at (cx + ox, cy + oy) taken out of it. */
 export function crescentPath(cx: number, cy: number, R: number, ox: number, oy: number, r: number): string {
   const d = Math.hypot(ox, oy);
@@ -387,7 +377,6 @@ export function pillow(pen: Pen): void {
 export function mug(pen: Pen): void {
   pen.ellipse(58, 110, 48, 9, { fill: "blue", stroke: "blueDeep", sop: 0.45, width: 1.8 });
   pen.ellipse(58, 108, 30, 4.5, { fill: "blueDeep", op: 0.3 });
-  dieCut(pen, "M88 52 C118 48 122 100 86 102Z");
   pen.path("M90 58 C112 56 114 92 88 96", { stroke: "lilacDeep", width: 11, cap: "round" });
   pen.path("M90 58 C112 56 114 92 88 96", { stroke: "lilac", width: 6.5, cap: "round" });
   const body = "M24 44 L27 98 C27 106 34 110 42 110 L74 110 C82 110 89 106 89 98 L92 44Z";
@@ -440,8 +429,6 @@ export function sheep(pen: Pen): void {
 /** Three puffy Z's drifting up and to the right, in a 100 box. */
 export function zzz(pen: Pen): void {
   const z = (x: number, y: number, s: number) => {
-    const m = s * 0.12;
-    dieCut(pen, `M${f(x - m)} ${f(y - m)} H${f(x + s + m)} V${f(y + s + m)} H${f(x - m)}Z`);
     const d = `M${f(x)} ${f(y)} L${f(x + s)} ${f(y)} L${f(x)} ${f(y + s)} L${f(x + s)} ${f(y + s)}`;
     pen.path(d, { stroke: "lilacDeep", width: s * 0.36, cap: "round", join: "round" });
     pen.path(d, { stroke: "lilac", width: s * 0.22, cap: "round", join: "round" });
@@ -737,35 +724,35 @@ export function moonHero(pen: Pen, seed = 1): void {
 /* ------------------------------ the library ------------------------------ */
 
 export const DREAMS = {
-  sleepyMoon: defineArt("dreams-sleepy-moon", 100, 100, (pen) => {
+  dreamsSleepyMoon: defineArt("dreams-sleepy-moon", 100, 100, (pen) => {
     moon(pen, 54, 50, 40, { face: true, turn: -10 });
     puffyStar(pen, 78, 30, 9, 12);
   }),
-  moonAndStars: defineArt("dreams-moon-stars", 100, 100, (pen) => moonAndStars(pen)),
-  star: defineArt("dreams-star", 100, 100, (pen) => puffyStar(pen, 50, 53, 40, -6)),
-  twinkles: defineArt("dreams-twinkles", 120, 120, (pen) => {
+  dreamsMoonAndStars: defineArt("dreams-moon-stars", 100, 100, (pen) => moonAndStars(pen)),
+  dreamsStar: defineArt("dreams-star", 100, 100, (pen) => puffyStar(pen, 50, 53, 40, -6)),
+  dreamsTwinkles: defineArt("dreams-twinkles", 120, 120, (pen) => {
     twinkle(pen, 44, 52, 34);
     twinkle(pen, 92, 24, 14, "lilacDeep", false);
     twinkle(pen, 90, 92, 11, "gold", false);
     pen.circle(20, 100, 3, { fill: "lilac" });
     pen.circle(104, 58, 2.4, { fill: "gold" });
   }),
-  constellation: defineArt("dreams-constellation", 200, 140, (pen) => constellation(pen)),
-  shootingStar: defineArt("dreams-shooting-star", 200, 100, (pen) => shootingStar(pen)),
-  cloud: defineArt("dreams-cloud", 160, 100, (pen) => cloud(pen, 80, 56, 150, 3)),
-  cloudPeri: defineArt("dreams-cloud-periwinkle", 160, 100, (pen) => cloud(pen, 80, 56, 150, 8, { belly: "blue", edge: "blueDeep" })),
-  starJar: defineArt("dreams-star-jar", 100, 140, (pen) => starJar(pen)),
-  pillow: defineArt("dreams-pillow", 160, 120, (pen) => pillow(pen)),
-  mug: defineArt("dreams-warm-milk", 120, 120, (pen) => mug(pen)),
-  sheep: defineArt("dreams-sheep", 140, 120, (pen) => sheep(pen)),
-  zzz: defineArt("dreams-zzz", 100, 100, (pen) => zzz(pen)),
-  moonflower: defineArt("dreams-moonflower", 100, 100, (pen) => {
+  dreamsConstellation: defineArt("dreams-constellation", 200, 140, (pen) => constellation(pen)),
+  dreamsShootingStar: defineArt("dreams-shooting-star", 200, 100, (pen) => shootingStar(pen)),
+  dreamsCloud: defineArt("dreams-cloud", 160, 100, (pen) => cloud(pen, 80, 56, 150, 3)),
+  dreamsCloudPeri: defineArt("dreams-cloud-periwinkle", 160, 100, (pen) => cloud(pen, 80, 56, 150, 8, { belly: "blue", edge: "blueDeep" })),
+  dreamsStarJar: defineArt("dreams-star-jar", 100, 140, (pen) => starJar(pen)),
+  dreamsPillow: defineArt("dreams-pillow", 160, 120, (pen) => pillow(pen)),
+  dreamsMug: defineArt("dreams-warm-milk", 120, 120, (pen) => mug(pen)),
+  dreamsSheep: defineArt("dreams-sheep", 140, 120, (pen) => sheep(pen)),
+  dreamsZzz: defineArt("dreams-zzz", 100, 100, (pen) => zzz(pen)),
+  dreamsMoonflower: defineArt("dreams-moonflower", 100, 100, (pen) => {
     heartLeaf(pen, 50, 70, 34, -125, "leafLight");
     heartLeaf(pen, 50, 70, 30, 130, "leaf");
     moonflower(pen, 50, 46, 34, 4, 6);
   }),
-  chamomile: defineArt("dreams-chamomile", 100, 140, (pen) => chamomileSprig(pen, 50, 138, 128, 4, 2)),
-  sweetPeas: defineArt("dreams-sweet-peas", 100, 140, (pen) => {
+  dreamsChamomile: defineArt("dreams-chamomile", 100, 140, (pen) => chamomileSprig(pen, 50, 138, 128, 4, 2)),
+  dreamsSweetPeas: defineArt("dreams-sweet-peas", 100, 140, (pen) => {
     pen.path("M50 138 C56 100 40 70 52 22", { stroke: "leaf", width: 2.4, cap: "round" });
     tendril(pen, 50, 100, 40, 30);
     tendril(pen, 48, 70, 34, -40);
@@ -774,20 +761,20 @@ export const DREAMS = {
     sweetPea(pen, 34, 64, 20, -40, "lilac", "lilacDeep");
     sweetPea(pen, 64, 90, 18, 36);
   }),
-  skyCorner: defineArt("dreams-sky-corner", 400, 400, (pen) => skyCorner(pen, 4)),
-  flowerCorner: defineArt("dreams-flower-corner", 400, 400, (pen) => flowerCorner(pen, 6)),
-  flowerCornerMemorial: defineArt("dreams-flower-corner-memorial", 400, 400, (pen) => flowerCorner(pen, 9, true)),
-  moonHero: defineArt("dreams-moon-hero", 400, 300, (pen) => moonHero(pen, 2)),
-  starGarland: defineArt("dreams-star-garland", 600, 170, (pen) => starGarland(pen, 5)),
-  cloudBank: defineArt("dreams-cloud-bank", 1200, 260, (pen) => cloudBank(pen, 3)),
-  starfield: defineArt("dreams-starfield", 1200, 1200, (pen) => starfield(pen, 7)),
-  tape: defineArt("dreams-tape-stars", 240, 60, (pen) => starTape(pen, 2)),
-  cloudLabel: defineArt("dreams-cloud-label", 300, 180, (pen) => cloudLabel(pen)),
-  wreath: defineArt("dreams-wreath", 600, 600, (pen) => dreamWreath(pen, 5)),
-  wreathMemorial: defineArt("dreams-wreath-memorial", 600, 600, (pen) => dreamWreath(pen, 5, true)),
+  dreamsSkyCorner: defineArt("dreams-sky-corner", 400, 400, (pen) => skyCorner(pen, 4)),
+  dreamsFlowerCorner: defineArt("dreams-flower-corner", 400, 400, (pen) => flowerCorner(pen, 6)),
+  dreamsFlowerCornerMemorial: defineArt("dreams-flower-corner-memorial", 400, 400, (pen) => flowerCorner(pen, 9, true)),
+  dreamsMoonHero: defineArt("dreams-moon-hero", 400, 300, (pen) => moonHero(pen, 2)),
+  dreamsStarGarland: defineArt("dreams-star-garland", 600, 170, (pen) => starGarland(pen, 5)),
+  dreamsCloudBank: defineArt("dreams-cloud-bank", 1200, 260, (pen) => cloudBank(pen, 3)),
+  dreamsStarfield: defineArt("dreams-starfield", 1200, 1200, (pen) => starfield(pen, 7)),
+  dreamsTape: defineArt("dreams-tape-stars", 240, 60, (pen) => starTape(pen, 2)),
+  dreamsCloudLabel: defineArt("dreams-cloud-label", 300, 180, (pen) => cloudLabel(pen), { textBoxes: { label: { x: 68, y: 70, w: 164, h: 70 } } }),
+  dreamsWreath: defineArt("dreams-wreath", 600, 600, (pen) => dreamWreath(pen, 5)),
+  dreamsWreathMemorial: defineArt("dreams-wreath-memorial", 600, 600, (pen) => dreamWreath(pen, 5, true)),
 };
 
 /** The pieces drawn to be stuck on with a white die-cut edge (`sticker: true` in a kit). */
 export const DREAMS_STICKERS: readonly (keyof typeof DREAMS)[] = [
-  "sleepyMoon", "star", "starJar", "pillow", "mug", "sheep", "zzz", "cloud", "moonflower",
+  "dreamsSleepyMoon", "dreamsStar", "dreamsStarJar", "dreamsPillow", "dreamsMug", "dreamsSheep", "dreamsZzz", "dreamsCloud", "dreamsMoonflower",
 ];

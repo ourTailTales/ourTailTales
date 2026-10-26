@@ -211,11 +211,28 @@ const LEGACY_NAMES = [
 
 /** The standard font that stands in for a face that would not load. */
 function standardFor(name: FontRoleName): StandardFonts {
-  if (name === "sansBold" || name === "interBold" || name === "quicksandBold" || name === "alegreyaSC" || name === "jostMedium") {
+  if (
+    name === "sansBold" ||
+    name === "interBold" ||
+    name === "quicksandBold" ||
+    name === "alegreyaSC" ||
+    name === "jostMedium" ||
+    name === "nunitoHeavy" ||
+    name === "fredoka" ||
+    name === "righteous" ||
+    name === "baloo" ||
+    name === "balooSemi"
+  ) {
     return StandardFonts.HelveticaBold;
   }
-  if (name === "sans" || name === "inter" || name === "quicksand" || name === "jost") return StandardFonts.Helvetica;
+  if (name === "sans" || name === "inter" || name === "quicksand" || name === "jost" || name === "nunito" || name === "mulish" || name === "shantell") {
+    return StandardFonts.Helvetica;
+  }
+  if (name === "nunitoItalic" || name === "mulishItalic" || name === "shantellItalic") return StandardFonts.HelveticaOblique;
   if (name === "courierBold") return StandardFonts.CourierBold;
+  if (name === "courier") return StandardFonts.Courier;
+  if (name === "courierItalic") return StandardFonts.CourierOblique;
+  if (name === "yeseva") return StandardFonts.TimesRomanBold;
   if (name === "serif" || name === "lora" || name === "alegreya" || name === "playfair") return StandardFonts.TimesRoman;
   if (name === "serifBold" || name === "playfairBold" || name === "youngSerif" || name === "alfaSlab") return StandardFonts.TimesRomanBold;
   return StandardFonts.TimesRomanItalic;

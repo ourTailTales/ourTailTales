@@ -510,18 +510,18 @@ export function pebbles(pen: Pen): void {
 /* ------------------------------ the library ------------------------------ */
 
 export const LAKE = {
-  dragonfly: defineArt("lake-dragonfly", 100, 100, (pen) => pen.at(50, 50, -30, () => pen.at(-50, -50, 0, () => dragonfly(pen)))),
-  dragonflyLoop: defineArt("lake-dragonfly-loop", 200, 120, (pen) => {
+  lakeDragonfly: defineArt("lake-dragonfly", 100, 100, (pen) => pen.at(50, 50, -30, () => pen.at(-50, -50, 0, () => dragonfly(pen)))),
+  lakeDragonflyLoop: defineArt("lake-dragonfly-loop", 200, 120, (pen) => {
     pen.path("M10 96 C40 60 80 110 100 80 C116 56 84 40 76 60 C70 76 110 84 140 60", { stroke: "seaDeep", sop: 0.5, width: 2, dash: [4, 6], cap: "round" });
     pen.at(160, 46, 55, () => pen.at(-50, -50, 0, () => dragonfly(pen, "lilacDeep", "lilac")), 0.8);
   }),
-  cattails: defineArt("lake-cattails", 160, 240, (pen) => cattails(pen, 3)),
-  iris: defineArt("lake-iris", 100, 180, (pen) => iris(pen, 50, 178, 140, 2)),
-  waterLily: defineArt("lake-water-lily", 120, 100, (pen) => {
+  lakeCattails: defineArt("lake-cattails", 160, 240, (pen) => cattails(pen, 3)),
+  lakeIris: defineArt("lake-iris", 100, 180, (pen) => iris(pen, 50, 178, 140, 2)),
+  lakeWaterLily: defineArt("lake-water-lily", 120, 100, (pen) => {
     lilyPad(pen, 58, 70, 52, 330);
     waterLily(pen, 60, 58, 34, 3);
   }),
-  lilyPads: defineArt("lake-lily-pads", 220, 140, (pen) => {
+  lakeLilyPads: defineArt("lake-lily-pads", 220, 140, (pen) => {
     ripples(pen, 110, 92, 100, 3);
     lilyPad(pen, 70, 84, 46, 20);
     lilyPad(pen, 150, 96, 34, 200, "leafLight");
@@ -533,31 +533,31 @@ export const LAKE = {
       pen.at(0, 0, 20, () => pen.path(petalPath(18, 6), { fill: "petalLight", stroke: "petalDeep", sop: 0.4, width: 1 }));
     });
   }),
-  canoe: defineArt("lake-canoe", 200, 100, (pen) => canoe(pen)),
-  ducklings: defineArt("lake-ducklings", 240, 110, (pen) => {
+  lakeCanoe: defineArt("lake-canoe", 200, 100, (pen) => canoe(pen)),
+  lakeDucklings: defineArt("lake-ducklings", 240, 110, (pen) => {
     duck(pen, 184, 70, 104, { body: "white", wing: "edge", beak: "gold" });
     duck(pen, 108, 82, 56, { body: "sun", wing: "gold", beak: "autumn" });
     duck(pen, 62, 86, 48, { body: "sun", wing: "gold", beak: "autumn" });
     duck(pen, 22, 90, 42, { body: "sun", wing: "gold", beak: "autumn" });
   }),
-  frog: defineArt("lake-frog", 100, 100, (pen) => frog(pen)),
-  fish: defineArt("lake-fish", 120, 100, (pen) => fish(pen)),
-  bobber: defineArt("lake-bobber", 60, 80, (pen) => bobber(pen)),
-  pebbles: defineArt("lake-pebbles", 140, 70, (pen) => pebbles(pen)),
-  ripples: defineArt("lake-ripples", 140, 60, (pen) => {
+  lakeFrog: defineArt("lake-frog", 100, 100, (pen) => frog(pen)),
+  lakeFish: defineArt("lake-fish", 120, 100, (pen) => fish(pen)),
+  lakeBobber: defineArt("lake-bobber", 60, 80, (pen) => bobber(pen)),
+  lakePebbles: defineArt("lake-pebbles", 140, 70, (pen) => pebbles(pen)),
+  lakeRipples: defineArt("lake-ripples", 140, 60, (pen) => {
     ripples(pen, 56, 34, 50, 3);
     ripples(pen, 112, 22, 22, 2);
   }),
-  sunOverWater: defineArt("lake-sun-over-water", 200, 140, (pen) => sunOverWater(pen)),
-  corner: defineArt("lake-corner", 400, 400, (pen) => lakeCorner(pen, 5)),
-  cornerMemorial: defineArt("lake-corner-memorial", 400, 400, (pen) => lakeCorner(pen, 8, true)),
-  dockHero: defineArt("lake-dock-hero", 400, 260, (pen) => dockHero(pen, 4)),
-  waterBand: defineArt("lake-water-band", 1200, 200, (pen) => waterBand(pen, 6)),
-  pennant: defineArt("lake-pennant", 230, 110, (pen) => pennant(pen)),
-  tape: defineArt("lake-tape-ripples", 240, 60, (pen) => rippleTape(pen, 3)),
-  wreath: defineArt("lake-wreath", 600, 600, (pen) => lakeWreath(pen, 7)),
-  wreathMemorial: defineArt("lake-wreath-memorial", 600, 600, (pen) => lakeWreath(pen, 7, true)),
+  lakeSunOverWater: defineArt("lake-sun-over-water", 200, 140, (pen) => sunOverWater(pen)),
+  lakeCorner: defineArt("lake-corner", 400, 400, (pen) => lakeCorner(pen, 5)),
+  lakeCornerMemorial: defineArt("lake-corner-memorial", 400, 400, (pen) => lakeCorner(pen, 8, true)),
+  lakeDockHero: defineArt("lake-dock-hero", 400, 260, (pen) => dockHero(pen, 4)),
+  lakeWaterBand: defineArt("lake-water-band", 1200, 200, (pen) => waterBand(pen, 6)),
+  lakePennant: defineArt("lake-pennant", 230, 110, (pen) => pennant(pen), { textBoxes: { name: { x: 44, y: 43, w: 122, h: 24 } } }),
+  lakeTape: defineArt("lake-tape-ripples", 240, 60, (pen) => rippleTape(pen, 3)),
+  lakeWreath: defineArt("lake-wreath", 600, 600, (pen) => lakeWreath(pen, 7)),
+  lakeWreathMemorial: defineArt("lake-wreath-memorial", 600, 600, (pen) => lakeWreath(pen, 7, true)),
 };
 
 /** The pieces drawn to be stuck on with a white die-cut edge. */
-export const LAKE_STICKERS: readonly (keyof typeof LAKE)[] = ["dragonfly", "waterLily", "canoe", "frog", "fish", "bobber", "ducklings"];
+export const LAKE_STICKERS: readonly (keyof typeof LAKE)[] = ["lakeDragonfly", "lakeWaterLily", "lakeCanoe", "lakeFrog", "lakeFish", "lakeBobber", "lakeDucklings"];
