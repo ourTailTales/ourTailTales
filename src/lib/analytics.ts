@@ -47,7 +47,16 @@ export type FunnelEvent =
   // Editing on the page itself.
   | "photo_swapped"
   | "photo_removed_from_page"
-  | "inline_text_edited";
+  | "inline_text_edited"
+  | "element_edited"
+  | "sticker_added"
+  | "page_edits_reset"
+  | "edit_undone"
+  | "chapter_reordered"
+  | "chapter_deleted"
+  | "photo_page_moved"
+  | "photo_page_added"
+  | "photo_page_deleted";
 
 type Props = Record<string, string | number | boolean>;
 

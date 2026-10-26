@@ -31,7 +31,13 @@ import {
   SwapSheet,
   type HotspotTarget,
 } from "@/components/studio/PageHotspots";
+import { EditBar } from "@/components/studio/editor/EditBar";
+import { ElementToolbar } from "@/components/studio/editor/ElementToolbar";
+import { PageEditLayer } from "@/components/studio/editor/PageEditLayer";
+import { buildSurface, useEditor } from "@/components/studio/editor/surface";
+import { useEditorKeys } from "@/components/studio/editor/useEditorKeys";
 import { ThemePicker } from "@/components/studio/ThemePicker";
+import { installEditHistory } from "@/store/editHistory";
 import { PageFilmstrip } from "@/components/studio/PageFilmstrip";
 import { PageInspector } from "@/components/studio/PageInspector";
 import { ToolsDock, type ToolSection } from "@/components/studio/ToolsDock";
@@ -129,7 +135,7 @@ const CarouselPage = memo(function CarouselPage({
             full={current}
           />
         ) : (
-          <CoverCanvas meta={meta} photos={photoList} full={current} />
+          <CoverCanvas meta={meta} photos={photoList} full={current} surface={slide.surface} />
         )}
       </div>
 
@@ -234,6 +240,25 @@ export function BookStudio({
   // must never leave the viewport pointing at a page that no longer exists.
   const position = Math.min(selected, Math.max(0, slides.length - 1));
   const slide = slides[position];
+
+  // Everything on the page in the window, as something to select and change
+  // (`editor/`): words, photographs, ornaments, stickers.
+  const canEdit = Boolean(unlocked && slide && !slide.locked && slide.editable);
+  const surface = useMemo(
+    () => (canEdit && slide ? buildSurface(slide, meta, chapters, photoMap) : null),
+    [canEdit, slide, meta, chapters, photoMap],
+  );
+  const elementSelected = useEditor((state) => Boolean(state.selected && state.slideKey === slide?.key));
+  useEffect(() => installEditHistory(), []);
+  useEditorKeys(surface, canEdit);
+  // Turning the page lets go of whatever was selected on the last one.
+  useEffect(() => {
+    const editor = useEditor.getState();
+    if (editor.slideKey !== slide?.key) {
+      editor.clear();
+      if (slide) editor.select(slide.key, null);
+    }
+  }, [slide?.key, slide]);
 
   const move = useCallback(
     (delta: number) => {
@@ -522,7 +547,7 @@ export function BookStudio({
       ? null
       : {
           id: `page-${slide.key}`,
-          label: slide.page ? slide.label : "Cover",
+          label: slide.page || slide.surface === "back" ? slide.label : "Cover",
           icon: <SlidersHorizontal aria-hidden className="size-5" />,
           panel: pagePanel,
         };
@@ -616,7 +641,7 @@ export function BookStudio({
             a slice of the next page beside it: a page drawn narrower than the
             window is a page set for the wrong trim. */}
         <div className="mx-auto flex w-full max-w-[min(100%,calc(100dvh-9rem))] flex-col gap-4">
-        <div className="relative">
+        <div className="relative" data-editor-scope="">
           <div
             className="relative w-full select-none"
             // A drag that ends on the zoom button, or on a chevron, was a
@@ -681,13 +706,23 @@ export function BookStudio({
                     current={index === position}
                     overlay={
                       index === position && editable ? (
-                        <PageHotspots
-                          slide={item}
-                          meta={meta}
-                          chapters={chapters}
-                          photos={photoMap}
-                          onPick={(target) => setTapped({ key: item.key, target })}
-                        />
+                        surface && surface.slideKey === item.key ? (
+                          <PageEditLayer
+                            surface={surface}
+                            photos={photoMap}
+                            full
+                            onSwap={(photoId) => setSwapping({ key: item.key, photoId: photoId || null })}
+                          />
+                        ) : (
+                          // A cover in one of the editor's own styles: its photo, here; the rest in the cover panel.
+                          <PageHotspots
+                            slide={item}
+                            meta={meta}
+                            chapters={chapters}
+                            photos={photoMap}
+                            onPick={(target) => setTapped({ key: item.key, target })}
+                          />
+                        )
                       ) : undefined
                     }
                   />
@@ -730,6 +765,13 @@ export function BookStudio({
               <ChevronRight aria-hidden className="size-5" />
             </button>
 
+            {surface && editable ? (
+              <ElementToolbar
+                surface={surface}
+                onSwap={(photoId) => setSwapping({ key: slide.key, photoId: photoId || null })}
+              />
+            ) : null}
+
             {openTap ? (
               <HotspotPopover
                 target={openTap}
@@ -771,6 +813,7 @@ export function BookStudio({
           {zoomed ? (
             <PageZoom
               page={slide.page}
+              surface={slide.surface}
               label={slide.label}
               meta={meta}
               chapters={chapters}
@@ -794,6 +837,8 @@ export function BookStudio({
             </button>
           ) : null}
         </div>
+
+        {editable ? <EditBar surface={surface} /> : null}
 
         {/* Filmstrip — under the page on every width, so switching pages and
             looking at one stay next to each other. */}
@@ -855,7 +900,7 @@ export function BookStudio({
       <button
         type="button"
         onClick={onFinish}
-        hidden={Boolean(openTap || openSwap)}
+        hidden={Boolean(openTap || openSwap || elementSelected)}
         className={`fixed bottom-5 left-4 z-40 inline-flex min-h-13 items-center gap-2 rounded-full bg-(--ott-rose) pl-4 pr-5 text-base font-semibold text-white hover:bg-(--ott-rose-deep) lg:bottom-6 lg:left-auto lg:right-6 ${styles.sticker}`}
       >
         <BookHeart aria-hidden className="size-5" />

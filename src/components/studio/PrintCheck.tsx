@@ -19,7 +19,13 @@ import { useDialogA11y } from "@/lib/a11y/useDialog";
  */
 export type PrintCheckState =
   | { kind: "problem"; message: string; pages: number[] }
-  | { kind: "soft"; pages: number[] };
+  | { kind: "soft"; pages: number[] }
+  /**
+   * Pages the owner rearranged by hand where something still looks worth a
+   * second look — words moved over a photograph, a sticker over words (see
+   * `lib/book/edit-check`). Theirs to decide, like `soft`.
+   */
+  | { kind: "layout"; pages: number[]; messages: string[] };
 
 /** How many pages are offered as buttons before the rest are summed up. */
 const PAGES_LISTED = 12;
@@ -74,7 +80,11 @@ export function PrintCheck({
         <h2 id="printCheckTitle" className="pr-10 font-display text-2xl text-ink">
           {check.kind === "problem"
             ? "Your book can’t be printed yet"
-            : pages.length === 1
+            : check.kind === "layout"
+              ? pages.length === 1
+                ? "One page you changed is worth a look"
+                : "A few pages you changed are worth a look"
+              : pages.length === 1
               ? "One page may print soft"
               : "A few pages may print soft"}
         </h2>
@@ -83,6 +93,19 @@ export function PrintCheck({
           {check.kind === "problem" ? (
             // Written for the customer where it was found, pages and all.
             <p>{check.message}</p>
+          ) : check.kind === "layout" ? (
+            <>
+              <p>
+                On {named}, something you moved or added now sits where it
+                may be hard to see in print:
+              </p>
+              <ul className="list-disc pl-5">
+                {[...new Set(check.messages)].slice(0, 4).map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+              <p>It prints exactly as it looks. Change it, or order it as it is.</p>
+            </>
           ) : (
             <p>
               The photos on {named} are smaller than a printed page wants, so
@@ -113,7 +136,7 @@ export function PrintCheck({
         ) : null}
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row-reverse">
-          {check.kind === "soft" ? (
+          {check.kind === "soft" || check.kind === "layout" ? (
             <>
               <button
                 ref={primaryRef}

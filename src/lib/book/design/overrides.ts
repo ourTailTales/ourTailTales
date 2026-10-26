@@ -281,6 +281,12 @@ function candidatesFor(args: EditArgs): Candidate[] {
   return out;
 }
 
+/** What one paragraph of words is, for the editor's labels: "Chapter number", "Date and place"… or null. */
+export function paragraphLabel(text: string, args: EditArgs): string | null {
+  if (!text.trim()) return null;
+  return candidatesFor(args).find((candidate) => matches(text, candidate.text))?.label ?? null;
+}
+
 /** A block is named for the most telling thing it says: "Chapter One" over a title is the title. */
 function roleOf(block: TextBlock, candidates: Candidate[]): Candidate | null {
   for (const candidate of candidates) {

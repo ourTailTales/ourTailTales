@@ -316,6 +316,7 @@ export function PageFilmstrip({
                 >
                   <FilmstripArt
                     page={slide.page ?? null}
+                    surface={slide.surface}
                     meta={meta}
                     chapters={chapters}
                     photos={photos}
@@ -377,8 +378,10 @@ const FilmstripArt = memo(function FilmstripArt({
   photos,
   photoList,
   placeholder,
+  surface,
 }: {
   page: PageCanvasProps["page"] | null;
+  surface?: "front" | "back";
   meta: PageCanvasProps["meta"];
   chapters: PageCanvasProps["chapters"];
   photos: PageCanvasProps["photos"];
@@ -394,6 +397,6 @@ const FilmstripArt = memo(function FilmstripArt({
       placeholder={placeholder}
     />
   ) : (
-    <CoverCanvas meta={meta} photos={photoList} />
+    <CoverCanvas meta={meta} photos={photoList} surface={surface} />
   );
 });

@@ -11,6 +11,7 @@ import { SaveStatusIndicator } from "@/components/create/SaveStatusIndicator";
 import { isLikelyEmail } from "@/components/editor/email-shape";
 import { BookFlow } from "@/components/studio/BookFlow";
 import { PrintCheck, type PrintCheckState } from "@/components/studio/PrintCheck";
+import { editedLayoutFindings, type LayoutFinding } from "@/lib/book/edit-check";
 import { SiteHeader } from "@/components/SiteHeader";
 import { captureClientException, identifyLead, track } from "@/lib/analytics";
 import { previewFileName, teaserFileName } from "@/lib/book/pdf-file-names";
@@ -1342,6 +1343,20 @@ export function Funnel({
     [],
   );
 
+  /** The same question, about pages the owner rearranged by hand. */
+  const askAboutEditedPages = useCallback(
+    (findings: LayoutFinding[]): Promise<"continue" | "back"> =>
+      new Promise((resolve) => {
+        softPagesAnswer.current = resolve;
+        setPrintCheck({
+          kind: "layout",
+          pages: findings.map((finding) => finding.pageNumber),
+          messages: findings.map((finding) => finding.problem.message),
+        });
+      }),
+    [],
+  );
+
   const answerPrintCheck = useCallback((choice: "continue" | "back") => {
     setPrintCheck(null);
     const answer = softPagesAnswer.current;
@@ -1376,6 +1391,23 @@ export function Funnel({
         throw new Error(
           "Every placed Video Memory must be ready before checkout. Unused videos can keep preparing.",
         );
+      }
+
+      // Pages the owner rearranged by hand, looked at again through the same
+      // layer that prints them, before the minute-long render: words moved
+      // over a photograph, a sticker over words. Theirs to decide.
+      const edited = editedLayoutFindings({
+        meta: state.meta,
+        chapters: state.chapters,
+        pages: state.pages,
+        photos: photoMapOf(state.photos),
+      });
+      if (edited.length > 0) {
+        const choice = await askAboutEditedPages(edited);
+        if (choice !== "continue") {
+          endCheckout();
+          return;
+        }
       }
 
       // The clean PDF comes with the hardcover. It is banked onto the draft
@@ -1503,7 +1535,7 @@ export function Funnel({
       );
       checkoutRunning.current = false;
     }
-  }, [router, videoMemoriesEnabled, askAboutSoftPages, endCheckout]);
+  }, [router, videoMemoriesEnabled, askAboutSoftPages, askAboutEditedPages, endCheckout]);
 
   // A failed confirmation link lands back here with ?authError=. Derived
   // rather than stored: the parameter was previously set by the auth callback
