@@ -1,6 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import {
   Caveat,
   Cormorant_Garamond,
@@ -11,6 +9,7 @@ import {
 import { brand } from "@/lib/brand";
 import { SkipLink } from "@/components/SkipLink";
 import "./globals.css";
+import { VercelAnalytics } from "@/components/VercelAnalytics";
 
 const display = Merienda({
   variable: "--font-display",
@@ -89,8 +88,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh flex flex-col text-ink">
         <SkipLink />
         {children}
-        <Analytics />
-        <SpeedInsights />
+        <VercelAnalytics />
       </body>
     </html>
   );

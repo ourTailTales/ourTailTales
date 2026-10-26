@@ -47,6 +47,16 @@ export function CheckoutRefused({
           Your Video Memories are still being made ready. Head back to your book
           and try ordering again in a moment.
         </CheckoutNotice>
+      ) : reason === "expired" ? (
+        <CheckoutNotice title="This checkout has expired">
+          It was left unpaid for a week, so we closed it and nothing was charged.
+          Open your book in the browser you made it in and order it again from
+          there.{" "}
+          <Link href="/create" className="underline decoration-line underline-offset-4">
+            Back to your book
+          </Link>
+          .
+        </CheckoutNotice>
       ) : reason === "print_files_uploading" ? (
         <CheckoutNotice title="Your print files are still uploading">
           Head back to your book and try ordering again in a moment.

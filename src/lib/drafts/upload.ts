@@ -76,20 +76,31 @@ async function bankOnto(draft: StoredDraft, args: BankArgs): Promise<BankedBook>
   });
   if (!upload.ok) throw new Error("Your book could not be uploaded.");
 
-  const finalizeResponse = await fetch("/api/drafts/upload-pdf", {
-    method: "PUT",
-    headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      petName: args.petName,
-      chapterCount: args.chapterCount,
-      kind: args.kind,
-    }),
-  });
-  const finalized = (await finalizeResponse.json().catch(() => ({}))) as {
-    expiresAt?: string | null;
-    error?: string;
-    code?: string;
+  const finalize = async () => {
+    const response = await fetch("/api/drafts/upload-pdf", {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        petName: args.petName,
+        chapterCount: args.chapterCount,
+        kind: args.kind,
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      expiresAt?: string | null;
+      error?: string;
+      code?: string;
+    };
+    return { response, body };
   };
+  let { response: finalizeResponse, body: finalized } = await finalize();
+  // The draft moved while the server was saving (a purchase landing, or
+  // another tab saving at the same moment), so nothing was written. The
+  // upload is still in staging; asking again checks it against the draft as
+  // it is now, which is the point.
+  if (finalizeResponse.status === 409 && finalized.code === "draft_changed") {
+    ({ response: finalizeResponse, body: finalized } = await finalize());
+  }
   if (finalizeResponse.status === 409 && finalized.code === "draft_purchased") {
     throw new DraftPurchasedError(finalized.error ?? "This book has already been bought.");
   }

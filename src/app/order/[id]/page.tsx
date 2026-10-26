@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { BrandMark } from "@/components/BrandMark";
 import { readOrder, type OrderView } from "@/lib/order/read";
 import { AutoRefresh } from "@/components/checkout/AutoRefresh";
+import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
 import { includedPdfUrl, pdfCopyExpected } from "@/lib/order/included-pdf";
 import { readPaymentState, type PaymentState } from "@/lib/order/payment-intent";
 import { orderTokenValid } from "@/lib/order/token";
@@ -77,6 +78,10 @@ export default async function OrderPage({
   const payment: PaymentState =
     order?.status === "pending_payment" ? await readPaymentState(order.id) : "none";
   const pdfUrl = order ? await includedPdfUrl(order.id, order.status) : null;
+  // Stripe's return from a card check (3D Secure) says how it went. A failed
+  // one used to land here as a plain "hasn't been paid yet", with no word
+  // about why.
+  const cardCheckFailed = query.redirect_status === "failed";
 
   return (
     <main className="mx-auto w-full max-w-2xl flex-1 px-5 pb-24 pt-10 sm:pt-16">
@@ -104,7 +109,13 @@ export default async function OrderPage({
           </p>
         </section>
       ) : (
-        <OrderDetail order={order} token={token ?? ""} payment={payment} pdfUrl={pdfUrl} />
+        <OrderDetail
+          order={order}
+          token={token ?? ""}
+          payment={payment}
+          pdfUrl={pdfUrl}
+          cardCheckFailed={cardCheckFailed}
+        />
       )}
     </main>
   );
@@ -121,12 +132,15 @@ function OrderDetail({
   token,
   payment,
   pdfUrl,
+  cardCheckFailed,
 }: {
   order: OrderView;
   token: string;
   payment: PaymentState;
   /** A short-lived link to the clean PDF that comes with the hardcover. */
   pdfUrl: string | null;
+  /** Stripe sent the customer back from a card check that did not pass. */
+  cardCheckFailed: boolean;
 }) {
   const extraCopies = order.quantity - 1;
   const currentIndex = ORDER.indexOf(order.status);
@@ -144,6 +158,7 @@ function OrderDetail({
     (order.reviewReason === "video_memory_prepare_failed" ||
       order.reviewReason === VIDEO_MEMORIES_STUCK_CUSTOMER);
   const canceled = order.status === "canceled";
+  const expired = canceled && order.reviewReason === EXPIRED_CHECKOUT_REASON;
 
   return (
     <>
@@ -159,14 +174,32 @@ function OrderDetail({
 
       {order.status === "pending_payment" && payment === "confirming" && (
         <Callout tone="warn" title="Payment received">
-          <AutoRefresh />
           Thank you. We are confirming your order now. This page updates by
           itself in a moment, and a confirmation email is on its way.
+          <AutoRefresh
+            fallback={
+              <span className="mt-2 block">
+                This is taking longer than usual. Your payment is safe and your
+                order will go through: reload this page in a few minutes, or
+                write to hello@ourtailtales.com.
+              </span>
+            }
+          />
         </Callout>
       )}
 
       {order.status === "pending_payment" && payment !== "confirming" && (
-        <Callout tone="warn" title="This order hasn't been paid yet">
+        <Callout
+          tone="warn"
+          title={
+            cardCheckFailed
+              ? "Your bank didn't approve the payment"
+              : "This order hasn't been paid yet"
+          }
+        >
+          {cardCheckFailed
+            ? "The card check with your bank did not go through, so nothing was charged. "
+            : null}
           <Link
             href={`/checkout?order=${order.id}&t=${encodeURIComponent(token)}`}
             className="underline decoration-line underline-offset-4"
@@ -177,7 +210,15 @@ function OrderDetail({
         </Callout>
       )}
 
-      {needsAttention && (
+      {expired && (
+        <Callout tone="warn" title="This checkout expired">
+          It was left unpaid for a week, so we closed it and nothing was
+          charged. Open your book in the browser you made it in to order it
+          again.
+        </Callout>
+      )}
+
+      {needsAttention && !expired && (
         <Callout
           tone="warn"
           title={canceled ? "This order has been stopped" : "We're looking into this order"}

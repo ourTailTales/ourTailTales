@@ -1,4 +1,5 @@
 import { sendOrderConfirmationEmail } from "@/lib/email/send";
+import { alertOps } from "@/lib/ops/alert";
 import { copiesTotal } from "@/lib/pricing";
 import { isMissingColumnError } from "@/lib/supabase/missing-column";
 import { supabaseAdmin } from "@/lib/supabase/server";
@@ -35,7 +36,7 @@ export async function confirmByEmail(orderId: string): Promise<void> {
       Number(order.shipping_price ?? 0) +
       Number(order.tax_price ?? 0);
 
-    await sendOrderConfirmationEmail({
+    const result = await sendOrderConfirmationEmail({
       to: order.email,
       petName: order.pet_name ?? "",
       orderId: order.id,
@@ -45,6 +46,16 @@ export async function confirmByEmail(orderId: string): Promise<void> {
         currency: "USD",
       }).format(total),
     });
+    // Mail that was refused comes back as a result, not a throw. The order
+    // email is the customer's only link back to their order page, so a
+    // person is told it never left.
+    if (!result.sent) {
+      await alertOps("An order confirmation email was not delivered", {
+        order: order.id,
+        reason: result.reason,
+        note: "Send the customer their order link by hand. Check EMAIL_FROM is on a verified domain.",
+      });
+    }
   } catch (error) {
     console.error("[ourTailTales] Order confirmation email failed", orderId, error);
   }

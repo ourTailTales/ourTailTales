@@ -8,9 +8,11 @@ import { BrandMark } from "@/components/BrandMark";
 import { SavedBookSignIn } from "@/components/auth/SavedBookSignIn";
 import { BookViewAnalytics } from "@/components/create/BookViewAnalytics";
 import { UpgradeActions } from "./UpgradeActions";
+import { grantDigitalAccess, type GrantOutcome } from "@/lib/drafts/grant-digital";
 import { draftLeadEmail } from "@/lib/drafts/lead";
 import { loadDraftPreview, type DraftPreview } from "@/lib/drafts/preview";
 import { BASE_CHAPTERS, BASE_PRICE, digitalPriceFor } from "@/lib/pricing";
+import { stripeClient } from "@/lib/stripe";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
 
@@ -41,10 +43,21 @@ export default async function BookPage({
   searchParams,
 }: PageProps<"/book/[id]">) {
   const { id } = await params;
-  const { k, purchased } = await searchParams;
+  const { k, purchased, session_id: sessionId } = await searchParams;
   const secret = typeof k === "string" && k.length > 0 ? k : null;
 
-  const draft = await loadDraftPreview(id, secret);
+  let draft = await loadDraftPreview(id, secret);
+  let grant: GrantOutcome | null = null;
+  if (draft && purchased === "true" && !draft.purchased && typeof sessionId === "string") {
+    // Stripe sends the buyer back the moment it takes the money, usually
+    // before its webhook, and sometimes the webhook never comes. The session
+    // it sends them back with says whether they paid, so it is asked here
+    // and the PDF released by the same claim the webhook uses.
+    grant = await confirmCheckout(id, sessionId);
+    if (grant === "granted" || grant === "already") {
+      draft = (await loadDraftPreview(id, secret)) ?? draft;
+    }
+  }
   if (draft) {
     const knownEmail = await draftLeadEmail(id);
     return (
@@ -52,12 +65,29 @@ export default async function BookPage({
         draft={draft}
         secret={secret!}
         justPurchased={purchased === "true"}
+        held={grant === "held"}
         knownEmail={knownEmail}
       />
     );
   }
 
   return <SavedBookProject id={id} />;
+}
+
+/** Releases a paid PDF from the Checkout Session Stripe redirected back with. */
+async function confirmCheckout(draftId: string, sessionId: string): Promise<GrantOutcome | null> {
+  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return null;
+  try {
+    const session = await stripeClient().checkout.sessions.retrieve(sessionId);
+    // Only a session opened for this book. The id in the URL is the buyer's,
+    // but a link can be edited.
+    if (session.metadata?.draftId !== draftId) return null;
+    return await grantDigitalAccess(session);
+  } catch (error) {
+    // The webhook and the nightly reconcile still stand behind this.
+    console.error("[ourTailTales] Could not confirm a PDF checkout", draftId, error);
+    return null;
+  }
 }
 
 async function SavedBookProject({ id }: { id: string }) {
@@ -173,11 +203,14 @@ function FreeBookPreview({
   draft,
   secret,
   justPurchased,
+  held,
   knownEmail,
 }: {
   draft: DraftPreview;
   secret: string;
   justPurchased: boolean;
+  /** Paid, and the file could not be released. A person has been told. */
+  held: boolean;
   knownEmail: string | null;
 }) {
   // Stripe redirects the moment it takes the money, which can beat the webhook
@@ -187,6 +220,29 @@ function FreeBookPreview({
   const title = draft.petName
     ? `${possessive(draft.petName)} story`
     : "Your pet’s story";
+
+  // A bought book whose file could not be opened. "This preview has expired"
+  // is the wrong thing to tell somebody who has paid for it.
+  if (draft.purchased && !draft.pdfUrl) {
+    return (
+      <main className="mx-auto w-full max-w-2xl flex-1 px-5 pb-16 pt-6 sm:px-8">
+        <BrandMark href="/" size="md" />
+        <section className="mt-10 rounded-[1.75rem] border border-page-line bg-white/95 p-8 text-center shadow-[0_24px_70px_-30px_rgb(25_32_58/0.55)]">
+          <h1 className="font-display text-3xl font-bold text-page-ink">
+            Your book could not be opened just now
+          </h1>
+          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-page-ink-soft">
+            It is yours and it is kept. Try this page again in a minute. If it
+            still will not open, write to{" "}
+            <a className="font-semibold text-periwinkle underline" href="mailto:hello@ourtailtales.com">
+              hello@ourtailtales.com
+            </a>{" "}
+            and we will send it to you.
+          </p>
+        </section>
+      </main>
+    );
+  }
 
   if (draft.expired || !draft.pdfUrl) {
     return (
@@ -272,17 +328,44 @@ function FreeBookPreview({
         </div>
       </section>
 
-      {settling && (
+      {settling && held && (
+        <section className="mt-6 rounded-[1.5rem] border border-sage bg-sage/20 p-5 sm:p-7">
+          <h2 className="font-display text-xl font-bold text-page-ink">
+            Payment received, thank you
+          </h2>
+          <p className="mt-1.5 max-w-prose text-sm leading-6 text-page-ink-soft">
+            We couldn&rsquo;t unlock your clean copy automatically, and
+            we&rsquo;ve been told. We&rsquo;ll sort it out and email you within
+            one working day, or refund you in full. You can also write to{" "}
+            <a className="font-semibold text-periwinkle underline" href="mailto:hello@ourtailtales.com">
+              hello@ourtailtales.com
+            </a>
+            .
+          </p>
+        </section>
+      )}
+
+      {settling && !held && (
         <section className="mt-6 rounded-[1.5rem] border border-sage bg-sage/20 p-5 sm:p-7">
           <h2 className="font-display text-xl font-bold text-page-ink">
             Payment received, thank you
           </h2>
           <p className="mt-1.5 max-w-prose text-sm leading-6 text-page-ink-soft">
             Your clean copy is being unlocked now. This page updates by
-            itself in a moment and the watermark will be gone. We&rsquo;ve
-            emailed you the link too, so there is nothing to keep track of.
+            itself in a moment and the watermark will be gone.
           </p>
-          <AutoRefresh />
+          <AutoRefresh
+            fallback={
+              <p className="mt-3 max-w-prose text-sm leading-6 text-page-ink-soft">
+                This is taking longer than it should. Your payment is safe:
+                reload this page in a few minutes, or write to{" "}
+                <a className="font-semibold text-periwinkle underline" href="mailto:hello@ourtailtales.com">
+                  hello@ourtailtales.com
+                </a>{" "}
+                and we will send you your book.
+              </p>
+            }
+          />
         </section>
       )}
 

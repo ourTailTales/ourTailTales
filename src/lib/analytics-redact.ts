@@ -20,7 +20,18 @@
  * into `$current_url` on every event from that page. The address reaches
  * PostHog once, deliberately, as a person property.
  */
-const SECRET_PARAMS = ["k", "t", "email"];
+const SECRET_PARAMS = ["k", "t", "email", "token"];
+
+/**
+ * The same parameters wherever they sit inside a longer string: an
+ * autocaptured element's `href` inside `$elements_chain`, or a link in an
+ * exception message. `token` is the signature on a Supabase signed URL,
+ * which opens the clean PDF it points at for as long as it lasts.
+ */
+const SECRET_IN_TEXT = new RegExp(
+  `([?&](?:${SECRET_PARAMS.join("|")})=)[^&#"'\\s<>]+`,
+  "g",
+);
 
 const REDACTED = "redacted";
 
@@ -41,7 +52,8 @@ export function redactUrl(value: string): string {
       changed = true;
     }
   }
-  if (!changed) return value;
+  // Not a URL of its own, but text with one in it.
+  if (!changed) return value.replace(SECRET_IN_TEXT, `$1${REDACTED}`);
 
   return /^[a-z][a-z0-9+.-]*:/i.test(value)
     ? url.toString()
@@ -54,20 +66,34 @@ export function redactUrl(value: string): string {
  * properties by name — that list grows, and missing one leaks a key.
  *
  * Nested objects are walked too: `$set` and `$set_once` carry the person's
- * initial URL and referrer, which are the same URLs one level down.
+ * initial URL and referrer, which are the same URLs one level down. So are
+ * arrays, which they were not: autocapture's `$elements` and the exception
+ * list are arrays of objects, and an element's `attr__href` went out with the
+ * book's secret in it.
  */
 export function redactProperties<T extends Record<string, unknown>>(
   properties: T,
 ): T {
   for (const [key, value] of Object.entries(properties)) {
-    if (
-      typeof value === "string" &&
-      SECRET_PARAMS.some((param) => value.includes(`${param}=`))
-    ) {
-      (properties as Record<string, unknown>)[key] = redactUrl(value);
-    } else if (value && typeof value === "object" && !Array.isArray(value)) {
-      redactProperties(value as Record<string, unknown>);
-    }
+    (properties as Record<string, unknown>)[key] = redactValue(value);
   }
   return properties;
+}
+
+function redactValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    return SECRET_PARAMS.some((param) => value.includes(`${param}=`))
+      ? redactUrl(value)
+      : value;
+  }
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      value[index] = redactValue(value[index]);
+    }
+    return value;
+  }
+  if (value && typeof value === "object") {
+    return redactProperties(value as Record<string, unknown>);
+  }
+  return value;
 }

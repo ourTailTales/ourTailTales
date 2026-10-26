@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { readEnv } from "@/lib/env";
+import { alertOps } from "@/lib/ops/alert";
 import { MAX_CHAPTERS } from "@/lib/pricing";
 import { supabaseAdmin, supabaseConfigured } from "@/lib/supabase/server";
 
@@ -69,6 +71,12 @@ export const LIMITS = {
    */
   payment: { name: "payment", limit: 30, windowSeconds: 60 * 10 },
   /**
+   * The same, per caller across every order. Orders are free to open, so a
+   * per-order budget alone let one script open order after order and collect
+   * a fresh payment to try stolen cards against, a few thousand an hour.
+   */
+  paymentCaller: { name: "payment_caller", limit: 40, windowSeconds: 60 * 10 },
+  /**
    * Everybody's AI calls in a day, added together.
    *
    * The per-address limits above bound one visitor. Nothing bounded all of
@@ -135,7 +143,44 @@ function clientKey(request: Request): string {
     forwarded.split(",")[0]?.trim() ||
     request.headers.get("x-real-ip")?.trim() ||
     "unknown";
-  return createHash("sha256").update(ip).digest("hex").slice(0, 32);
+  return createHash("sha256").update(addressBlock(ip)).digest("hex").slice(0, 32);
+}
+
+/**
+ * The part of an address one customer is given.
+ *
+ * An IPv4 address is one connection. An IPv6 home connection is handed a
+ * whole /64, eighteen quintillion addresses, so counting each one separately
+ * let a single machine be a fresh caller on every request. Counted by /64.
+ */
+export function addressBlock(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const bare = ip.replace(/^\[|\](:\d+)?$/g, "").split("%")[0] ?? ip;
+  // Expand "::" so the first four groups are the first four groups.
+  const [head, tail] = bare.split("::");
+  const headGroups = head ? head.split(":") : [];
+  const tailGroups = tail ? tail.split(":") : [];
+  const missing = Math.max(0, 8 - headGroups.length - tailGroups.length);
+  const groups =
+    tail === undefined
+      ? headGroups
+      : [...headGroups, ...Array<string>(missing).fill("0"), ...tailGroups];
+  return `${groups
+    .slice(0, 4)
+    .map((group) => (group || "0").toLowerCase().replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
+/** When each shared ceiling was last reported, so a busy day is one alert an hour. */
+const ceilingReported = new Map<string, number>();
+
+function reportCeiling(name: string): void {
+  const now = Date.now();
+  if (now - (ceilingReported.get(name) ?? 0) < 60 * 60 * 1000) return;
+  ceilingReported.set(name, now);
+  void alertOps(`The daily ${name} ceiling was reached`, {
+    note: "Every visitor is now refused this until the window resets. Either it is a very good day or somebody is running the budget down: check the logs and consider raising the ceiling or blocking the source.",
+  });
 }
 
 /**
@@ -159,8 +204,6 @@ export async function enforceRateLimit(
    */
   options: { failClosed?: boolean } = {},
 ): Promise<Response | null> {
-  if (!supabaseConfigured()) return null;
-
   const unavailable = (): Response | null =>
     options.failClosed
       ? Response.json(
@@ -171,6 +214,16 @@ export async function enforceRateLimit(
           { status: 503, headers: { "retry-after": "300" } },
         )
       : null;
+
+  // No limiter at all. Fine on a laptop. On a deployment it means the
+  // ceilings that bound the AI bill bound nothing, so those refuse.
+  if (!supabaseConfigured()) {
+    if (readEnv("VERCEL_ENV")) {
+      console.error("[ourTailTales] Rate limiter not configured on a deployment");
+      return unavailable();
+    }
+    return null;
+  }
 
   try {
     const { data, error } = await supabaseAdmin().rpc("rate_limit_hit", {
@@ -188,6 +241,7 @@ export async function enforceRateLimit(
       // the log: either the day is going very well or something is wrong.
       if (subject === GLOBAL_SUBJECT) {
         console.error(`[ourTailTales] OPS: the ${limit.name} ceiling was reached`);
+        reportCeiling(limit.name);
       }
       return Response.json(
         {

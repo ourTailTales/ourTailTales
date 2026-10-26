@@ -116,6 +116,38 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    // The address is claimed before anything is sent, and only if the draft
+    // has none. Checking first and saving after a successful send let a
+    // burst of parallel requests each pass the check and mail five different
+    // addresses before any of them had saved one.
+    let claimedHere = false;
+    if (!sentTo) {
+      const { data: claimedRows, error: claimError } = await supabase
+        .from("book_drafts")
+        .update({ lead_email: recipient })
+        .eq("id", draft.id)
+        .is("lead_email", null)
+        .select("id");
+      if (claimError) throw new Error(claimError.message);
+      claimedHere = Boolean(claimedRows && claimedRows.length > 0);
+      if (!claimedHere) {
+        const { data: now } = await supabase
+          .from("book_drafts")
+          .select("lead_email")
+          .eq("id", draft.id)
+          .maybeSingle();
+        if ((now?.lead_email ?? "").trim().toLowerCase() !== recipient) {
+          return Response.json(
+            {
+              error:
+                "This book has already been emailed to a different address. Make your free account to open it, or write to hello@ourtailtales.com and we will help.",
+            },
+            { status: 409 },
+          );
+        }
+      }
+    }
+
     const petName = parsed.data.petName || (row.pet_name ?? "");
     const result = await sendTeaserEmail({
       to: parsed.data.email,
@@ -127,23 +159,29 @@ export async function POST(request: Request): Promise<Response> {
       fileName: `ourtailtales-${slug(petName)}-first-pages.pdf`,
     });
 
-    // Remembered so the claim link can prefill it rather than asking for an
-    // address they have already given. Best effort — failing to record it
-    // costs one prefilled field, never the email itself.
-    if (result.sent) {
+    // A send that failed gives the address back, so a typo can be corrected
+    // and sent again rather than locking the book to an inbox that never
+    // received it.
+    if (!result.sent && claimedHere) {
       await supabase
         .from("book_drafts")
-        .update({ lead_email: parsed.data.email })
+        .update({ lead_email: null })
         .eq("id", draft.id)
+        .eq("lead_email", recipient)
         .then(
           () => undefined,
           () => undefined,
         );
     }
 
-    // A missing API key is a deployment gap, not a customer error: the book
-    // itself is fine and already on their screen.
-    return Response.json({ sent: result.sent, reason: result.reason });
+    // Whether it went, and only a coarse reason: Resend's own error text is
+    // for our logs, not for the page.
+    return Response.json({
+      sent: result.sent,
+      ...(result.sent
+        ? {}
+        : { reason: result.reason === "not_configured" ? "not_configured" : "send_failed" }),
+    });
   } catch (error) {
     return routeError(error, "That email could not be sent.");
   }

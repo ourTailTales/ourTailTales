@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { routeError } from "@/lib/env";
+import { PO_BOX_LEVELS, customerShippingPrice, isPostOfficeBox, usAddressSchema } from "@/lib/order/address-rules";
 import {
   calculatePrintJobCost,
   fetchShippingOptions,
@@ -23,21 +24,10 @@ import { clampCopies } from "@/lib/pricing";
  * cost stays on the server.
  */
 
-const addressSchema = z.object({
-  name: z.string().min(1).max(120),
-  phone: z.string().min(7).max(20),
-  street1: z.string().min(1).max(200),
-  street2: z.string().max(200).optional().default(""),
-  city: z.string().min(1).max(120),
-  state: z.string().min(2).max(3),
-  postcode: z.string().min(3).max(12),
-  country: z.literal("US"),
-});
-
 const requestSchema = z.object({
   orderId: z.string().uuid(),
   email: z.string().email().max(200),
-  address: addressSchema,
+  address: usAddressSchema,
 });
 
 export async function POST(request: Request): Promise<Response> {
@@ -78,7 +68,12 @@ export async function POST(request: Request): Promise<Response> {
       quantity,
     );
 
-    const chosen = cheapestPerLevel(available);
+    // Couriers do not deliver to PO boxes or military addresses, so only the
+    // postal service's own speeds are offered there.
+    const poBox = isPostOfficeBox(address);
+    const chosen = cheapestPerLevel(available).filter(
+      (option) => !poBox || PO_BOX_LEVELS.has(option.level),
+    );
     if (chosen.length === 0) {
       return Response.json(
         {
@@ -102,12 +97,10 @@ export async function POST(request: Request): Promise<Response> {
         quantity,
       });
 
-      const shippingPrice = Number(
-        cost.shipping_cost?.total_cost_incl_tax ??
-          cost.shipping_cost?.total_cost_excl_tax ??
-          option.cost_excl_tax ??
-          0,
-      );
+      // The same figure the payment is set up with, so the price shown is
+      // the price charged. A level Lulu would not price is not offered.
+      const shippingPrice = customerShippingPrice(cost);
+      if (shippingPrice === null) continue;
 
       const feedback = extractAddressFeedback(cost, address as ShippingAddress);
       if (!addressWarning && feedback.warning) {
@@ -124,6 +117,16 @@ export async function POST(request: Request): Promise<Response> {
         minDeliveryDays: option.total_days_min,
         maxDeliveryDays: option.total_days_max,
       });
+    }
+
+    if (options.length === 0) {
+      return Response.json(
+        {
+          error:
+            "We couldn't price delivery to that address just now. Please try again in a moment.",
+        },
+        { status: 502 },
+      );
     }
 
     options.sort((a, b) => a.price - b.price);

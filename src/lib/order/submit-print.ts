@@ -1,4 +1,9 @@
-import { createPrintJob, findPrintJobByExternalId } from "@/lib/lulu/client";
+import {
+  cancelPrintJob,
+  createPrintJob,
+  findPrintJobByExternalId,
+  trackingUrlsOf,
+} from "@/lib/lulu/client";
 import { alertOps } from "@/lib/ops/alert";
 import { fulfilmentModeMismatch } from "@/lib/stripe";
 import { STORAGE_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
@@ -43,18 +48,37 @@ export async function markNeedsReview(orderId: string, reason: string): Promise<
   }
 }
 
-export async function submitPaidOrderToLulu(orderId: string): Promise<void> {
+/**
+ * Sends a paid order to Lulu.
+ *
+ * Only an order that is `paid` right now is sent. Freezing and checking the
+ * files takes seconds, and a refund handled in those seconds cancels the
+ * order; it used to be printed anyway, because nothing here looked at the
+ * status, and the write that recorded the job then put "submitted" over
+ * "canceled". So the status is checked on the way in, again immediately
+ * before the job is created, and the job is only recorded against an order
+ * that is still paid. A job that loses that last race is cancelled at Lulu.
+ */
+export async function submitPaidOrderToLulu(
+  orderId: string,
+  options: { externalId?: string } = {},
+): Promise<void> {
   const supabase = supabaseAdmin();
+  const externalId = options.externalId ?? orderId;
   const { data: order, error } = await supabase
     .from("orders")
     .select(
-      "id, email, pet_name, total_pages, quantity, interior_path, cover_path, lulu_print_job_id",
+      "id, status, email, pet_name, total_pages, quantity, interior_path, cover_path, lulu_print_job_id",
     )
     .eq("id", orderId)
     .maybeSingle();
 
   if (error) throw new Error(error.message);
   if (!order || order.lulu_print_job_id) return;
+  if (order.status !== "paid") {
+    console.warn("[ourTailTales] Not printing an order that is", order.status, orderId);
+    return;
+  }
   if (!order.interior_path || !order.cover_path) {
     await markNeedsReview(orderId, "Print files were missing at submission time.");
     return;
@@ -69,7 +93,7 @@ export async function submitPaidOrderToLulu(orderId: string): Promise<void> {
   if (fulfilmentModeMismatch()) {
     await markNeedsReview(
       orderId,
-      "Stripe is in live mode but LULU_ENV is not production — refused to send a paid order to the Lulu sandbox.",
+      "Stripe and Lulu are in different modes (live and sandbox, or test and production) — refused to send this order to print.",
     );
     return;
   }
@@ -96,7 +120,7 @@ export async function submitPaidOrderToLulu(orderId: string): Promise<void> {
   // `external_id`, so it is the thing to ask about.
   let existing: Awaited<ReturnType<typeof findPrintJobByExternalId>>;
   try {
-    existing = await findPrintJobByExternalId(orderId);
+    existing = await findPrintJobByExternalId(externalId);
   } catch (lookupError) {
     // Emphatically not "no job exists".
     //
@@ -127,8 +151,22 @@ export async function submitPaidOrderToLulu(orderId: string): Promise<void> {
     signDownload(order.cover_path),
   ]);
 
+  // The last look before something that cannot be undone. A refund or a
+  // dispute may have landed while the files were being frozen and counted.
+  const { data: latest, error: latestError } = await supabase
+    .from("orders")
+    .select("status, lulu_print_job_id")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (latestError) throw new Error(latestError.message);
+  if (latest?.status !== "paid" || latest.lulu_print_job_id) {
+    console.warn("[ourTailTales] Order changed before printing; not sent", orderId, latest?.status);
+    return;
+  }
+
   const printJob = await createPrintJob({
     orderId,
+    externalId,
     title: order.pet_name ? `${order.pet_name} · ourTailTales` : "ourTailTales",
     pageCount: order.total_pages,
     interiorUrl,
@@ -154,34 +192,63 @@ export async function submitPaidOrderToLulu(orderId: string): Promise<void> {
 /** Attaches a Lulu job to the order, whether we just made it or found it. */
 async function recordPrintJob(
   orderId: string,
-  printJob: { id: number | string; status?: { name?: string } | null; tracking_urls?: string[] | null },
+  printJob: {
+    id: number | string;
+    status?: { name?: string } | null;
+    line_items?: unknown[] | null;
+    tracking_urls?: unknown;
+  },
 ): Promise<void> {
+  const trackingUrls = trackingUrlsOf(printJob);
   const { data, error } = await supabaseAdmin()
     .from("orders")
     .update({
       lulu_print_job_id: String(printJob.id),
       lulu_status: printJob.status?.name ?? null,
-      tracking_urls: printJob.tracking_urls ?? null,
+      tracking_urls: trackingUrls.length > 0 ? trackingUrls : null,
       status: "submitted",
       fulfillment_stage: "submitted",
       submitted_at: new Date().toISOString(),
     })
     .eq("id", orderId)
+    .eq("status", "paid")
     .is("lulu_print_job_id", null)
     .select("id");
 
   if (error) throw new Error(error.message);
+  if (data && data.length > 0) return;
 
-  // Nothing matched, which means a job id was already there: two submissions
-  // overlapped and both reached Lulu. One of them is a second book, printed
-  // and shipped at full cost. This used to return quietly as though it had
-  // recorded the job, and the only trace was a mismatch nobody was looking
-  // for.
-  if (!data || data.length === 0) {
+  const { data: current } = await supabaseAdmin()
+    .from("orders")
+    .select("status, lulu_print_job_id")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  // A job id was already there: two submissions overlapped and both reached
+  // Lulu. One of them is a second book, printed and shipped at full cost.
+  if (current?.lulu_print_job_id && current.lulu_print_job_id !== String(printJob.id)) {
+    const canceled = await cancelPrintJob(String(printJob.id));
     await alertOps("An order may have been printed twice", {
       order: orderId,
       printJob: String(printJob.id),
-      note: "A second print job was created while one was already recorded. Cancel one at Lulu.",
+      recorded: current.lulu_print_job_id,
+      note: canceled
+        ? "The second job was cancelled at Lulu."
+        : "A second print job was created while one was already recorded. Cancel one at Lulu.",
     });
+    return;
   }
+  if (current?.lulu_print_job_id === String(printJob.id)) return;
+
+  // The order stopped being paid while the job was being made: a refund or a
+  // dispute landed in between. The book must not go out.
+  const canceled = await cancelPrintJob(String(printJob.id));
+  await alertOps("A print job was made for an order that was refunded or disputed meanwhile", {
+    order: orderId,
+    status: current?.status ?? "unknown",
+    printJob: String(printJob.id),
+    note: canceled
+      ? "The print job was cancelled at Lulu."
+      : "The print job could NOT be cancelled automatically. Cancel it at Lulu now.",
+  });
 }

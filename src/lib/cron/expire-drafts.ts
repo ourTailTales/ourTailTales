@@ -25,6 +25,11 @@ const REMOVE_CHUNK = 500;
  * Extracted from the route handler so the daily dispatcher can call it
  * directly, without a second HTTP hop or a second cold start.
  */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** As long as an unpaid hardcover checkout is kept open by the order cleanup, and a day. */
+const OPEN_CHECKOUT_DAYS = 8;
+
 export async function expireDrafts(): Promise<Record<string, unknown>> {
   const supabase = supabaseAdmin();
   const now = new Date().toISOString();
@@ -73,7 +78,39 @@ export async function expireDrafts(): Promise<Record<string, unknown>> {
 
   for (const row of justBought ?? []) keep.add(row.id);
 
-  const reapable = expired.filter((draft) => !keep.has(draft.id));
+  // A hardcover checkout still open on this book. Its payment unlocks the PDF
+  // that comes with the hardcover, and that needs the file: reaping it the
+  // night before the payment landed took the PDF the customer was promised.
+  // Kept a little longer rather than for good. The order's own cleanup
+  // closes an abandoned checkout after a week, and then this lets it go.
+  const openSince = new Date(Date.now() - OPEN_CHECKOUT_DAYS * DAY_MS).toISOString();
+  const { data: openOrders, error: openError } = await supabase
+    .from("orders")
+    .select("draft_id")
+    .in("draft_id", candidateIds)
+    .eq("status", "pending_payment")
+    .not("stripe_payment_intent_id", "is", null)
+    .gte("created_at", openSince);
+  if (openError) throw new Error(openError.message);
+  const postponed = new Set(
+    (openOrders ?? [])
+      .map((order) => order.draft_id)
+      .filter((id): id is string => typeof id === "string" && !keep.has(id)),
+  );
+  if (postponed.size > 0) {
+    await supabase
+      .from("book_drafts")
+      .update({
+        expires_at: new Date(Date.now() + 2 * DAY_MS).toISOString(),
+        updated_at: now,
+      })
+      .in("id", [...postponed])
+      .is("digital_purchased_at", null);
+  }
+
+  const reapable = expired.filter(
+    (draft) => !keep.has(draft.id) && !postponed.has(draft.id),
+  );
 
   // A book somebody paid for is permanent, and saying so is what stops this
   // batch from filling up with rows it will never touch. They match the same

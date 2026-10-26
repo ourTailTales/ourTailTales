@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
 import { readEnv } from "@/lib/env";
 
 /**
@@ -25,9 +27,13 @@ export function authorizeCron(request: Request): Response | null {
     return null;
   }
 
-  const authorized =
-    request.headers.get("authorization") === `Bearer ${cronSecret}`;
-  if (authorized) return null;
+  // Compared in constant time. This secret also guards the operator routes
+  // that send orders to print, and a plain `===` answers a little faster the
+  // more of the front of a guess is right. Hashed first so the two sides are
+  // always the same length, which `timingSafeEqual` requires.
+  const given = request.headers.get("authorization") ?? "";
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  if (timingSafeEqual(digest(given), digest(`Bearer ${cronSecret}`))) return null;
 
   return Response.json({ error: "Unauthorized." }, { status: 401 });
 }
