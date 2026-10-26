@@ -48,3 +48,4 @@ next-env.d.ts
 /social/out/
 /social/engine/music/*.mp3
 /social/engine/__pycache__/
+/social/engine/stock/*.mp4

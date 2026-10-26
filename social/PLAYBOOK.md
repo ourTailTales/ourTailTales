@@ -21,6 +21,32 @@ finished reel per run, so a reel is ready before each posting window (about 9 am
 - **Customers' pets only with permission.** Footage in `social/footage/` is cleared to
   use; anything else isn't.
 
+## The bar every reel has to clear
+The first two reels (26 Oct, a and b) failed this: slow slideshows of stills, a brand
+ad look and a logo end card. Nobody stops scrolling for that. Every reel now has to:
+- **Move in frame 0.** Open on a pet in motion (a clip, never a still or a title card).
+- **Hook by 0.3 s.** At most 8 words of on-screen text that open a loop: a count, a
+  promise, a POV, a "wait for it" ("Every dog's life has the same 5 chapters").
+- **Cut every 0.8–1.5 s.** Hard cuts with a punch-in (`"punch": 0.07`), 7–15 s total,
+  and the last frame should loop cleanly back into the first.
+- **Look native, not like an ad.** Captions in `inter-black`, white, `stroke` 6–7,
+  size 68–80, in the top third. Brand fonts and cream cards only where the trend's own
+  style calls for them. No logo end card: the brand lives in the payoff frame
+  ("ourTailTales | link in bio").
+- **Entertain first; the book is the payoff.** The product shows up in the last 2–3 s
+  as the punchline or reveal, never as the subject from the start.
+- **Ride a real, current trend or sound.** Name the specific format and the exact
+  sound from this week's scan. The `-no-music` file with that sound added in the app is
+  the main deliverable; the baked version is the fallback.
+- **Give a reason to comment, share or save** ("Which chapter is yours on?", "Send
+  this to the person whose dog…").
+- **Pass the stranger test.** Would someone who has never heard of ourTailTales stop for
+  this? If not, redo it before shipping.
+
+Until our own footage arrives, use Mixkit stock clips (`engine/stock/clips.json`, free
+commercial licence). Talk about pets in general ("every dog") and never present a stock
+pet as ours or a customer's.
+
 ## Each run
 1. **Sync.** `git fetch origin main <branch>` and merge `origin/main` (footage lands on
    `main`). Read `social/log.md`: recent reels, formats used, trend notes, comment titles
@@ -72,16 +98,17 @@ finished reel per run, so a reel is ready before each posting window (about 9 am
 Colors are brand tokens (`periwinkle`, `memory-blue`, `lavender`, `sage`, `petal`,
 `ink`, `ink-soft`, `cream`, `white`) or `#RRGGBB[AA]`. Fonts: `merienda` (headlines),
 `merienda-regular`, `caveat` (handwriting), `cormorant-italic` (literary lines),
-`inter` / `inter-semibold` (small UI text). Positions are fractions of the frame.
+`inter` / `inter-semibold` (small UI text), `inter-black` / `inter-extrabold` (native reel captions). Positions are fractions of the frame.
 
 | layer | keys |
 |---|---|
-| `clip` | `src` (video), `start` s, `speed` (0.5 = slow-mo), `focus` [x,y], `scrim` |
-| `full` | `src` (image), `crop` [x0,y0,x1,y1], `focus`, `zoom` [from,to], `scrim` {color, top, bottom} |
+| `clip` | `src` (video; `social/engine/stock/<id>.mp4` auto-downloads), `start` s, `speed` (0.5 = slow-mo), `focus` [x,y] crop position, `punch`, `scrim` |
+| `full` | `src` (image), `crop` [x0,y0,x1,y1], `focus`, `zoom` [from,to], `punch`, `scrim` {color, top, bottom} |
 | `print` | photo as a print: `src`, `crop`, `w`, `caption` (handwritten), `tape` color, `tilt`, `spin`, `x`, `y`, `in`, `scale` |
 | `scrap` | flat pale paper scrap behind a print: `color`, `w`, `h`, `x`, `y`, `tilt` |
 | `logo` | `w`, `x`, `y`, `in` |
-| `text` | `text` (`\n` breaks), `font`, `size`, `color`, `y`, `maxw`, `anim` (`rise`, `words`, `type`, `none`), `in`, `out`, `stagger`, `cps`, `box` + `pad` + `radius`, `shadow`, `valign` |
+| `text` | `text` (`\n` breaks), `font`, `size`, `color`, `y`, `maxw`, `anim` (`rise`, `words`, `type`, `none`), `in`, `out`, `stagger`, `cps`, `box` + `pad` + `radius`, `shadow`, `stroke` + `stroke_color` (native outline), `leading`, `valign` |
 
 Safe area: text between x 90–930 and y 230–1520 (Instagram's header, caption and button
-column cover the rest). Fonts can't draw emoji; keep emoji to the captions.
+column cover the rest). Horizontal clips are cropped to the middle third, so check that the
+pet is in the shot (contact sheet) and set `focus` if not. Fonts can't draw emoji; keep emoji to the captions.

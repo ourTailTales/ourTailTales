@@ -55,6 +55,9 @@ FONTS = {
     "cormorant-italic": "public/fonts/CormorantGaramond-MediumItalic.ttf",
     "inter": "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
     "inter-semibold": "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf",
+    # native-looking reel text (white with a dark outline), the way creators caption
+    "inter-black": "/usr/share/fonts/opentype/inter/Inter-Black.otf",
+    "inter-extrabold": "/usr/share/fonts/opentype/inter/Inter-ExtraBold.otf",
 }
 
 
@@ -118,7 +121,7 @@ def draw_full(canvas, el, t, dur):
     y0 = min(max(fy * im.height - ch / 2, 0), im.height - ch)
     frame = im.transform((W, H), Image.Transform.EXTENT, (x0, y0, x0 + cw, y0 + ch),
                          Image.Resampling.BICUBIC)
-    canvas.alpha_composite(frame)
+    canvas.alpha_composite(punch(frame, el, t))
     draw_scrim(canvas, el)
 
 
@@ -172,8 +175,18 @@ def draw_clip(canvas, el, t, dur):
     key = json.dumps(el, sort_keys=True)
     if key not in _clips:
         _clips[key] = ClipReader(el)
-    canvas.alpha_composite(_clips[key].get(round(t * FPS)))
+    canvas.alpha_composite(punch(_clips[key].get(round(t * FPS)), el, t))
     draw_scrim(canvas, el)
+
+
+def punch(frame, el, t):
+    """Quick zoom settle right after a cut (`punch`: extra scale, e.g. 0.08)."""
+    p = el.get("punch", 0) * (1 - ease(t / 0.3))
+    if p <= 0.002:
+        return frame
+    w, h = round(W * (1 + p)), round(H * (1 + p))
+    big = frame.resize((w, h), Image.Resampling.BILINEAR)
+    return big.crop(((w - W) // 2, (h - H) // 2, (w - W) // 2 + W, (h - H) // 2 + H))
 
 
 _cards = {}
@@ -337,7 +350,9 @@ def draw_text(canvas, el, t, dur):
             if a > 0 and word:
                 if el.get("shadow"):
                     d.text((x + 2, ly + dy + 3), word, font=f, fill=(20, 22, 32, int(a * 0.45)))
-                d.text((x, ly + dy), word, font=f, fill=fill[:3] + (a,))
+                stroke = el.get("stroke", 0)
+                d.text((x, ly + dy), word, font=f, fill=fill[:3] + (a,), stroke_width=stroke,
+                       stroke_fill=color(el.get("stroke_color", "#000000"))[:3] + (a,))
             x += ww + space
             index += 1
             chars_before += len(word) + 1
@@ -390,6 +405,23 @@ def ensure_music(name):
     return path, track
 
 
+def ensure_stock(spec):
+    """Stock clips (social/engine/stock/<id>.mp4) aren't committed: fetch missing ones."""
+    for scene in spec["scenes"]:
+        for el in scene.get("layers", []):
+            src = el.get("src", "")
+            path = os.path.join(ROOT, src)
+            if src.startswith("social/engine/stock/") and not os.path.exists(path):
+                cid = os.path.splitext(os.path.basename(src))[0]
+                for res in ("1080", "720"):
+                    try:
+                        urllib.request.urlretrieve(
+                            f"https://assets.mixkit.co/videos/{cid}/{cid}-{res}.mp4", path)
+                        break
+                    except OSError:
+                        continue
+
+
 def run(cmd):
     subprocess.run(cmd, check=True)
 
@@ -399,6 +431,7 @@ def main(spec_path):
     rid = spec["id"]
     out = os.path.join(ROOT, "social", "out", rid)
     os.makedirs(out, exist_ok=True)
+    ensure_stock(spec)
     starts, total, xf = timeline(spec)
     n = round(total * FPS)
 

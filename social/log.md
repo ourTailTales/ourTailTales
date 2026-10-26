@@ -5,8 +5,16 @@ Newest first. Every run reads this before it starts and appends to it before it 
 ## Slots
 | date | slot | reel | pillar | format | footage used | status |
 |---|---|---|---|---|---|---|
+| 2026-10-26 | 9 am ET | 2026-10-26-c | story / trend remix | 5-chapter montage, native text, book reveal | Mixkit 1548, 45843, 45868, 1494, 1479, 1478; mockup-2 | delivered (replaces a) |
 | 2026-10-26 | 6 pm ET | 2026-10-26-b | playful / comment bait | pet name → book title | banner-2 cover crops (Gracie, Milo, Luna) | delivered |
-| 2026-10-26 | 9 am ET | 2026-10-26-a | story / emotion | "Money can't buy happiness, but…" | mockup-2, banner-2 Gracie crop | delivered |
+| 2026-10-26 | — | 2026-10-26-a | story / emotion | "Money can't buy happiness, but…" | mockup-2, banner-2 Gracie crop | retired: too slow, ad-like |
+
+## Lessons
+- 2026-10-26: user feedback on a and b: "don't seem trendy or capture attention." Cause:
+  stills, slow 3–4 s scenes, brand-ad styling, logo end card, generic library music. Fix:
+  the quality bar in PLAYBOOK.md (motion in frame 0, native text, fast cuts, product as
+  payoff, named trending sound). Reel c is the reference for the new style. Treat b as
+  weak too: if it's posted, follow it up with a motion-led part 2.
 
 ## Comment titles owed
 Reel 2026-10-26-b asks people to comment their pet's name. When the user pastes

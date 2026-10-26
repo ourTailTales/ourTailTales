@@ -1,0 +1,213 @@
+{
+  "id": "2026-10-26-c",
+  "concept": "Every dog's life has the same 5 chapters (fast-cut chapter montage, native text, book reveal payoff)",
+  "music": {
+    "track": "wholesome",
+    "start": 0
+  },
+  "xfade": 0,
+  "cover_t": 0.9,
+  "scenes": [
+    {
+      "dur": 1.9,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/1548.mp4",
+          "start": 0.4,
+          "punch": 0
+        },
+        {
+          "type": "text",
+          "text": "Every dog's life has the same 5 chapters",
+          "font": "inter-black",
+          "size": 76,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "words",
+          "in": 0,
+          "leading": 1.05,
+          "stagger": 0.07
+        }
+      ]
+    },
+    {
+      "dur": 1.4,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/45843.mp4",
+          "start": 1.1,
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Chapter 1:\nThe Zoomies",
+          "font": "inter-black",
+          "size": 78,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 1.4,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/45868.mp4",
+          "start": 1.5,
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Chapter 2:\nThe Ball Years",
+          "font": "inter-black",
+          "size": 78,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 1.4,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/1494.mp4",
+          "start": 0.2,
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Chapter 3:\nThe Splash Incident",
+          "font": "inter-black",
+          "size": 78,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 1.4,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/1479.mp4",
+          "start": 2.0,
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Chapter 4:\nThe Frisbee Situation",
+          "font": "inter-black",
+          "size": 78,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 2.0,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/1478.mp4",
+          "start": 5.0,
+          "punch": 0.07,
+          "focus": [
+            0.72,
+            0.5
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Chapter 5:\nTheir Favorite Person",
+          "font": "inter-black",
+          "size": 78,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 2.4,
+      "layers": [
+        {
+          "type": "full",
+          "src": "public/marketing/mockup-2.png",
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "zoom": [
+            1.08,
+            1.0
+          ],
+          "punch": 0.08
+        },
+        {
+          "type": "text",
+          "text": "So we made it a real book.",
+          "font": "inter-black",
+          "size": 68,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "ourTailTales  |  link in bio",
+          "font": "inter-black",
+          "size": 46,
+          "color": "white",
+          "stroke": 5,
+          "stroke_color": "#000000",
+          "y": 0.24,
+          "maxw": 880,
+          "anim": "rise",
+          "in": 0.5,
+          "leading": 1.05
+        }
+      ]
+    }
+  ]
+}

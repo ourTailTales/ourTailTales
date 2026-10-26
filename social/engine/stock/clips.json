@@ -1,0 +1,12 @@
+{
+  "_license": "Mixkit Stock Video Free License: free for commercial use, no attribution needed, can't be redistributed on its own. https://mixkit.co/license/#videoFree. Stopgap until our own footage arrives; never present a stock pet as one of ours or a customer's.",
+  "_fetch": "https://assets.mixkit.co/videos/{id}/{id}-1080.mp4 (fall back to -720). Files are gitignored; reel.py fetches missing ones.",
+  "1548": "border collie close-up, smiling, vertical 1080x1920. Great hook frame.",
+  "1552": "same border collie, horizontal, looks around then smiles",
+  "45843": "pug running across a park toward camera (centred 1.2-2.6 s)",
+  "45868": "corgi chasing a tennis ball toward camera (centred from 1.3 s)",
+  "1494": "dog bounding through a river, big splash in the first 2.5 s",
+  "1479": "fluffy dog lying on grass beside a pink frisbee",
+  "1478": "golden dog being cuddled face to face by its person",
+  "1210": "two shaggy dogs side by side, studio backdrop (too wide for a 9:16 crop of both)"
+}
