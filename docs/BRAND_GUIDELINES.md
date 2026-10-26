@@ -12,61 +12,87 @@ Brand line:
 ## Brand direction
 
 ourTailTales should feel:
-- Literary
-- Gentle
+- Warm
+- Pretty
 - Personal
-- Modern
+- Playful, with a soft heart
 - Hopeful
 - Trustworthy
 
-The product should feel like a beautifully edited book company with technology underneath, not an AI app with a pet theme.
+Our customers are mostly women who love cute, flowery, pretty things: pressed
+flowers, washi tape, scrapbooks, little stamps and handwritten notes. The book
+is the product, and it should look like something they would have made
+themselves on their best afternoon, about the pet who lived it and the places
+they went together.
 
-The customer's real photos and memories are the emotional centerpiece.
+The customer's real photos and memories are still the emotional centerpiece.
+Everything around them is there to frame them, never to cover them.
 
 Avoid:
-- Beige/tan-dominant branding
-- Funeral-like styling
-- Heavy black memorial aesthetics
-- Angel wings
-- Halos
-- Rainbow bridge clichés
-- Excessive paw-print motifs
-- Grungy scrapbook textures (kraft paper, torn edges, distressed overlays) — the book is a *clean* scrapbook, see below
+- Funeral-like styling, heavy black memorial aesthetics
+- Angel wings, halos, rainbow-bridge clichés (also in memorial books)
+- Grungy textures: kraft, cardboard, coffee stains, distressed overlays
+- Stock clip art or marketplace sticker packs (their licences usually forbid
+  print-on-demand resale, and they make every book look the same)
+- Paw prints as wallpaper; one small paw now and then is fine
 - Sad stock photography
-- Cartoon clip art
-- Making AI the visual/emotional centerpiece
+- Making AI the visual or emotional centerpiece
 
-## Book design: a clean scrapbook
+## Book design: a pretty scrapbook that adapts to the pet
 
-**The book's colors are the pet's, not ours.** The product UI stays on the
-ourTailTales palette below. Inside a book, the paper, tape, scraps, accents
-and doodles come from a palette chosen for that pet: echoing their collar,
-harness or clothes, or built on their coat (`src/lib/book/palette.ts`). The
-owner can switch between three proposals or pick the classic ourTailTales
-colors. Whatever is proposed is made print-safe: near-white paper, 7:1 body
-text, 3:1 accents, pastel tape.
+**The book's look follows the pet and their places.** A book has one theme,
+chosen from the pet's character (read from their photos) and where their
+chapters happened. The owner sees the suggestion first and can switch with one
+tap. Code: `src/lib/book/design/` (`resolveTheme`, `suggestTheme`, `sceneOf`),
+vocabulary in `src/types/theme.ts`.
 
-Inside the book, photos are treated as prints placed by hand, not as
-rectangles in a grid. One definition drives the screen and the printed
-PDF: `src/lib/book/scrapbook.ts`.
+Themes:
+- **Garden Party** (the default): soft peonies, daisies, lavender and leafy
+  sprigs; blush, sage, lilac and butter on cream; dotted or ditsy-floral paper.
+- **Seaside Summer**: for books mostly by the water. Shells, starfish, sea
+  grass, little waves; coral, seafoam and sand; gingham and cabana stripes;
+  postcards, "admit one" tickets, postmarks.
+- **Cozy Woodland**: for trails, mountains, forests and autumn. Ferns, pine,
+  mushrooms, acorns and leaves; moss, rust and mustard; grid and topographic
+  papers; trail passes, wooden signs.
+- **Clean Classic** and **Clean Bold**: for owners who want no ornament.
+  Never the default.
 
-Allowed:
-- Prints with a white border; a polaroid's deep bottom edge when there is
-  room, with the month and year handwritten on it
-- A slight tilt (under 3°), neighbours leaning opposite ways
-- Washi tape in the book palette's pastels
-- Flat pale paper scraps from the book palette, tucked behind prints or note cards
-- White note cards for words, ruled faintly
-- At most two small line doodles a page (heart, star, sparkle, loop, wave),
-  in the palette's doodle or accent color; a paw is allowed but rare
-- Type: Caveat for handwriting (title page, captions, dates), Cormorant
-  Garamond for titles and story text
+Every chapter also gets a small accent kit from its own scene (a beach chapter
+in a Woodland book still gets shells and a postmark) and a sprig for its season.
 
-Not allowed:
-- Kraft, cardboard, lined-notebook or grunge textures
-- Torn-paper edges, stitched borders, paper clips, stamps as clip art
-- Stickers beyond the chapter number
-- Anything that covers the pet's face
+**Places are the story.** Every chapter opener shows where and when it
+happened ("Summer 2019 · Cannon Beach") on a place badge: a luggage tag, a
+ticket, a trail pass or a postmark. The back cover collects the places the pet
+has been.
+
+**The book's colors are the pet's too.** The theme's palette is merged with the
+palette chosen for the pet (their collar, harness or coat,
+`src/lib/book/palette.ts`); the pet's signature accessory color recurs as one
+accent or sticker in every theme. Print-safe always: near-white paper, 7:1 body
+text, 4.5:1 captions.
+
+Allowed in the book:
+- Prints with white borders and polaroid edges, tilted by hand (under 4°),
+  held with washi tape or photo corners
+- Patterned papers: gingham, stripes, dots, grids, ditsy florals, topographic
+  lines
+- Flowers, leaves and botanicals, generous at corners and edges, bleeding off
+  the page
+- Stamps, postmarks, tickets, tags, labels, scalloped and ticket-notched
+  shapes
+- Stickers: hearts, stars, sparkles, bows, and small scene stickers; 2 to 7 a
+  page depending on the theme
+- Handwritten captions in a legible hand face; script faces only at display
+  size
+- Memorial books (the pet has passed): a gentler tone with forget-me-nots and
+  rosemary, fewer stickers, a closing wreath
+
+Never:
+- Anything over the pet's face
+- Ornaments over photos or text, or words closer than 0.5" to the trim
+- Fonts that are not open-licensed (OFL) or not embedded in the print file
+- Ornament art we do not own: all of it is drawn for ourTailTales
 
 ## Official colors
 
@@ -238,24 +264,10 @@ Web cards and dropzones:
 - no heavy gradients
 - no excessive decoration
 
-Book pages:
-- Mostly square/rectangular
-- Clean editorial layouts
-- Generous margins
-- White page backgrounds
-- Very subtle page shadow in previews
-
-Chapter opening pages may use:
-- Memory Blue
-- Keepsake Lavender
-- Quiet Sage
-
-behind chapter title/date/blurb.
-
-Regular photo pages should stay visually quiet.
+Book pages follow the book design section above.
 
 Rule:
-If a design element competes with the customer's pet photo, remove it.
+If a design element competes with the customer's pet photo, move it or remove it.
 
 ## Photography
 
@@ -303,7 +315,8 @@ Suitable icon concepts:
 - sparkle
 - heart
 
-Avoid cartoon-style pet iconography beyond the official logo mark.
+Small hand-drawn florals and doodles from the book themes may decorate the
+site too. Avoid stock cartoon pet iconography.
 
 ## Brand voice
 
