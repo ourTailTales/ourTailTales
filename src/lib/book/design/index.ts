@@ -3,6 +3,7 @@ import { classic } from "@/lib/book/design/designs/classic";
 import { modern } from "@/lib/book/design/designs/modern";
 import { designScrapbookPage } from "@/lib/book/design/designs/scrapbook";
 import { photoCaption, type DesignContext, type PageDesign } from "@/lib/book/design/primitives";
+import { applyEdits, hasPageEdits, pageEditsOf, type EditedPage } from "@/lib/book/design/overrides";
 import { isDecorated, legacyTheme, resolveTheme } from "@/lib/book/design/theme";
 import { resolvePalette } from "@/lib/book/palette";
 import type { BookMeta, BookPage, Chapter, DesignId } from "@/types/book";
@@ -174,7 +175,25 @@ function latitudeOf(chapter: Chapter, photos: Map<string, PhotoAsset>): number |
   return count > 0 ? total / count : null;
 }
 
-/** One page, drawn in the book's theme. */
+/**
+ * One page, drawn in the book's theme, with the owner's edits laid over it
+ * (`overrides.ts`) — what the screen and the print file both draw.
+ */
 export function designPage(page: BookPage, context: DesignContext): PageDesign {
+  const theme = themeOf(context);
+  const base = themePage(theme, page, context);
+  const edits = pageEditsOf(page, context);
+  if (!hasPageEdits(edits)) return base;
+  return applyEdits(base, edits, { page, context, theme, space: "page" }).design;
+}
+
+/** One page exactly as its theme draws it, before any of the owner's edits. */
+export function designBasePage(page: BookPage, context: DesignContext): PageDesign {
   return themePage(themeOf(context), page, context);
+}
+
+/** One page with the owner's edits, and everything the editor needs to know about its elements. */
+export function editablePage(page: BookPage, context: DesignContext): EditedPage {
+  const theme = themeOf(context);
+  return applyEdits(themePage(theme, page, context), pageEditsOf(page, context), { page, context, theme, space: "page" });
 }

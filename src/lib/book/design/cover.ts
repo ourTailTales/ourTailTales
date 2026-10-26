@@ -2,6 +2,7 @@ import { closingLineOf, fittedWords, lineAt } from "@/lib/book/design/common";
 import { designScrapbookBack, designScrapbookCover, placesVisited } from "@/lib/book/design/designs/scrapbook";
 import { aspectOfPhoto, themeOf } from "@/lib/book/design/index";
 import { emptyDesign, photoCaption, type DesignContext, type PageDesign } from "@/lib/book/design/primitives";
+import { applyEdits, hasPageEdits, type EditedPage } from "@/lib/book/design/overrides";
 import { isDecorated } from "@/lib/book/design/theme";
 import { isScrapbookTheme } from "@/lib/book/design/designs/registry";
 import { DEFAULT_COVER_LAYOUT } from "@/lib/book/coverLayouts";
@@ -60,17 +61,48 @@ export function hasThemedFront(context: DesignContext): boolean {
 
 /** The theme's front cover, or null when the cover is one of the editor's styles. */
 export function designFrontCover(context: DesignContext): PageDesign | null {
+  const base = baseFrontCover(context);
+  return base ? withEdits(base, "cover", context) : null;
+}
+
+/** The back cover: the places they've been, the closing line and the colophon. */
+export function designBackCover(context: DesignContext): PageDesign {
+  return withEdits(baseBackCover(context), "back", context);
+}
+
+/** The theme's front cover with the owner's edits, and its elements for the editor; null as `designFrontCover`. */
+export function editableFrontCover(context: DesignContext): EditedPage | null {
+  const base = baseFrontCover(context);
+  return base ? applyEdits(base, context.meta.pageEdits?.cover, editArgs("cover", context)) : null;
+}
+
+/** The back cover with the owner's edits, and its elements for the editor. */
+export function editableBackCover(context: DesignContext): EditedPage {
+  return applyEdits(baseBackCover(context), context.meta.pageEdits?.back, editArgs("back", context));
+}
+
+/** The theme's front cover before the owner's edits, or null. */
+export function baseFrontCover(context: DesignContext): PageDesign | null {
   if (!hasThemedFront(context)) return null;
   const theme = themeOf(context);
   if (!isScrapbookTheme(theme)) return null;
   return designScrapbookCover(theme, context);
 }
 
-/** The back cover: the places they've been, the closing line and the colophon. */
-export function designBackCover(context: DesignContext): PageDesign {
+/** The back cover before the owner's edits. */
+export function baseBackCover(context: DesignContext): PageDesign {
   const theme = themeOf(context);
-  if (isScrapbookTheme(theme)) return designScrapbookBack(theme, context);
-  return cleanBack(context);
+  return isScrapbookTheme(theme) ? designScrapbookBack(theme, context) : cleanBack(context);
+}
+
+/** A cover board is laid out on its trim square, so it keeps the cover's own safe margin (`overrides.ts`). */
+export function editArgs(surface: "cover" | "back", context: DesignContext) {
+  return { page: null, surface, context, theme: themeOf(context), space: "cover" as const };
+}
+
+function withEdits(base: PageDesign, surface: "cover" | "back", context: DesignContext): PageDesign {
+  const edits = context.meta.pageEdits?.[surface];
+  return hasPageEdits(edits) ? applyEdits(base, edits, editArgs(surface, context)).design : base;
 }
 
 /** Clean Classic's and Clean Bold's back: the closing line, the places in small capitals, the colophon. */

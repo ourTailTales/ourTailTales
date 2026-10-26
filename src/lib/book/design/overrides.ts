@@ -1,0 +1,1358 @@
+import { chapterPlace, closingLineOf, pageNotes, whenAndWhere } from "@/lib/book/design/common";
+import { SCRAPBOOK_THEMES, isScrapbookTheme } from "@/lib/book/design/designs/registry";
+import { FACES, FACE_IDS, type FaceId } from "@/lib/book/design/faces";
+import {
+  boxPolygon,
+  ornamentHeight,
+  ornamentPolygon,
+  photoPlacement,
+  photoPolygon,
+  polygonBounds,
+  polygonsTouch,
+  printPolygon,
+  textPolygon,
+  type Polygon,
+  type Vec,
+} from "@/lib/book/design/geometry";
+import { artOf, hasArt, solidTint, type Tint } from "@/lib/book/design/ornaments/art";
+import { pathThrough, scale as scaleMatrix } from "@/lib/book/design/paths";
+import {
+  lifespanText,
+  numberWord,
+  romanNumeral,
+  type ArcText,
+  type DesignContext,
+  type Doodle,
+  type OrnamentShape,
+  type PageDesign,
+  type Paragraph,
+  type Print,
+  type Rotated,
+  type Shape,
+  type TextBlock,
+} from "@/lib/book/design/primitives";
+import { layoutTextBlock } from "@/lib/book/design/text";
+import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
+import { STICKERS } from "@/lib/book/design/themes/kits";
+import { styleFor } from "@/lib/book/design/themes/styles";
+import { SAFE } from "@/lib/book/layouts";
+import { photoPageIndex, titlePageHeading } from "@/lib/book/pagination";
+import { brand } from "@/lib/brand";
+import type { AddedOrnament, BookPage, ElementEdit, PageEdits } from "@/types/book";
+import type { ThemeId } from "@/types/theme";
+
+/**
+ * The owner's edits, laid over whatever a theme drew.
+ *
+ * A theme turns a page into a `PageDesign` and knows nothing about anybody
+ * changing it. This is the one layer between the theme and the two renderers
+ * (`DesignView` on screen, `drawDesign` in the print file): it finds every
+ * element on the page again — every block of words, photograph, ornament and
+ * doodle — gives each a stable id worked out from the design itself rather
+ * than from any theme, and applies the owner's changes to it (`PageEdits`).
+ * Both renderers draw what comes out of here, so a moved title is moved in
+ * the same place on screen and on paper, and a theme added after this was
+ * written is editable without a line of it knowing.
+ *
+ * Every change is checked on the way through. Words and photographs stay
+ * inside the print-safe area (or no further out than the design itself put
+ * them), words never shrink below the size their face reads at, a sticker
+ * the owner moves is kept off the pet's face where the design knows where it
+ * is, and what still looks wrong — words over a photograph, a sticker over
+ * words — is reported (`EditProblem`) rather than quietly printed.
+ *
+ * Ids, by kind:
+ *
+ *   t:<role>[:n]   words, by what they say: `t:title`, `t:story`, `t:note-0`,
+ *                  `t:name`, `t:closing`, `t:date`… (`n` from the second of a
+ *                  role on a page); `t:words:n` for words with no role
+ *   p:<n>          the nth photograph
+ *   o:<art>[:n]    an ornament, by its drawing
+ *   d:<kind>[:n]   a doodle
+ *   a:<id>         a sticker the owner added (`PageEdits.added`)
+ */
+
+/* ------------------------------ where ------------------------------ */
+
+/**
+ * Which square the design is laid out on: an interior page's full bleed
+ * (`page`), or the trim of a cover board (`cover`, `design/cover.ts`).
+ */
+export type EditSpace = "page" | "cover";
+
+/** How far words and photographs keep from each edge, as a share of the design's square. */
+export const SAFE_EDGE: Record<EditSpace, number> = {
+  // Lulu's half inch inside the trim, on the 8.75in bleed page.
+  page: SAFE,
+  // Half an inch inside a cover board's 8.5in trim.
+  cover: 0.5 / 8.5,
+};
+
+/** How far a moved ornament keeps from each edge, unless it is meant to run off. */
+const ORNAMENT_EDGE: Record<EditSpace, number> = { page: DECOR_EDGE, cover: 0.04 };
+
+/** Inside this much of the safe line, an edited element is "near the trim". */
+const NEAR_TRIM = 0.012;
+
+/** What the layer needs to know to edit a page. */
+export type EditArgs = {
+  /** The interior page, or null for one of the cover's two boards. */
+  page: BookPage | null;
+  /** Which board, for a cover. */
+  surface?: "cover" | "back";
+  context: DesignContext;
+  /** The book's theme as drawn now. */
+  theme: ThemeId;
+  space: EditSpace;
+};
+
+/* ------------------------------ elements ------------------------------ */
+
+export type ElementLayer = "texts" | "prints" | "under" | "over" | "doodles" | "arcs";
+export type ElementRef = { layer: ElementLayer; index: number };
+export type ElementKind = "text" | "photo" | "ornament" | "doodle";
+
+/** One thing on the page the owner can select. */
+export type PageElement = {
+  id: string;
+  kind: ElementKind;
+  /** What it is on the page: `title`, `note-0`, `photo`, `sticker`… */
+  role: string;
+  /** What a screen reader calls it: "Chapter title", "Photo 2", "Sticker: heart". */
+  label: string;
+  ref: ElementRef;
+  /** Where it was before anything the owner hid was taken out: its place in the theme's own layers. */
+  origin?: ElementRef;
+  /**
+   * What goes with it when it moves: the card under a note, the tape on the
+   * card, the patterned paper behind a photograph, the wreath round one, the
+   * words on a luggage tag.
+   */
+  followers: ElementRef[];
+  /** One the owner added. */
+  added: boolean;
+  /** Where it is: centre, size and turn, in the design's square. */
+  box: Rotated;
+  /** Its outline on the page. */
+  polygon: Polygon;
+  /** A photograph: which. */
+  photoId?: string;
+  /** An ornament meant to run off the page's edge. */
+  bleed?: boolean;
+  /** Whether the owner has changed it. */
+  edited: boolean;
+};
+
+/** Something an edit left looking wrong, or that the layer had to correct. */
+export type EditProblem = {
+  id: string;
+  kind:
+    | "words-over-photo"
+    | "words-overlap"
+    | "covers-words"
+    | "photos-overlap"
+    | "near-trim"
+    | "kept-inside"
+    | "kept-legible"
+    | "off-face";
+  /** `warn` is worth a look before printing; `info` is what the layer did about it. */
+  severity: "warn" | "info";
+  message: string;
+};
+
+/** A page with the owner's edits applied, and everything the editor needs about it. */
+export type EditedPage = {
+  design: PageDesign;
+  /** Every selectable element, as drawn. */
+  elements: PageElement[];
+  /** Elements the owner took off the page, so they can be put back. */
+  hidden: PageElement[];
+  problems: EditProblem[];
+  /**
+   * The edits were made in another theme: their positions, faces and
+   * colours were set aside, and only their words kept.
+   */
+  stale: boolean;
+  /**
+   * Each moved element's move as it was actually drawn, after keeping it on
+   * the page. The editor carries on from these, so dragging past an edge and
+   * back never has a dead zone in it.
+   */
+  effective: Record<string, Required<Pick<ElementEdit, "dx" | "dy" | "scale" | "rotate">>>;
+};
+
+/* ------------------------------ the page's edits ------------------------------ */
+
+/** The edits stored for an interior page, wherever they live on the book. */
+export function pageEditsOf(page: BookPage, context: Pick<DesignContext, "meta" | "chapter">): PageEdits | undefined {
+  switch (page.kind) {
+    case "title":
+      return context.meta.pageEdits?.title;
+    case "closing":
+      return context.meta.pageEdits?.closing;
+    case "imprint":
+      return context.meta.pageEdits?.imprint;
+    case "chapter-opener":
+      return context.chapter?.openerEdits;
+    case "photos": {
+      const index = photoPageIndex(page);
+      return index === null ? undefined : (context.chapter?.pageEdits?.[index] ?? undefined);
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Whether there is anything at all to apply. */
+export function hasPageEdits(edits: PageEdits | null | undefined): edits is PageEdits {
+  if (!edits) return false;
+  if ((edits.added?.length ?? 0) > 0) return true;
+  return Object.values(edits.elements ?? {}).some((edit) => edit && Object.keys(edit).length > 0);
+}
+
+/* ------------------------------ words: which is which ------------------------------ */
+
+type Candidate = { role: string; label: string; text: string };
+
+function norm(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[“”"‘’'«»]/g, "")
+    .replace(/…$/u, "")
+    .replace(/\s+/g, " ")
+    .replace(/[\s.,;:!?·–—-]+$/u, "")
+    .trim();
+}
+
+function matches(paragraph: string, candidate: string): boolean {
+  const a = norm(paragraph);
+  const b = norm(candidate);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  // A long line cut short, a story set over two blocks, a date with a place after it.
+  if (a.length >= 4 && b.length >= 4) return b.startsWith(a) || a.startsWith(b) || b.includes(a);
+  return false;
+}
+
+/** What the words on this page could be, most specific first. */
+function candidatesFor(args: EditArgs): Candidate[] {
+  const { page, context } = args;
+  const { meta, chapter } = context;
+  const out: Candidate[] = [];
+  const add = (role: string, label: string, text: string | null | undefined) => {
+    if (text && text.trim()) out.push({ role, label, text });
+  };
+
+  if (page?.kind === "photos") {
+    pageNotes(page, context).forEach((note, index) => {
+      add(`note-${index}`, index === 0 ? "Your words" : `Words for photo ${index + 1}`, note.text);
+    });
+    add("caption", "Caption", page.caption);
+  }
+  if (chapter && (page?.kind === "chapter-opener" || page?.kind === "photos")) {
+    add("title", "Chapter title", chapter.title);
+    add("story", "Chapter story", chapter.blurb);
+    add("place", "Place", chapterPlace(chapter).name);
+    add("date", "Date and place", whenAndWhere(chapter));
+    add("date", "Date line", chapter.dateLabel);
+    const number = chapter.index + 1;
+    add("number", "Chapter number", `Chapter ${numberWord(number)}`);
+    add("number", "Chapter number", `Chapter ${number}`);
+    add("number", "Chapter number", `Chapter ${romanNumeral(number)}`);
+    add("number", "Chapter number", numberWord(number));
+  }
+  if (page?.kind === "photos") {
+    for (const id of page.photoIds) add("date", "Date", context.captionOf(id));
+  }
+
+  add("closing", "Closing line", closingLineOf(meta));
+  add("name", "Their name", meta.petName);
+  add("years", "Years", lifespanText(meta));
+  add("heading", "Heading", titlePageHeading(meta.petName));
+  add("heading", "Heading", meta.petName.trim() ? `Places ${meta.petName.trim()} has been` : "Places we've been");
+  add("heading", "Heading", "The places");
+  if (isScrapbookTheme(args.theme)) {
+    const tagline = SCRAPBOOK_THEMES[args.theme].tagline;
+    add("tagline", "Tagline", tagline.cheerful);
+    add("tagline", "Tagline", tagline.memorial);
+  }
+  add("brand", "Imprint", brand.name);
+  add("brand", "Imprint", brand.domain);
+  return out;
+}
+
+/** A block is named for the most telling thing it says: "Chapter One" over a title is the title. */
+function roleOf(block: TextBlock, candidates: Candidate[]): Candidate | null {
+  for (const candidate of candidates) {
+    if (block.paragraphs.some((paragraph) => paragraph.text.trim() && matches(paragraph.text, candidate.text))) return candidate;
+  }
+  return null;
+}
+
+/* ------------------------------ geometry helpers ------------------------------ */
+
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+function boundsOf(polygons: readonly Polygon[]): Bounds {
+  const all = polygons.flat();
+  if (all.length === 0) return { minX: 0.5, minY: 0.5, maxX: 0.5, maxY: 0.5 };
+  return polygonBounds(all);
+}
+
+function boxFromPolygon(polygon: Polygon, rotation: number): Rotated {
+  const [a, b, c] = polygon as [Vec, Vec, Vec, Vec];
+  const cx = polygon.reduce((sum, point) => sum + point[0], 0) / polygon.length;
+  const cy = polygon.reduce((sum, point) => sum + point[1], 0) / polygon.length;
+  return { cx, cy, w: Math.hypot(b[0] - a[0], b[1] - a[1]), h: Math.hypot(c[0] - b[0], c[1] - b[1]), rotation };
+}
+
+function insideBox(box: Rotated, x: number, y: number, pad = 0): boolean {
+  const radians = (-box.rotation * Math.PI) / 180;
+  const dx = x - box.cx;
+  const dy = y - box.cy;
+  const lx = dx * Math.cos(radians) - dy * Math.sin(radians);
+  const ly = dx * Math.sin(radians) + dy * Math.cos(radians);
+  return Math.abs(lx) <= box.w / 2 + pad && Math.abs(ly) <= box.h / 2 + pad;
+}
+
+function insidePolygon(polygon: Polygon, x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const [xi, yi] = polygon[i]!;
+    const [xj, yj] = polygon[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function shapeBox(shape: Shape): Rotated | null {
+  switch (shape.kind) {
+    case "rect":
+    case "tape":
+    case "path":
+      return { cx: shape.cx, cy: shape.cy, w: shape.w, h: shape.h, rotation: shape.rotation };
+    case "circle":
+      return { cx: shape.cx, cy: shape.cy, w: shape.r * 2, h: shape.r * 2, rotation: 0 };
+    case "ornament":
+      return { cx: shape.cx, cy: shape.cy, w: shape.size, h: ornamentHeight(shape), rotation: shape.rotation };
+    default:
+      return null;
+  }
+}
+
+function shapePolygon(shape: Shape): Polygon | null {
+  if (shape.kind === "ornament") return ornamentPolygon(shape);
+  if (shape.kind === "line") return boxPolygon({ cx: (shape.x1 + shape.x2) / 2, cy: (shape.y1 + shape.y2) / 2, w: Math.abs(shape.x2 - shape.x1) + 0.002, h: Math.abs(shape.y2 - shape.y1) + 0.002, rotation: 0 });
+  const box = shapeBox(shape);
+  return box ? boxPolygon(box) : null;
+}
+
+function arcPolygonOf(arc: ArcText): Polygon {
+  const outer = (arc.r + arc.size) / 630;
+  return boxPolygon({ cx: arc.cx, cy: arc.cy, w: outer * 2, h: outer * 2, rotation: 0 });
+}
+
+/** The outline of whatever a ref points at. */
+function polygonOfRef(design: PageDesign, ref: ElementRef): Polygon | null {
+  switch (ref.layer) {
+    case "texts": {
+      const block = design.texts[ref.index];
+      return block ? textPolygon(block) : null;
+    }
+    case "prints": {
+      const print = design.prints[ref.index];
+      return print ? printPolygon(print) : null;
+    }
+    case "under":
+    case "over": {
+      const shape = design[ref.layer][ref.index];
+      return shape ? shapePolygon(shape) : null;
+    }
+    case "doodles": {
+      const doodle = design.doodles[ref.index];
+      return doodle ? boxPolygon({ cx: doodle.cx, cy: doodle.cy, w: doodle.size, h: doodle.size, rotation: doodle.rotation }) : null;
+    }
+    case "arcs": {
+      const arc = design.arcs?.[ref.index];
+      return arc ? arcPolygonOf(arc) : null;
+    }
+  }
+}
+
+function area(box: Rotated): number {
+  return box.w * box.h;
+}
+
+function prettyArt(art: string): string {
+  const words = art.replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Decoration";
+}
+
+/** Ornaments as big as the page are its paper, not a thing on it. */
+function isPagePiece(shape: OrnamentShape): boolean {
+  return shape.size >= 0.95;
+}
+
+/* ------------------------------ finding the elements ------------------------------ */
+
+function textBox(block: TextBlock): { box: Rotated; polygon: Polygon } {
+  const polygon = textPolygon(block);
+  const rotation = block.rotation ?? 0;
+  if (!polygon) {
+    const box = { cx: block.x + block.w / 2, cy: block.y + block.h / 2, w: block.w, h: block.h, rotation };
+    return { box, polygon: boxPolygon(box) };
+  }
+  return { box: boxFromPolygon(polygon, rotation), polygon };
+}
+
+/**
+ * Every element on a page as a theme drew it, with ids that do not depend on
+ * which theme that was. The same page drawn twice gets the same ids; the
+ * same words in another theme get the same id too (`t:title` is the chapter
+ * title in every theme), which is what lets words survive a change of look.
+ */
+export function identifyElements(design: PageDesign, args: EditArgs): PageElement[] {
+  const elements: PageElement[] = [];
+  const counts = new Map<string, number>();
+  const idFor = (base: string): string => {
+    const seen = (counts.get(base) ?? 0) + 1;
+    counts.set(base, seen);
+    return seen === 1 ? base : `${base}:${seen}`;
+  };
+  /** Shapes already moving with something, so nothing claims them twice. */
+  const claimed = new Set<string>();
+  const key = (ref: ElementRef) => `${ref.layer}:${ref.index}`;
+
+  // Photographs first: the paper behind one and the wreath round one go with it.
+  design.prints.forEach((print, index) => {
+    const ref: ElementRef = { layer: "prints", index };
+    const followers: ElementRef[] = [];
+    const polygon = printPolygon(print);
+    for (const layer of ["under", "over"] as const) {
+      design[layer].forEach((shape, shapeIndex) => {
+        const shapeRef = { layer, index: shapeIndex };
+        if (claimed.has(key(shapeRef))) return;
+        const box = shapeBox(shape);
+        if (!box) return;
+        if (shape.kind === "ornament") {
+          // A frame: centred on the photograph and at least as big as it.
+          if (isPagePiece(shape)) return;
+          if (!insidePolygon(polygon, shape.cx, shape.cy)) return;
+          if (shape.size < Math.max(print.w, print.h) * 0.8) return;
+        } else {
+          if (layer !== "under") return;
+          // Patterned paper behind it: round the photograph's middle, not much bigger.
+          if (!insideBox(box, print.cx, print.cy)) return;
+          if (area(box) > area(print) * 1.9 + 0.01 || area(box) > 0.3) return;
+        }
+        claimed.add(key(shapeRef));
+        followers.push(shapeRef);
+      });
+    }
+    elements.push({
+      id: idFor(`p:${index}`),
+      kind: "photo",
+      role: "photo",
+      label: `Photo ${index + 1}`,
+      ref,
+      followers,
+      added: false,
+      box: { cx: print.cx, cy: print.cy, w: print.w, h: print.h, rotation: print.rotation },
+      polygon,
+      photoId: print.photoId,
+      edited: false,
+    });
+  });
+
+  // Ornaments next, so a label claims the words written on it.
+  const ornaments: { element: PageElement; shape: OrnamentShape }[] = [];
+  for (const layer of ["under", "over"] as const) {
+    design[layer].forEach((shape, index) => {
+      if (shape.kind !== "ornament" || isPagePiece(shape)) return;
+      const ref = { layer, index };
+      if (claimed.has(key(ref))) return;
+      const sticker = Boolean(shape.sticker);
+      const element: PageElement = {
+        id: idFor(`o:${shape.art}`),
+        kind: "ornament",
+        role: sticker ? "sticker" : "ornament",
+        label: `${sticker ? "Sticker" : "Decoration"}: ${prettyArt(shape.art).toLowerCase()}`,
+        ref,
+        followers: [],
+        added: false,
+        box: shapeBox(shape)!,
+        polygon: ornamentPolygon(shape),
+        bleed: Boolean(shape.bleed),
+        edited: false,
+      };
+      elements.push(element);
+      ornaments.push({ element, shape });
+    });
+  }
+
+  // Words. A block reads as what it says; a card under it goes with it.
+  const candidates = candidatesFor(args);
+  const unknown = { count: 0 };
+  const textElements: PageElement[] = [];
+  design.texts.forEach((block, index) => {
+    const ref: ElementRef = { layer: "texts", index };
+    const { box, polygon } = textBox(block);
+    const role = roleOf(block, candidates);
+    const id = role ? idFor(`t:${role.role}`) : `t:words:${(unknown.count += 1)}`;
+    const element: PageElement = {
+      id,
+      kind: "text",
+      role: role?.role ?? "words",
+      label: role?.label ?? "Words",
+      ref,
+      followers: [],
+      added: false,
+      box,
+      polygon,
+      edited: false,
+    };
+    // Words written on a label move with the label: a drawing with somewhere
+    // to write on it, or one laid over the words (the designs keep every
+    // other ornament off them). A wash of colour under the words is neither.
+    const host = ornaments.find(
+      ({ element: entry, shape }) =>
+        (entry.ref.layer === "over" || Boolean(artOf(shape.art).textBoxes)) &&
+        insidePolygon(ornamentPolygon(shape), box.cx, box.cy),
+    );
+    if (host) host.element.followers.push(ref);
+    textElements.push(element);
+    elements.push(element);
+  });
+
+  // The card a block is written on: the smallest piece of paper under its
+  // middle that is not the page itself, and the tape holding that card.
+  const byArea = [...textElements].sort((a, b) => area(b.box) - area(a.box));
+  for (const element of byArea) {
+    const cards: Rotated[] = [];
+    for (const layer of ["under", "over"] as const) {
+      design[layer].forEach((shape, index) => {
+        const ref = { layer, index };
+        if (claimed.has(key(ref))) return;
+        if (shape.kind !== "path" && shape.kind !== "rect" && shape.kind !== "circle") return;
+        const box = shapeBox(shape)!;
+        if (area(box) > 0.25 || !insideBox(box, element.box.cx, element.box.cy)) return;
+        if (area(box) < area(element.box) * 0.5) return;
+        claimed.add(key(ref));
+        element.followers.push(ref);
+        cards.push(box);
+      });
+    }
+    if (cards.length === 0) continue;
+    for (const layer of ["under", "over"] as const) {
+      design[layer].forEach((shape, index) => {
+        const ref = { layer, index };
+        if (claimed.has(key(ref)) || shape.kind !== "tape") return;
+        if (!cards.some((card) => insideBox(card, shape.cx, shape.cy, 0.03))) return;
+        claimed.add(key(ref));
+        element.followers.push(ref);
+      });
+    }
+    // Other words on the same card (a label bar over a note) go with it too.
+    for (const other of textElements) {
+      if (other === element) continue;
+      if (cards.some((card) => insideBox(card, other.box.cx, other.box.cy))) {
+        if (!element.followers.some((ref) => ref.layer === "texts" && ref.index === other.ref.index)) {
+          element.followers.push(other.ref);
+        }
+      }
+    }
+  }
+
+  // Words round a ring go with the ring.
+  (design.arcs ?? []).forEach((arc, index) => {
+    const host = ornaments.find(
+      ({ element: entry, shape }) => entry.ref.layer === "over" && insidePolygon(ornamentPolygon(shape), arc.cx, arc.cy),
+    );
+    if (host) host.element.followers.push({ layer: "arcs", index });
+  });
+
+  design.doodles.forEach((doodle, index) => {
+    elements.push({
+      id: idFor(`d:${doodle.kind}`),
+      kind: "doodle",
+      role: "doodle",
+      label: `Doodle: ${doodle.kind}`,
+      ref: { layer: "doodles", index },
+      followers: [],
+      added: false,
+      box: { cx: doodle.cx, cy: doodle.cy, w: doodle.size, h: doodle.size, rotation: doodle.rotation },
+      polygon: boxPolygon({ cx: doodle.cx, cy: doodle.cy, w: doodle.size, h: doodle.size, rotation: doodle.rotation }),
+      edited: false,
+    });
+  });
+
+  return elements;
+}
+
+/* ------------------------------ moving things ------------------------------ */
+
+type Move = { dx: number; dy: number; scale: number; rotate: number; px: number; py: number };
+
+function movePoint(x: number, y: number, move: Move): [number, number] {
+  const radians = (move.rotate * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const lx = (x - move.px) * move.scale;
+  const ly = (y - move.py) * move.scale;
+  return [move.px + lx * cos - ly * sin + move.dx, move.py + lx * sin + ly * cos + move.dy];
+}
+
+function scaleParagraph(paragraph: Paragraph, s: number): Paragraph {
+  if (s === 1) return paragraph;
+  return {
+    ...paragraph,
+    size: paragraph.size * s,
+    ...(paragraph.leading !== undefined ? { leading: paragraph.leading * s } : {}),
+    ...(paragraph.tracking !== undefined ? { tracking: paragraph.tracking * s } : {}),
+    ...(paragraph.gap !== undefined ? { gap: paragraph.gap * s } : {}),
+    ...(paragraph.shrinkTo !== undefined ? { shrinkTo: paragraph.shrinkTo * s } : {}),
+    ...(paragraph.insetRight !== undefined ? { insetRight: paragraph.insetRight * s } : {}),
+    ...(paragraph.outline ? { outline: { ...paragraph.outline, width: paragraph.outline.width * s } } : {}),
+    ...(paragraph.shadow ? { shadow: { ...paragraph.shadow, dx: paragraph.shadow.dx * s, dy: paragraph.shadow.dy * s } } : {}),
+  };
+}
+
+function moveBlock(block: TextBlock, move: Move): TextBlock {
+  const [cx, cy] = movePoint(block.x + block.w / 2, block.y + block.h / 2, move);
+  const w = block.w * move.scale;
+  const h = block.h * move.scale;
+  const rotation = (block.rotation ?? 0) + move.rotate;
+  return {
+    ...block,
+    x: cx - w / 2,
+    y: cy - h / 2,
+    w,
+    h,
+    ...(rotation ? { rotation } : { rotation: undefined }),
+    paragraphs: block.paragraphs.map((paragraph) => scaleParagraph(paragraph, move.scale)),
+  };
+}
+
+function moveRotated<T extends Rotated>(box: T, move: Move): T {
+  const [cx, cy] = movePoint(box.cx, box.cy, move);
+  return { ...box, cx, cy, w: box.w * move.scale, h: box.h * move.scale, rotation: box.rotation + move.rotate };
+}
+
+function movePrint(print: Print, move: Move): Print {
+  const s = move.scale;
+  return {
+    ...moveRotated(print, move),
+    side: print.side * s,
+    bottom: print.bottom * s,
+    ...(print.radius !== undefined ? { radius: print.radius * s } : {}),
+    ...(print.captionSize !== undefined ? { captionSize: print.captionSize * s } : {}),
+    ...(print.corners ? { corners: { ...print.corners, size: print.corners.size * s } } : {}),
+    tapes: print.tapes.map((tape) => moveRotated(tape, move)),
+  };
+}
+
+function moveShape(shape: Shape, move: Move): Shape {
+  switch (shape.kind) {
+    case "rect":
+    case "tape":
+      return moveRotated(shape, move);
+    case "path": {
+      const moved = moveRotated(shape, move);
+      return move.scale === 1 ? moved : { ...moved, d: pathThrough(shape.d, scaleMatrix(move.scale)) };
+    }
+    case "circle": {
+      const [cx, cy] = movePoint(shape.cx, shape.cy, move);
+      return { ...shape, cx, cy, r: shape.r * move.scale };
+    }
+    case "line": {
+      const [x1, y1] = movePoint(shape.x1, shape.y1, move);
+      const [x2, y2] = movePoint(shape.x2, shape.y2, move);
+      return { ...shape, x1, y1, x2, y2 };
+    }
+    case "gradient": {
+      const [cx, cy] = movePoint(shape.x + shape.w / 2, shape.y + shape.h / 2, move);
+      const w = shape.w * move.scale;
+      const h = shape.h * move.scale;
+      return { ...shape, x: cx - w / 2, y: cy - h / 2, w, h };
+    }
+    case "ornament": {
+      const [cx, cy] = movePoint(shape.cx, shape.cy, move);
+      return { ...shape, cx, cy, size: shape.size * move.scale, rotation: shape.rotation + move.rotate };
+    }
+  }
+}
+
+function moveDoodle(doodle: Doodle, move: Move): Doodle {
+  const [cx, cy] = movePoint(doodle.cx, doodle.cy, move);
+  return { ...doodle, cx, cy, size: doodle.size * move.scale, rotation: doodle.rotation + move.rotate };
+}
+
+function moveArc(arc: ArcText, move: Move): ArcText {
+  const [cx, cy] = movePoint(arc.cx, arc.cy, move);
+  return {
+    ...arc,
+    cx,
+    cy,
+    r: arc.r * move.scale,
+    size: arc.size * move.scale,
+    ...(arc.tracking !== undefined ? { tracking: arc.tracking * move.scale } : {}),
+    at: (arc.at ?? 0) + move.rotate,
+  };
+}
+
+/** One element and everything that goes with it, as taken from the page. */
+type Group = { refs: ElementRef[]; items: unknown[] };
+
+function takeGroup(design: PageDesign, element: PageElement): Group {
+  const refs = [element.ref, ...element.followers];
+  return { refs, items: refs.map((ref) => itemAt(design, ref)) };
+}
+
+function itemAt(design: PageDesign, ref: ElementRef): unknown {
+  switch (ref.layer) {
+    case "texts":
+      return design.texts[ref.index];
+    case "prints":
+      return design.prints[ref.index];
+    case "under":
+    case "over":
+      return design[ref.layer][ref.index];
+    case "doodles":
+      return design.doodles[ref.index];
+    case "arcs":
+      return design.arcs?.[ref.index];
+  }
+}
+
+function putAt(design: PageDesign, ref: ElementRef, item: unknown): void {
+  switch (ref.layer) {
+    case "texts":
+      design.texts[ref.index] = item as TextBlock;
+      break;
+    case "prints":
+      design.prints[ref.index] = item as Print;
+      break;
+    case "under":
+    case "over":
+      design[ref.layer][ref.index] = item as Shape;
+      break;
+    case "doodles":
+      design.doodles[ref.index] = item as Doodle;
+      break;
+    case "arcs":
+      if (design.arcs) design.arcs[ref.index] = item as ArcText;
+      break;
+  }
+}
+
+function moveItem(ref: ElementRef, item: unknown, move: Move): unknown {
+  switch (ref.layer) {
+    case "texts":
+      return moveBlock(item as TextBlock, move);
+    case "prints":
+      return movePrint(item as Print, move);
+    case "under":
+    case "over":
+      return moveShape(item as Shape, move);
+    case "doodles":
+      return moveDoodle(item as Doodle, move);
+    case "arcs":
+      return moveArc(item as ArcText, move);
+  }
+}
+
+function itemPolygon(ref: ElementRef, item: unknown): Polygon | null {
+  switch (ref.layer) {
+    case "texts":
+      return textPolygon(item as TextBlock);
+    case "prints":
+      return printPolygon(item as Print);
+    case "under":
+    case "over":
+      return shapePolygon(item as Shape);
+    case "doodles": {
+      const doodle = item as Doodle;
+      return boxPolygon({ cx: doodle.cx, cy: doodle.cy, w: doodle.size, h: doodle.size, rotation: doodle.rotation });
+    }
+    case "arcs":
+      return arcPolygonOf(item as ArcText);
+  }
+}
+
+/** The smallest a block's words may be drawn, as a share of what they are now: below 1 is too small. */
+function legibility(block: TextBlock): number {
+  let worst = Infinity;
+  for (const line of layoutTextBlock(block).lines) {
+    worst = Math.min(worst, line.size / FACES[line.font].minSize);
+  }
+  return worst;
+}
+
+/* ------------------------------ stickers ------------------------------ */
+
+/** A piece from the theme's kit the owner can stick on a page. */
+export type KitPiece = { art: string; label: string; size: number; sticker: boolean };
+
+/**
+ * What the owner can add to a page in this theme: the theme's own flowers,
+ * shells or ferns (both its cheerful and its gentle set) and the stickers
+ * every scrapbook theme shares, in the theme's colours. A clean theme has
+ * no kit of its own, and gets the hearts, stars and sparkles in the book's
+ * accent colour.
+ */
+export function stickerKit(context: DesignContext, theme: ThemeId): { pieces: KitPiece[]; tint: Tint } {
+  const shared = Object.values(STICKERS);
+  if (isScrapbookTheme(theme)) {
+    const def = SCRAPBOOK_THEMES[theme];
+    const items = [
+      ...def.kits.cheerful.loose,
+      ...def.kits.gentle.loose,
+      ...shared,
+      ...def.kits.cheerful.corner,
+      ...def.kits.gentle.corner,
+    ];
+    const seen = new Set<string>();
+    const pieces: KitPiece[] = [];
+    for (const item of items) {
+      if (seen.has(item.art) || !hasArt(item.art)) continue;
+      seen.add(item.art);
+      const corner = def.kits.cheerful.corner.includes(item) || def.kits.gentle.corner.includes(item);
+      pieces.push({
+        art: item.art,
+        label: prettyArt(item.art),
+        // Corner bouquets are sized for a corner; on their own they start smaller.
+        size: Math.min(corner ? 0.22 : 0.16, (item.size[0] + item.size[1]) / 2),
+        sticker: Boolean(item.sticker),
+      });
+    }
+    return { pieces: pieces.slice(0, 24), tint: styleFor(def, context).tint };
+  }
+  return {
+    pieces: shared
+      .filter((item) => hasArt(item.art))
+      .map((item) => ({ art: item.art, label: prettyArt(item.art), size: (item.size[0] + item.size[1]) / 2, sticker: true })),
+    tint: { ...solidTint(context.palette.accent), white: "#ffffff", paper: context.palette.paper },
+  };
+}
+
+function addedShape(added: AddedOrnament, tint: Tint): OrnamentShape {
+  return {
+    kind: "ornament",
+    art: added.art,
+    cx: added.cx,
+    cy: added.cy,
+    size: added.size,
+    rotation: added.rotation,
+    tint,
+    ...(added.flip ? { flip: true } : {}),
+    ...(added.sticker ? { sticker: true } : {}),
+  };
+}
+
+/* ------------------------------ faces and colours on offer ------------------------------ */
+
+/** Book faces any page may take, whatever its theme: already embedded for other themes. */
+const EXTRA_FACES: readonly FaceId[] = ["serif", "display", "lora", "sans", "hand", "quicksand"];
+
+const FACE_NAMES: Partial<Record<FaceId, string>> = {
+  hand: "Caveat",
+  handBold: "Caveat Bold",
+  serif: "Cormorant",
+  serifItalic: "Cormorant Italic",
+  serifBold: "Cormorant Bold",
+  display: "Playfair",
+  displayBold: "Playfair Bold",
+  sans: "Helvetica",
+  sansBold: "Helvetica Bold",
+};
+
+/** What a face is called in the font menu. */
+export function faceName(face: FaceId): string {
+  return (
+    FACE_NAMES[face] ??
+    face
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/^./, (letter) => letter.toUpperCase())
+      .replace(/\bS C\b/, "SC")
+  );
+}
+
+export function isFace(value: string | undefined): value is FaceId {
+  return Boolean(value) && (FACE_IDS as readonly string[]).includes(value!);
+}
+
+/** The faces the font menu offers on this page: the theme's own, those on the page, and a few more of the book's. */
+export function facesOffered(design: PageDesign, context: DesignContext, theme: ThemeId): FaceId[] {
+  const faces: FaceId[] = [];
+  const add = (face: FaceId | undefined) => {
+    if (face && !faces.includes(face) && FACES[face]) faces.push(face);
+  };
+  if (isScrapbookTheme(theme)) {
+    const fonts = styleFor(SCRAPBOOK_THEMES[theme], context).fonts;
+    for (const face of [fonts.display, fonts.script, fonts.hand, fonts.body, fonts.bodyItalic, fonts.label]) add(face);
+  }
+  for (const block of design.texts) for (const paragraph of block.paragraphs) add(paragraph.font);
+  for (const face of EXTRA_FACES) add(face);
+  return faces.slice(0, 12);
+}
+
+/** The colours the colour menu offers: the theme's inks, the book's, and those already on the page. */
+export function colorsOffered(design: PageDesign, context: DesignContext, theme: ThemeId): string[] {
+  const colors: string[] = [];
+  const add = (color: string | undefined) => {
+    if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return;
+    const lower = color.toLowerCase();
+    if (!colors.includes(lower)) colors.push(lower);
+  };
+  if (isScrapbookTheme(theme)) {
+    const { colors: ink } = styleFor(SCRAPBOOK_THEMES[theme], context);
+    for (const color of [ink.ink, ink.title, ink.deep, ink.inkSoft]) add(color);
+  }
+  for (const color of [context.palette.ink, context.palette.accent, context.palette.inkSoft]) add(color);
+  for (const block of design.texts) for (const paragraph of block.paragraphs) add(paragraph.color);
+  add("#ffffff");
+  return colors.slice(0, 10);
+}
+
+/* ------------------------------ applying edits ------------------------------ */
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+const MIN_SCALE = 0.3;
+const MAX_SCALE = 4;
+
+/** The faces a block's words can be set in: any of the book's faces. */
+function faceOf(value: string | undefined): FaceId | null {
+  return isFace(value) ? value : null;
+}
+
+function cloneDesign(design: PageDesign): PageDesign {
+  return {
+    ...design,
+    under: [...design.under],
+    prints: [...design.prints],
+    over: [...design.over],
+    doodles: [...design.doodles],
+    texts: [...design.texts],
+    arcs: [...(design.arcs ?? [])],
+  };
+}
+
+/** The point on the page where the pet's face is in a print, when the design knew. */
+function faceOn(print: Print, known: { x: number; y: number } | undefined): { x: number; y: number; r: number } | null {
+  if (!known || !print.photoAspect) return null;
+  const placed = photoPlacement(print.focus ? print : { ...print, focus: known });
+  const lx = placed.x + known.x * placed.w - print.w / 2;
+  const ly = placed.y + known.y * placed.h - print.h / 2;
+  const radians = (print.rotation * Math.PI) / 180;
+  const window = { w: print.w - print.side * 2, h: print.h - print.side - print.bottom };
+  return {
+    x: print.cx + lx * Math.cos(radians) - ly * Math.sin(radians),
+    y: print.cy + lx * Math.sin(radians) + ly * Math.cos(radians),
+    r: Math.max(0.02, Math.min(window.w, window.h) * 0.2),
+  };
+}
+
+function circlePolygon(x: number, y: number, r: number): Polygon {
+  return Array.from({ length: 8 }, (_, index) => {
+    const angle = (index / 8) * Math.PI * 2;
+    return [x + Math.cos(angle) * r, y + Math.sin(angle) * r] as Vec;
+  });
+}
+
+/**
+ * The page with the owner's edits on it.
+ *
+ * Pure: the same design and edits give the same page, on screen and in
+ * print. Edits that name an element the page no longer has are ignored, and
+ * edits made in another theme keep only their words (`EditedPage.stale`).
+ */
+export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined, args: EditArgs): EditedPage {
+  const design = cloneDesign(base);
+  const elements = identifyElements(design, args);
+  const problems: EditProblem[] = [];
+  const effective: EditedPage["effective"] = {};
+  const stale = Boolean(edits?.theme && edits.theme !== args.theme);
+  const same = !stale;
+  const safe = SAFE_EDGE[args.space];
+  const ornamentEdge = ORNAMENT_EDGE[args.space];
+
+  // What the owner stuck on themselves, from the theme's kit.
+  if (same && edits?.added?.length) {
+    const { tint } = stickerKit(args.context, args.theme);
+    for (const added of edits.added) {
+      if (!hasArt(added.art)) continue;
+      const shape = addedShape(added, tint);
+      design.over.push(shape);
+      elements.push({
+        id: `a:${added.id}`,
+        kind: "ornament",
+        role: added.sticker ? "sticker" : "ornament",
+        label: `${added.sticker ? "Sticker" : "Decoration"}: ${prettyArt(added.art).toLowerCase()} (added)`,
+        ref: { layer: "over", index: design.over.length - 1 },
+        followers: [],
+        added: true,
+        box: shapeBox(shape)!,
+        polygon: ornamentPolygon(shape),
+        edited: true,
+      });
+    }
+  }
+
+  // Something the owner moved on its own no longer goes where the thing it
+  // sat on goes: words dragged off a label stay where they were put.
+  const movedOnTheirOwn = new Set(
+    elements
+      .filter((element) => {
+        const edit = edits?.elements?.[element.id];
+        return same && edit && (edit.dx || edit.dy || (edit.scale && edit.scale !== 1) || edit.rotate);
+      })
+      .map((element) => `${element.ref.layer}:${element.ref.index}`),
+  );
+  if (movedOnTheirOwn.size > 0) {
+    for (const element of elements) {
+      element.followers = element.followers.filter((ref) => !movedOnTheirOwn.has(`${ref.layer}:${ref.index}`));
+    }
+  }
+
+  const before = new Map(elements.map((element) => [element.id, takeGroup(base, element)]));
+  const hiddenRefs = new Set<string>();
+  const hidden: PageElement[] = [];
+  const moved = new Set<string>();
+  const key = (ref: ElementRef) => `${ref.layer}:${ref.index}`;
+
+  for (const element of elements) {
+    const edit = element.added ? undefined : edits?.elements?.[element.id];
+    if (!edit && !element.added) continue;
+
+    // Words: what they say survives anything; how they look only their own theme.
+    if (element.kind === "text" && edit) {
+      const block = design.texts[element.ref.index]!;
+      let next = block;
+      if (edit.text?.some((text) => typeof text === "string")) {
+        next = {
+          ...next,
+          paragraphs: next.paragraphs.map((paragraph, index) => {
+            const text = edit.text?.[index];
+            return typeof text === "string" ? { ...paragraph, text: text.slice(0, 1200) } : paragraph;
+          }),
+        };
+      }
+      if (same) {
+        const font = faceOf(edit.font);
+        const color = edit.color && /^#[0-9a-f]{6}$/i.test(edit.color) ? edit.color : null;
+        if (font || color || edit.align) {
+          next = {
+            ...next,
+            paragraphs: next.paragraphs.map((paragraph) => ({
+              ...paragraph,
+              ...(font ? { font, ...(paragraph.size < FACES[font].minSize ? { size: FACES[font].minSize } : {}) } : {}),
+              ...(color ? { color } : {}),
+              ...(edit.align ? { align: edit.align } : {}),
+            })),
+          };
+        }
+      }
+      if (next !== block) {
+        // Longer words, or a wider face, take the room they need rather than running out of the block.
+        const used = layoutTextBlock(next).used / 630;
+        if (used > next.h + 1e-6 && !next.paragraphs.some((paragraph) => paragraph.fill)) {
+          const grow = used - next.h;
+          const y = next.valign === "bottom" ? next.y - grow : next.valign === "middle" ? next.y - grow / 2 : next.y;
+          next = { ...next, y, h: used };
+        }
+        design.texts[element.ref.index] = next;
+        element.edited = true;
+      }
+    }
+
+    if (!same) continue;
+
+    if (element.kind === "photo" && edit && design.prints[element.ref.index]) {
+      const print = design.prints[element.ref.index]!;
+      if ((edit.focus || edit.zoom) && (!edit.photoId || edit.photoId === print.photoId)) {
+        const aspect = print.photoAspect ?? (print.photoId ? args.context.aspectOf?.(print.photoId) : undefined);
+        if (aspect && aspect > 0) {
+          design.prints[element.ref.index] = {
+            ...print,
+            photoAspect: aspect,
+            focus: edit.focus
+              ? { x: clampNumber(edit.focus.x, 0, 1), y: clampNumber(edit.focus.y, 0, 1) }
+              : (print.focus ?? { x: 0.5, y: 0.5 }),
+            ...(edit.zoom ? { zoom: clampNumber(edit.zoom, 1, 4) } : {}),
+          };
+          element.edited = true;
+        }
+      }
+    }
+
+    if (edit?.hidden && element.kind !== "photo") {
+      for (const ref of [element.ref, ...element.followers]) hiddenRefs.add(key(ref));
+      hidden.push({ ...element, edited: true });
+      continue;
+    }
+
+    const wantsMove =
+      element.added || Boolean(edit && (edit.dx || edit.dy || (edit.scale && edit.scale !== 1) || edit.rotate));
+    if (!wantsMove) continue;
+
+    // Moved, grown and turned about its own middle — and everything that goes with it.
+    const group = takeGroup(design, element);
+    const pivot = { px: element.box.cx, py: element.box.cy };
+    let s = element.added ? 1 : clampNumber(edit?.scale ?? 1, MIN_SCALE, MAX_SCALE);
+    let dx = element.added ? 0 : (edit?.dx ?? 0);
+    let dy = element.added ? 0 : (edit?.dy ?? 0);
+    const rotate = element.added ? 0 : clampNumber(edit?.rotate ?? 0, -180, 180);
+    const place = (scale: number, x: number, y: number) =>
+      group.refs.map((ref, index) => moveItem(ref, group.items[index], { dx: x, dy: y, scale, rotate, ...pivot }));
+
+    let items = place(s, dx, dy);
+
+    // Never smaller than its face reads at — its own words, or the words on it.
+    const readable = (list: unknown[]) =>
+      list.reduce<number>((worst, item, index) => (group.refs[index]!.layer === "texts" ? Math.min(worst, legibility(item as TextBlock)) : worst), Infinity);
+    if (group.refs.some((ref) => ref.layer === "texts")) {
+      let raised = false;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const worst = readable(items);
+        if (!(worst < 1 - 1e-6)) break;
+        s = Math.min(MAX_SCALE, s / worst + 0.002);
+        items = place(s, dx, dy);
+        raised = true;
+      }
+      if (raised) problems.push({ id: element.id, kind: "kept-legible", severity: "info", message: "Kept large enough to read in print." });
+    }
+
+    // Inside the print-safe area, or no further out than the design put it.
+    // Words and photographs keep the print-safe margin; the paper, tape and
+    // ornaments that go with them keep the ornaments' own, and a bouquet
+    // meant to run off the page keeps only its middle on it. Words win.
+    const ornament = element.kind === "ornament" || element.kind === "doodle";
+    const isWords = (ref: ElementRef) => ref.layer === "texts" || ref.layer === "prints" || ref.layer === "arcs";
+    const sides = [false, true];
+    const of = (list: unknown[], words: boolean) =>
+      boundsOf(
+        list
+          .map((item, index) => (isWords(group.refs[index]!) === words ? itemPolygon(group.refs[index]!, item) : null))
+          .filter((p): p is Polygon => Boolean(p)),
+      );
+    const has = (words: boolean) => group.refs.some((ref) => isWords(ref) === words);
+    const designed = element.added ? null : before.get(element.id);
+    const allowedFor = (words: boolean): Bounds => {
+      if (!words && element.bleed) return { minX: -0.2, minY: -0.2, maxX: 1.2, maxY: 1.2 };
+      const edge = words ? safe : ornamentEdge;
+      // A sticker the owner added was never anywhere the design put it.
+      const own = designed ? of(designed.items, words) : { minX: 1, minY: 1, maxX: 0, maxY: 0 };
+      return {
+        minX: Math.min(edge, own.minX),
+        minY: Math.min(edge, own.minY),
+        maxX: Math.max(1 - edge, own.maxX),
+        maxY: Math.max(1 - edge, own.maxY),
+      };
+    };
+    const allowed = { false: allowedFor(false), true: allowedFor(true) };
+    // Too big for the page: smaller, but never smaller than its words read at.
+    let shrink = 1;
+    for (const words of sides) {
+      if (!has(words)) continue;
+      const bounds = of(items, words);
+      const room = allowed[`${words}`];
+      const width = bounds.maxX - bounds.minX;
+      const height = bounds.maxY - bounds.minY;
+      if (width > room.maxX - room.minX + 1e-9) shrink = Math.min(shrink, (room.maxX - room.minX) / width);
+      if (height > room.maxY - room.minY + 1e-9) shrink = Math.min(shrink, (room.maxY - room.minY) / height);
+    }
+    if (shrink < 1) {
+      const worst = readable(items);
+      const floor = Number.isFinite(worst) ? s / Math.max(1e-6, worst) : MIN_SCALE;
+      s = Math.max(floor, s * shrink * 0.999);
+      items = place(s, dx, dy);
+    }
+    let shifted = false;
+    for (const words of sides) {
+      if (!has(words)) continue;
+      let shiftX = 0;
+      let shiftY = 0;
+      if (!words && element.bleed) {
+        const [cx, cy] = movePoint(element.box.cx, element.box.cy, { dx, dy, scale: s, rotate, ...pivot });
+        shiftX = clampNumber(cx, 0.02, 0.98) - cx;
+        shiftY = clampNumber(cy, 0.02, 0.98) - cy;
+      } else {
+        const bounds = of(items, words);
+        const room = allowed[`${words}`];
+        if (bounds.minX < room.minX) shiftX = room.minX - bounds.minX;
+        else if (bounds.maxX > room.maxX) shiftX = room.maxX - bounds.maxX;
+        if (bounds.minY < room.minY) shiftY = room.minY - bounds.minY;
+        else if (bounds.maxY > room.maxY) shiftY = room.maxY - bounds.maxY;
+      }
+      if (Math.abs(shiftX) > 1e-9 || Math.abs(shiftY) > 1e-9) {
+        dx += shiftX;
+        dy += shiftY;
+        items = place(s, dx, dy);
+        shifted = true;
+      }
+    }
+    if (shifted) problems.push({ id: element.id, kind: "kept-inside", severity: "info", message: "Kept inside the part of the page that prints safely." });
+    if (!ornament && has(true)) {
+      const bounds = of(items, true);
+      const near =
+        bounds.minX < safe + NEAR_TRIM ||
+        bounds.minY < safe + NEAR_TRIM ||
+        bounds.maxX > 1 - safe - NEAR_TRIM ||
+        bounds.maxY > 1 - safe - NEAR_TRIM;
+      if (near) problems.push({ id: element.id, kind: "near-trim", severity: "info", message: "Close to where the page is trimmed." });
+    }
+
+    group.refs.forEach((ref, index) => putAt(design, ref, items[index]));
+    // For a sticker the owner added, the correction to its own position.
+    effective[element.id] = { dx, dy, scale: s, rotate };
+    moved.add(element.id);
+    element.edited = true;
+  }
+
+  // A sticker the owner moved is never left over the pet's face, where the design knows it.
+  const faces = design.prints
+    .map((print, index) => faceOn(print, base.prints[index]?.focus))
+    .filter((face): face is { x: number; y: number; r: number } => Boolean(face));
+  if (faces.length > 0) {
+    for (const element of elements) {
+      if (element.kind !== "ornament" || !moved.has(element.id) || hiddenRefs.has(key(element.ref))) continue;
+      if (element.ref.layer !== "over" && element.ref.layer !== "under") continue;
+      const layer = element.ref.layer;
+      const shape = design[layer][element.ref.index];
+      if (!shape || shape.kind !== "ornament") continue;
+      let current = shape;
+      let pushed = false;
+      for (const face of faces) {
+        const zone = circlePolygon(face.x, face.y, face.r);
+        let steps = 0;
+        while (polygonsTouch(ornamentPolygon(current), zone) && steps < 80) {
+          const vx = current.cx - face.x;
+          const vy = current.cy - face.y;
+          const length = Math.hypot(vx, vy) || 1;
+          current = { ...current, cx: current.cx + (vx / length || 0) * 0.008, cy: current.cy + (vy / length || -1) * 0.008 };
+          steps += 1;
+          pushed = true;
+        }
+      }
+      if (pushed) {
+        design[layer][element.ref.index] = current;
+        problems.push({ id: element.id, kind: "off-face", severity: "info", message: "Moved off your pet's face." });
+        if (effective[element.id]) {
+          effective[element.id] = {
+            ...effective[element.id]!,
+            dx: effective[element.id]!.dx + current.cx - shape.cx,
+            dy: effective[element.id]!.dy + current.cy - shape.cy,
+          };
+        }
+      }
+    }
+  }
+
+  // Where every element is now.
+  for (const element of elements) {
+    const polygon = polygonOfRef(design, element.ref);
+    if (!polygon) continue;
+    element.polygon = polygon;
+    const item = itemAt(design, element.ref);
+    if (element.kind === "text") element.box = textBox(item as TextBlock).box;
+    else if (element.kind === "photo") {
+      const print = item as Print;
+      element.box = { cx: print.cx, cy: print.cy, w: print.w, h: print.h, rotation: print.rotation };
+    } else if (element.kind === "ornament") element.box = shapeBox(item as Shape)!;
+    else {
+      const doodle = item as Doodle;
+      element.box = { cx: doodle.cx, cy: doodle.cy, w: doodle.size, h: doodle.size, rotation: doodle.rotation };
+    }
+  }
+
+  // What still looks wrong: checked for what the owner changed, against what the design drew.
+  const visible = elements.filter((element) => !hiddenRefs.has(key(element.ref)));
+  const photoPolygons = design.prints.map((print, index) => ({ index, polygon: photoPolygon(print) }));
+  const followerKeys = (element: PageElement) => new Set([element.ref, ...element.followers].map(key));
+  for (const element of visible) {
+    if (!element.edited) continue;
+    const mine = followerKeys(element);
+    const wasTouching = (other: PageElement): boolean => {
+      const then = before.get(element.id);
+      const otherThen = before.get(other.id);
+      if (!then || !otherThen || element.added || other.added) return false;
+      if (!then.items[0] || !otherThen.items[0]) return false;
+      const a = itemPolygon(then.refs[0]!, then.items[0]);
+      const b = itemPolygon(otherThen.refs[0]!, otherThen.items[0]);
+      return Boolean(a && b && polygonsTouch(a, b));
+    };
+    if (element.kind === "text") {
+      for (const photo of photoPolygons) {
+        if (polygonsTouch(element.polygon, photo.polygon)) {
+          const other = visible.find((entry) => entry.kind === "photo" && entry.ref.index === photo.index);
+          if (other && wasTouching(other)) continue;
+          problems.push({ id: element.id, kind: "words-over-photo", severity: "warn", message: "These words sit over a photo, which can make both hard to see." });
+          break;
+        }
+      }
+      for (const other of visible) {
+        if (other === element || other.kind !== "text" || mine.has(key(other.ref))) continue;
+        if (followerKeys(other).has(key(element.ref))) continue;
+        if (polygonsTouch(element.polygon, other.polygon) && !wasTouching(other)) {
+          problems.push({ id: element.id, kind: "words-overlap", severity: "warn", message: "These words run into other words on the page." });
+          break;
+        }
+      }
+    } else if (element.kind === "ornament" || element.kind === "doodle") {
+      if (element.bleed) continue;
+      for (const other of visible) {
+        if (other.kind !== "text" || mine.has(key(other.ref))) continue;
+        if (polygonsTouch(element.polygon, other.polygon) && !wasTouching(other)) {
+          problems.push({ id: element.id, kind: "covers-words", severity: "warn", message: "This sits over words on the page." });
+          break;
+        }
+      }
+    } else if (element.kind === "photo" && moved.has(element.id)) {
+      const mineWindow = photoPolygon(design.prints[element.ref.index]!);
+      for (const photo of photoPolygons) {
+        if (photo.index === element.ref.index) continue;
+        if (polygonsTouch(mineWindow, photo.polygon)) {
+          const other = visible.find((entry) => entry.kind === "photo" && entry.ref.index === photo.index);
+          if (other && wasTouching(other)) continue;
+          problems.push({ id: element.id, kind: "photos-overlap", severity: "warn", message: "This photo covers part of another one." });
+          break;
+        }
+      }
+    }
+  }
+
+  // Off the page entirely, what the owner took off it; refs closed up behind it.
+  const keepIndex = new Map<ElementLayer, number[]>();
+  const layers: ElementLayer[] = ["texts", "prints", "under", "over", "doodles", "arcs"];
+  const out: PageDesign = { ...design };
+  for (const layer of layers) {
+    const list = (layer === "arcs" ? (design.arcs ?? []) : design[layer]) as unknown[];
+    const map: number[] = [];
+    const kept: unknown[] = [];
+    list.forEach((item, index) => {
+      if (hiddenRefs.has(`${layer}:${index}`)) {
+        map.push(-1);
+        return;
+      }
+      map.push(kept.length);
+      kept.push(item);
+    });
+    keepIndex.set(layer, map);
+    (out as Record<string, unknown>)[layer] = kept;
+  }
+  const remap = (ref: ElementRef): ElementRef | null => {
+    const index = keepIndex.get(ref.layer)?.[ref.index] ?? -1;
+    return index < 0 ? null : { layer: ref.layer, index };
+  };
+  const shown: PageElement[] = [];
+  for (const element of visible) {
+    const ref = remap(element.ref);
+    if (!ref) continue;
+    shown.push({ ...element, origin: element.ref, ref, followers: element.followers.map(remap).filter((entry): entry is ElementRef => Boolean(entry)) });
+  }
+
+  return { design: out, elements: shown, hidden, problems, stale: stale && hasPageEdits(edits), effective };
+}
