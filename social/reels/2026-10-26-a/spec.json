@@ -1,0 +1,145 @@
+{
+  "id": "2026-10-26-a",
+  "concept": "Money can't buy happiness, but...",
+  "music": {
+    "track": "heartwarming",
+    "start": 0
+  },
+  "xfade": 0.4,
+  "cover_t": 2.6,
+  "scenes": [
+    {
+      "dur": 4.2,
+      "bg": "ink",
+      "layers": [
+        {
+          "type": "full",
+          "src": "public/marketing/mockup-2.png",
+          "focus": [
+            0.5,
+            0.47
+          ],
+          "zoom": [
+            1.0,
+            1.06
+          ],
+          "scrim": {
+            "color": "ink",
+            "top": 0.6,
+            "bottom": 0.15
+          }
+        },
+        {
+          "type": "text",
+          "text": "Money can't buy happiness.",
+          "font": "merienda",
+          "size": 72,
+          "color": "ink",
+          "y": 0.135,
+          "anim": "words",
+          "in": 0.15,
+          "stagger": 0.16,
+          "shadow": false,
+          "box": "#FAF7F2EB",
+          "pad": [
+            44,
+            26
+          ],
+          "radius": 18,
+          "maxw": 760
+        }
+      ]
+    },
+    {
+      "dur": 4.0,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "lavender",
+          "w": 760,
+          "h": 620,
+          "x": 0.47,
+          "y": 0.6,
+          "tilt": 5
+        },
+        {
+          "type": "text",
+          "text": "But it can buy a book of every chapter of their life.",
+          "font": "merienda",
+          "size": 64,
+          "color": "ink",
+          "y": 0.13,
+          "anim": "words",
+          "in": 0.25,
+          "stagger": 0.12
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/banner-2.png",
+          "crop": [
+            45,
+            392,
+            440,
+            785
+          ],
+          "w": 640,
+          "caption": "Gracie, every chapter",
+          "tape": "memory-blue",
+          "tilt": -2.2,
+          "x": 0.5,
+          "y": 0.6,
+          "in": 0.5
+        }
+      ]
+    },
+    {
+      "dur": 3.0,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "logo",
+          "w": 260,
+          "y": 0.32,
+          "in": 0.1
+        },
+        {
+          "type": "text",
+          "text": "ourTailTales",
+          "font": "merienda",
+          "size": 88,
+          "color": "periwinkle",
+          "y": 0.42,
+          "anim": "rise",
+          "in": 0.25
+        },
+        {
+          "type": "text",
+          "text": "Their life, in chapters.",
+          "font": "cormorant-italic",
+          "size": 64,
+          "color": "ink-soft",
+          "y": 0.495,
+          "anim": "rise",
+          "in": 0.5
+        },
+        {
+          "type": "text",
+          "text": "Free preview in minutes. Link in bio.",
+          "font": "inter-semibold",
+          "size": 40,
+          "color": "white",
+          "box": "periwinkle",
+          "pad": [
+            40,
+            24
+          ],
+          "radius": 40,
+          "y": 0.6,
+          "anim": "rise",
+          "in": 0.8
+        }
+      ]
+    }
+  ]
+}

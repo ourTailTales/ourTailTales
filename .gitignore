@@ -43,3 +43,7 @@ next-env.d.ts
 
 # Stray build/scratch artifacts
 .tmp-*
+
+# social media engine: rendered reels and downloaded music (re-creatable)
+/social/out/
+/social/engine/music/*.mp3

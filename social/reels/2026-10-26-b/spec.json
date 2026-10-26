@@ -1,0 +1,224 @@
+{
+  "id": "2026-10-26-b",
+  "concept": "Tell us your pet's name, we'll write their book title (comment bait)",
+  "music": {
+    "track": "wholesome",
+    "start": 0
+  },
+  "xfade": 0.3,
+  "cover_t": 1.9,
+  "scenes": [
+    {
+      "dur": 2.8,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "memory-blue",
+          "w": 900,
+          "h": 520,
+          "x": 0.5,
+          "y": 0.4,
+          "tilt": -3
+        },
+        {
+          "type": "text",
+          "text": "Tell us your\npet's name.",
+          "font": "merienda",
+          "size": 86,
+          "color": "ink",
+          "y": 0.3,
+          "anim": "words",
+          "in": 0.05,
+          "stagger": 0.13
+        },
+        {
+          "type": "text",
+          "text": "We'll write the title of their book.",
+          "font": "cormorant-italic",
+          "size": 70,
+          "color": "ink",
+          "y": 0.45,
+          "anim": "rise",
+          "in": 0.9
+        }
+      ]
+    },
+    {
+      "dur": 3.1,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "text",
+          "text": "GRACIE",
+          "font": "inter-semibold",
+          "size": 40,
+          "color": "periwinkle",
+          "y": 0.14,
+          "anim": "rise",
+          "in": 0.05
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/banner-2.png",
+          "crop": [
+            45,
+            392,
+            440,
+            785
+          ],
+          "w": 640,
+          "tape": "lavender",
+          "tilt": -2.4,
+          "x": 0.5,
+          "y": 0.42,
+          "in": 0.0
+        },
+        {
+          "type": "text",
+          "text": "Gracie and the Great Couch Cushion Affair",
+          "font": "caveat",
+          "size": 84,
+          "color": "ink",
+          "y": 0.655,
+          "anim": "type",
+          "in": 0.4,
+          "cps": 34,
+          "maxw": 780
+        }
+      ]
+    },
+    {
+      "dur": 3.1,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "text",
+          "text": "MILO",
+          "font": "inter-semibold",
+          "size": 40,
+          "color": "periwinkle",
+          "y": 0.14,
+          "anim": "rise",
+          "in": 0.05
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/banner-2.png",
+          "crop": [
+            462,
+            390,
+            810,
+            748
+          ],
+          "w": 640,
+          "tape": "sage",
+          "tilt": 2.2,
+          "spin": -1.5,
+          "x": 0.5,
+          "y": 0.42,
+          "in": 0.0
+        },
+        {
+          "type": "text",
+          "text": "Milo: A Life Spent in the Warm Spot",
+          "font": "caveat",
+          "size": 84,
+          "color": "ink",
+          "y": 0.655,
+          "anim": "type",
+          "in": 0.4,
+          "cps": 34,
+          "maxw": 780
+        }
+      ]
+    },
+    {
+      "dur": 3.1,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "text",
+          "text": "LUNA",
+          "font": "inter-semibold",
+          "size": 40,
+          "color": "periwinkle",
+          "y": 0.14,
+          "anim": "rise",
+          "in": 0.05
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/banner-2.png",
+          "crop": [
+            840,
+            380,
+            1215,
+            800
+          ],
+          "w": 620,
+          "tape": "petal",
+          "tilt": -1.8,
+          "x": 0.5,
+          "y": 0.42,
+          "in": 0.0
+        },
+        {
+          "type": "text",
+          "text": "Luna and the Year of a Thousand Fetches",
+          "font": "caveat",
+          "size": 84,
+          "color": "ink",
+          "y": 0.655,
+          "anim": "type",
+          "in": 0.4,
+          "cps": 34,
+          "maxw": 780
+        }
+      ]
+    },
+    {
+      "dur": 3.4,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "text",
+          "text": "Your turn.",
+          "font": "merienda",
+          "size": 104,
+          "color": "periwinkle",
+          "y": 0.24,
+          "anim": "rise",
+          "in": 0.05
+        },
+        {
+          "type": "text",
+          "text": "Drop their name in the comments and we'll write their title.",
+          "font": "merienda-regular",
+          "size": 58,
+          "color": "ink",
+          "y": 0.335,
+          "anim": "words",
+          "in": 0.4,
+          "stagger": 0.09
+        },
+        {
+          "type": "logo",
+          "w": 200,
+          "y": 0.58,
+          "in": 1.4
+        },
+        {
+          "type": "text",
+          "text": "Their life, in chapters.",
+          "font": "cormorant-italic",
+          "size": 56,
+          "color": "ink-soft",
+          "y": 0.645,
+          "anim": "rise",
+          "in": 1.6
+        }
+      ]
+    }
+  ]
+}

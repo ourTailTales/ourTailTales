@@ -1,0 +1,29 @@
+{
+  "heartwarming": {
+    "file": "Heartwarming.mp3",
+    "title": "Heartwarming",
+    "artist": "Kevin MacLeod",
+    "url": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Heartwarming.mp3",
+    "license": "CC BY 4.0",
+    "mood": "soft piano, sentimental, slow",
+    "credit": "\"Heartwarming\" Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/"
+  },
+  "touching-moments": {
+    "file": "Touching_Moments_Two_-_Higher.mp3",
+    "title": "Touching Moments Two - Higher",
+    "artist": "Kevin MacLeod",
+    "url": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Touching%20Moments%20Two%20-%20Higher.mp3",
+    "license": "CC BY 4.0",
+    "mood": "gentle, hopeful, light strings/piano",
+    "credit": "\"Touching Moments Two - Higher\" Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/"
+  },
+  "wholesome": {
+    "file": "Wholesome.mp3",
+    "title": "Wholesome",
+    "artist": "Kevin MacLeod",
+    "url": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Wholesome.mp3",
+    "license": "CC BY 4.0",
+    "mood": "warm, bright, acoustic, playful",
+    "credit": "\"Wholesome\" Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/"
+  }
+}

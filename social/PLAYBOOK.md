@@ -1,0 +1,87 @@
+# Social engine playbook
+
+What every scheduled run does. Instagram handle: **@getourtailtales** (TikTok: same
+handle unless told otherwise). Runs fire twice a day, 6:47 am and 2:47 pm US Eastern, one
+finished reel per run, so a reel is ready before each posting window (about 9 am and
+6 pm ET).
+
+## Rules that never bend
+- **Brand first.** Read `docs/BRAND_GUIDELINES.md`. Literary, gentle, personal, hopeful.
+  No rainbow bridge, angel wings, halos, sad stock, funeral styling, AI as the hero,
+  paw-print overload. A trend that needs any of those gets adapted or skipped.
+- **Model, don't copy.** Take a high performer's structure (hook, pacing, format, text
+  rhythm), never its footage, voice or exact wording. Every frame is ours.
+- **No copyrighted music baked in.** The baked version uses a CC BY / CC0 track from
+  `engine/music/tracks.json` (credit it). Trending songs go in through the app's audio
+  picker on the `-no-music` version.
+- **Only true claims.** Product facts come from the code/site: free preview of the story in
+  minutes, no credit card; hardcover is ordered after reading it; Video Memory pages
+  with a printed QR code; custom cover with photo, name and years. Check
+  `src/components/landing/Faq.tsx` and `src/lib/pricing.ts` before quoting a price.
+- **Customers' pets only with permission.** Footage in `social/footage/` is cleared to
+  use; anything else isn't.
+
+## Each run
+1. **Sync.** `git fetch origin main <branch>` and merge `origin/main` (footage lands on
+   `main`). Read `social/log.md`: recent reels, formats used, trend notes, comment titles
+   owed.
+2. **Scan.** Fresh WebSearch for: this week's Instagram Reels trends (Later's weekly
+   roundup, SocialBee's trending songs), TikTok pet trends, what pet / pet-keepsake /
+   photo-book / scrapbook accounts are doing, and seasonal hooks (holidays, gifting
+   windows, National Dog/Cat Days). Log the useful finds with sources in `log.md`.
+3. **Pick one concept.** Score candidates on: hook in the first second, a reason to
+   comment, share or save, brand fit, and footage we actually have. Don't repeat a
+   format used in the last 7 days. Rotate pillars: *story/emotion*, *playful/comment
+   bait*, *product proof* (the book itself, the making of it), *trend remix*, *gift angle*.
+4. **Footage.** Prefer real clips and photos from `social/footage/` over mockups. Note in
+   `log.md` which files each reel used so they aren't over-repeated.
+5. **Build.** Write `social/reels/<YYYY-MM-DD>-<am|pm>/spec.json` and render:
+   `python3 -I social/engine/reel.py social/reels/<id>/spec.json`.
+6. **Check.** Look at the contact sheet and 3–5 key frames: hook visible by 0.5 s, text
+   inside the safe area and on screen long enough to read, nothing covering a pet's face,
+   end card with the call to action. Fix and re-render until it's right.
+7. **Write `caption.md`** next to the spec (template below).
+8. **Ship.** Append the reel to `log.md`, commit (specs, captions, log; never the mp4s,
+   which are gitignored and re-renderable), push, then send the user the mp4s, the cover
+   and the caption file, with a push notification naming the reel and its post time.
+
+## caption.md template
+- **Post at:** day and time (ET)
+- **Instagram caption:** hook line, one or two lines of story, a question that invites
+  comments, call to action (link in bio). Then exactly **5 hashtags** (Instagram's cap):
+  1 broad, 2 niche, 1 community, `#ourtailtales`.
+- **TikTok caption:** keyword-rich sentence (TikTok search reads it), 4–6 hashtags.
+- **Sound:** the trending sound to add in the app on the `-no-music` file, where to start
+  it, and a fallback. Note business accounts only get Meta's licensed library.
+- **On-screen text** (for accessibility), **alt text**, **pinned comment**, **music
+  credit** for the baked version.
+
+## Spec format (`engine/reel.py`)
+```jsonc
+{
+  "id": "2026-10-27-am",
+  "concept": "one line",
+  "music": {"track": "heartwarming", "start": 0},   // key in engine/music/tracks.json
+  "xfade": 0.35,                                     // crossfade between scenes, s
+  "cover_t": 1.8,                                    // time of the cover frame
+  "scenes": [
+    {"dur": 3.0, "bg": "cream", "layers": [ ... ]}  // layers drawn bottom to top
+  ]
+}
+```
+Colors are brand tokens (`periwinkle`, `memory-blue`, `lavender`, `sage`, `petal`,
+`ink`, `ink-soft`, `cream`, `white`) or `#RRGGBB[AA]`. Fonts: `merienda` (headlines),
+`merienda-regular`, `caveat` (handwriting), `cormorant-italic` (literary lines),
+`inter` / `inter-semibold` (small UI text). Positions are fractions of the frame.
+
+| layer | keys |
+|---|---|
+| `clip` | `src` (video), `start` s, `speed` (0.5 = slow-mo), `focus` [x,y], `scrim` |
+| `full` | `src` (image), `crop` [x0,y0,x1,y1], `focus`, `zoom` [from,to], `scrim` {color, top, bottom} |
+| `print` | photo as a print: `src`, `crop`, `w`, `caption` (handwritten), `tape` color, `tilt`, `spin`, `x`, `y`, `in`, `scale` |
+| `scrap` | flat pale paper scrap behind a print: `color`, `w`, `h`, `x`, `y`, `tilt` |
+| `logo` | `w`, `x`, `y`, `in` |
+| `text` | `text` (`\n` breaks), `font`, `size`, `color`, `y`, `maxw`, `anim` (`rise`, `words`, `type`, `none`), `in`, `out`, `stagger`, `cps`, `box` + `pad` + `radius`, `shadow`, `valign` |
+
+Safe area: text between x 90–930 and y 230–1520 (Instagram's header, caption and button
+column cover the rest). Fonts can't draw emoji; keep emoji to the captions.
