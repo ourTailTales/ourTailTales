@@ -239,9 +239,13 @@ A full audit of create → preview → PDF → hardcover found the issues below;
 
 ### Needs a human (not code)
 
-1. Verify `ourtailtales.com` in Resend and set `EMAIL_FROM`. Until then customers receive no email.
-2. Live Stripe webhook on `https://www.ourtailtales.com/api/stripe/webhook` with all five events; its secret in Vercel Production.
-3. Vercel: Deployment Protection must not block the webhooks; Hobby is non-commercial — move to Pro and make the second cron hourly.
-4. Supabase: apply `20261026090000_order_reconcile_rotation.sql`; raise the project's upload size limit to at least 300 MB (12-chapter print interiors are ~250 MB at 300 ppi).
-5. Lulu: register the `PRINT_JOB_STATUS_CHANGED` webhook (Lulu deactivates a webhook after 5 failed deliveries in a row — re-activate it if so) and keep a card on file.
-6. Order physical proofs of a 5- and a 12-chapter book in each design before launch.
+Checked on 26 October 2026 through the Vercel and Resend APIs:
+
+- **Already done.** `ourtailtales.com` is verified in Resend and `EMAIL_FROM` is `ourTailTales <hello@ourtailtales.com>` in every environment, so the §3 note about `onboarding@resend.dev` is out of date. `OPS_ALERT_EMAIL` is set. A live Stripe webhook (`ourtailtales-production`, `https://www.ourtailtales.com/api/stripe/webhook`) exists and its secret is in Production. Deployment Protection is "all except custom domains", so `www.ourtailtales.com` and its webhooks are not behind it.
+- **Still to do:**
+  1. Stripe dashboard: confirm the live webhook subscribes to all five events (`checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`).
+  2. Vercel: the team is on Hobby, which is non-commercial. Move to Pro, then make the second cron in `vercel.ts` hourly.
+  3. Supabase (project `alxobaxblbzmchrvvbbz`): apply `20261026090000_order_reconcile_rotation.sql`; raise the project's upload size limit to at least 300 MB (12-chapter print interiors are ~250 MB at 300 ppi).
+  4. Lulu: register the `PRINT_JOB_STATUS_CHANGED` webhook (Lulu deactivates a webhook after 5 failed deliveries in a row — re-activate it if so) and keep a card on file. `LULU_ENV` must be `production` in Production alongside the live Stripe keys, or hardcover checkout stays closed by design.
+  5. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
+  6. Order physical proofs of a 5- and a 12-chapter book in each design before launch.
