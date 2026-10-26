@@ -248,4 +248,16 @@ Checked on 26 October 2026 through the Vercel and Resend APIs:
   3. Supabase (project `alxobaxblbzmchrvvbbz`): apply `20261026090000_order_reconcile_rotation.sql`; raise the project's upload size limit to at least 300 MB (12-chapter print interiors are ~250 MB at 300 ppi).
   4. Lulu: register the `PRINT_JOB_STATUS_CHANGED` webhook (Lulu deactivates a webhook after 5 failed deliveries in a row — re-activate it if so) and keep a card on file. `LULU_ENV` must be `production` in Production alongside the live Stripe keys, or hardcover checkout stays closed by design.
   5. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
-  6. Order physical proofs of a 5- and a 12-chapter book in each design before launch.
+  6. Order physical proofs of a 5- and a 12-chapter book in each theme before launch (at least Garden Party, Seaside Summer and Cozy Woodland: their patterned papers and light florals are the colours most likely to shift in print).
+
+## Changes of 26 October 2026, redesign (scrapbook themes and a three-tap flow)
+
+The brief: mostly women buyers, who want something cute, flowery and closer to a scrapbook than a photo book, and who should be able to buy while they are still delighted with what they made. `docs/BRAND_GUIDELINES.md` is rewritten to match.
+
+- **Site skin.** Cream paper, florals, a warm rose (`#B83F62`) for actions, plum-brown ink. The old Tailwind names (`periwinkle`…) hold the new values, so existing screens changed at once; new code uses `rose`, `blush`, `sage`… `src/lib/brand.ts` matches. The landing page is rebuilt around real book renders.
+- **Book themes** (`src/lib/book/design/theme.ts`, `themes/`, `ornaments/`): Garden Party (default), Seaside Summer, Cozy Woodland, Clean Classic, Clean Bold. `resolveTheme` = chosen `themeId`, else the old `designId`, else `suggestTheme` (chapter scenes from the AI, place names, the pet's personality). All artwork is our own vector drawing; fonts are OFL and embedded only when used. Screen and print stay within ~5/255.
+- **The AI now also returns** the pet's vibe (personality, energy), the best cover photo and each chapter's scene.
+- **Pricing.** The PDF is a flat `DIGITAL_PRICE` ($14.99) whatever the length; more chapters are offered as an add-on on the buy sheet (`lengthUpgrades`).
+- **Flow.** Landing → start card (name, dog/cat, photos) → the book assembles live (the email is asked here, "in case you step away") → the reveal → the buy sheet. Three taps from the landing page to a price. The password wall stays, written as an invitation. In the editor you tap the page itself to change a photo or words.
+- **Known limits.** The woodland "elevation" line says "up we go!" rather than a height (we have no elevation data). Clean Classic and Clean Bold still use the editor's cover styles; the three scrapbook themes draw their own cover and ignore the cover font and position settings (the editor hides them).
+- **Owner action.** No new environment variables or migrations. Proof each theme in print (item 6 above).
