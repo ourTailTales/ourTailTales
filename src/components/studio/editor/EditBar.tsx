@@ -109,7 +109,8 @@ export function EditBar({ surface }: { surface: EditSurface | null }) {
                 className="flex w-full items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-1.5 text-left text-sm leading-5 text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
               >
                 <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-                {warning.message} <span className="font-semibold underline underline-offset-2">Show me</span>
+                <span className="flex-1">{warning.message}</span>
+                <span className="shrink-0 font-semibold underline underline-offset-2">Show me</span>
               </button>
             </li>
           ))}
