@@ -31,8 +31,12 @@ export type StoryRequest = {
   places: PlaceLabel[];
   seasons: string[];
   /**
-   * Three to five compressed sample images as data URLs. They are forwarded to
-   * the model and never written to disk or to Supabase.
+   * Compressed images as data URLs, forwarded to the model and never written
+   * to disk or to Supabase. The first is always the chapter's opening
+   * photograph. What follows depends on the sender: a current browser sends
+   * a small one of every photograph on the chapter's pages (`pictured` says
+   * which number each one is); a page cached from before that sends the
+   * three best (`spotlight`).
    */
   thumbnails: string[];
   /**
@@ -54,6 +58,25 @@ export type StoryRequest = {
    * up, entirely certain of himself".
    */
   spotlight?: number[];
+  /**
+   * The photographs attached as pictures after the opening one, by number,
+   * in the order of `thumbnails[1..]` — every photograph on the chapter's
+   * pages, whenever the browser could read it.
+   *
+   * Supersedes `spotlight`, which named only the few best: with that, most
+   * pages were captioned from a date and a place, and a model shown three
+   * unlabelled pictures miscounted which page each was on and printed a line
+   * about a flower garland under four photographs with no garland in them.
+   * Each attached picture is now labelled with its number, so a line is
+   * written about the page it lands on, from the photographs actually on it.
+   */
+  pictured?: number[];
+  /**
+   * The whole book in outline, so this chapter is written as one of a set
+   * rather than on its own: where every chapter falls, and what the ones
+   * already written are called and how they open.
+   */
+  book?: BookOutline;
   /** How many pages this chapter's photographs may be spread over. */
   pageBudget?: { min: number; max: number };
   /**
@@ -63,6 +86,26 @@ export type StoryRequest = {
    * call, with no other memory of what the rest of the book already said.
    */
   alreadyUsed?: { titles: string[]; captions: string[] };
+};
+
+/** The book around one chapter: every chapter's dates and places and, once written, its words. */
+export type BookOutline = {
+  chapters: OutlineChapter[];
+};
+
+export type OutlineChapter = {
+  /** 1-based, as the book numbers them. */
+  n: number;
+  /** "Mar–Aug 2009": when its photographs were taken. */
+  dates: string;
+  /** City or region names, most photographed first, once known. */
+  places?: string[];
+  photos: number;
+  /** Days since the previous chapter's last photograph: a long silence is a turn in the story. */
+  gapDays?: number;
+  /** Its title and the first sentence of its introduction, once written. */
+  title?: string;
+  opening?: string;
 };
 
 export type PhotoFacts = {
@@ -85,6 +128,12 @@ export type PlannedStoryPage = {
   photos: number[];
   /** A few words about the page, for the layouts that keep room for words. */
   caption?: string;
+  /**
+   * On a page of two photographs, a sentence or two about the second one.
+   * The layouts that give each of the two its own words print it beside that
+   * photograph, where it used to get only its month.
+   */
+  note?: string;
 };
 
 /** What every provider must return, whatever model produced it. */
@@ -101,6 +150,12 @@ export type StoryDraft = {
   pages?: PlannedStoryPage[];
   /** Where the chapter mostly happened, judged from its photos. */
   scene?: SceneId;
+  /**
+   * One line for the book's closing page, asked for with the last chapter
+   * only: about this animal, in the book's tense. Absent for every other
+   * chapter, and whenever it did not pass the checks.
+   */
+  closingLine?: string;
 };
 
 /**

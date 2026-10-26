@@ -684,3 +684,80 @@ describe("adding photographs to the page you are looking at", () => {
     expect(result.chapter).toEqual(chapterOf());
   });
 });
+
+
+describe("the words written for a page", () => {
+  const meta: BookMeta = { petName: "Biscuit", birthYear: "", deathYear: "", coverPhotoId: null };
+  const chapterWith = (overrides: Partial<Chapter>): Chapter => ({
+    id: "c1",
+    index: 0,
+    photoIds: ["hero", "a", "b", "c", "d", "e", "f"],
+    candidateIds: [],
+    startAt: null,
+    endAt: null,
+    title: "T",
+    dateLabel: "",
+    blurb: "",
+    places: [],
+    heroPhotoId: "hero",
+    aiStatus: "done",
+    ...overrides,
+  });
+  const photos = new Map<string, { orientation: "portrait" | "landscape" }>(
+    ["hero", "a", "b", "c", "d", "e", "f"].map((id) => [id, { orientation: "landscape" }]),
+  );
+  const firstPage = (chapter: Chapter, lookup = photos): BookPage =>
+    paginateBook(meta, [chapter], lookup).find((page) => page.kind === "photos")!;
+
+  const plan = [
+    { photos: ["a", "b"], caption: "Hat on, eyes on the treats", captionFor: ["a", "b"], notes: [{ photo: "b", text: "The decorations did not survive." }] },
+    { photos: ["c", "d"] },
+    { photos: ["e", "f"] },
+  ];
+
+  it("gives the second photograph of a pair its own written line, beside it", () => {
+    const page = firstPage(chapterWith({ pagePlan: plan, pageLayouts: ["caption-right-2"] }));
+    expect(page.photoIds).toEqual(["a", "b"]);
+    expect(page.caption).toBe("Hat on, eyes on the treats");
+    // The first slot is left to the caption, which the design prints there.
+    expect(page.notes).toEqual([null, "The decorations did not survive."]);
+    expect(page.aiNotes).toEqual([false, true]);
+  });
+
+  it("puts the owner's own words first, always", () => {
+    const page = firstPage(
+      chapterWith({ pagePlan: plan, pageLayouts: ["caption-right-2"], pageNotes: [[null, "Our tree, 2009."]] }),
+    );
+    expect(page.notes).toEqual([null, "Our tree, 2009."]);
+    expect(page).not.toHaveProperty("aiNotes");
+  });
+
+  it("keeps each line beside its own photograph when the layout seats the pair the other way round", () => {
+    // A portrait first and a landscape second: the caption layout's landscape
+    // slots take the landscape first.
+    const lookup = new Map(photos);
+    lookup.set("a", { orientation: "portrait" });
+    const page = firstPage(chapterWith({ pagePlan: plan, pageLayouts: ["caption-right-2"] }), lookup);
+    expect(page.photoIds).toEqual(["b", "a"]);
+    expect(page.notes).toEqual(["The decorations did not survive.", "Hat on, eyes on the treats"]);
+  });
+
+  it("prints no written line on a layout without room for words", () => {
+    const page = firstPage(chapterWith({ pagePlan: plan, pageLayouts: ["two-horizontal"] }));
+    expect(page).not.toHaveProperty("notes");
+  });
+
+  it("keeps room for words for the pages that have words to print", () => {
+    const captioned = Array.from({ length: 6 }, (_, index) => ({
+      photos: [["a", "b", "c", "d", "e", "f"][index]!],
+      ...(index % 3 === 0 ? {} : { caption: `Line ${index}`, captionFor: [["a", "b", "c", "d", "e", "f"][index]!] }),
+    }));
+    const pages = paginateBook(meta, [chapterWith({ pagePlan: captioned })], photos).filter(
+      (page) => page.kind === "photos",
+    );
+    const worded = pages.filter((page) => isCaptionLayout(page.layoutId));
+    expect(worded.length).toBeGreaterThan(0);
+    // Room for words is never kept on a page with nothing written for it.
+    for (const page of worded) expect(page.caption).toBeTruthy();
+  });
+});

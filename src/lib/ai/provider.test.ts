@@ -69,6 +69,27 @@ describe("parseStoryDraft", () => {
     expect(draft.pages?.[1]?.caption).toBe("Back at the lake by June");
   });
 
+  it("holds a page's note and the closing line to the same rule, and drops empty ones", () => {
+    const draft = parseStoryDraft(
+      JSON.stringify({
+        title: "T",
+        dateLabel: "D",
+        blurb: "B",
+        pages: [
+          { photos: [1, 2], caption: "Hat on", note: "Posing for the camera again." },
+          { photos: [3, 4], caption: "", note: "  Soaked to the ears and delighted.  " },
+        ],
+        closingLine: "Somebody's best picture yet",
+      }),
+      "test",
+    );
+    expect(draft.pages).toEqual([
+      { photos: [1, 2], caption: "Hat on" },
+      { photos: [3, 4], note: "Soaked to the ears and delighted." },
+    ]);
+    expect(draft).not.toHaveProperty("closingLine");
+  });
+
   it("keeps a draft with no pages at all", () => {
     const draft = parseStoryDraft(
       JSON.stringify({ title: "T", dateLabel: "D", blurb: "B" }),

@@ -5,16 +5,32 @@ import { postHogHeaders } from "@/lib/posthog-client";
 import { renderAiThumbnail } from "@/lib/photo/pipeline";
 import type { Chapter, PlaceLabel } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
-import type { PetProfile, PhotoFacts, StoryDraft, StoryRequest } from "@/types/story";
+import type {
+  BookOutline,
+  PetProfile,
+  PhotoFacts,
+  StoryDraft,
+  StoryRequest,
+} from "@/types/story";
 import { SCENE_IDS, type SceneId } from "@/types/theme";
 
 /**
- * Representative thumbnails sent per chapter. The product promise is three to
- * five, and `/api/story` rejects more than five. Four: the opener's photo plus
- * three spread across the period is enough to find a scene to write about,
- * and every picture is paid for on every chapter.
+ * The chapter's best photographs, after its opener: the pages that get a
+ * layout with room for words wherever they fall (`PlannedPage.spotlight`).
  */
 const AI_SAMPLES = 4;
+
+/**
+ * What the pictures of one chapter may weigh together, as data URLs.
+ *
+ * Every photograph on the chapter's pages is sent, as the small browsing
+ * thumbnail the album already made of it (256px, ~10–25 KB), so each page's
+ * line is written from what is on that page. Thirty of those and a 512px
+ * opener come to well under a megabyte; this stops a chapter somebody has
+ * crammed with photographs from ever reaching `/api/story`'s own cap
+ * (3.5 MB), and the photographs past it are described by date and place.
+ */
+const PICTURE_BUDGET_CHARS = 3_000_000;
 
 export type StoryContext = {
   petName: string;
@@ -43,28 +59,31 @@ export async function generateChapterStory(
 ): Promise<{ story: StoryDraft; places: PlaceLabel[]; spotlightIds: string[] }> {
   const pagePhotos = chapterBodyIds(chapter);
   const { hero, notable } = pickSamples(chapter, pagePhotos, photos);
-  const places = await resolvePlaces(chapter, photos, signal);
+  const { places, placeOf } = await resolvePlaces(chapter, photos, signal);
+  // The best few still earn their pages room for words, as before.
+  const spotlightIds = notable.map((photo) => photo.id);
 
+  // The opener first, at the larger size, because it is printed beside the
+  // introduction. Without it the pictures go unlabelled rather than
+  // mislabelled: every number below counts on the opener being first.
   const thumbnails: string[] = [];
-  const spotlight: number[] = [];
-  const spotlightIds: string[] = [];
-  // The opener leads, then the notable ones, and a picture that will not
-  // render is left out of both lists together — the numbers have to name
-  // photographs the model is really looking at, or a page gets a written
-  // line about a picture nobody showed it.
-  for (const photo of hero ? [hero, ...notable] : notable) {
-    const file = assetStore.getFile(photo.id);
-    if (!file) continue;
-    try {
-      thumbnails.push(await blobToDataUrl(await renderAiThumbnail(file)));
-    } catch {
-      // A single unreadable sample should not fail the chapter.
-      continue;
+  const pictured: number[] = [];
+  const opener = hero ? await aiPicture(hero.id) : null;
+  if (opener) {
+    thumbnails.push(opener);
+    let weight = opener.length;
+    // Then every photograph on the chapter's pages, by the number the page
+    // plan uses, so a line is written about the page it lands on. A picture
+    // that will not render is left out of both lists together — a number has
+    // to name a photograph the model is really looking at.
+    for (const [index, id] of pagePhotos.entries()) {
+      const picture = await pagePicture(id);
+      if (!picture) continue;
+      if (weight + picture.length > PICTURE_BUDGET_CHARS) break;
+      weight += picture.length;
+      thumbnails.push(picture);
+      pictured.push(index + 1);
     }
-    const at = pagePhotos.indexOf(photo.id);
-    if (at === -1) continue;
-    spotlight.push(at + 1);
-    spotlightIds.push(photo.id);
   }
 
   const timestamps = chapter.candidateIds
@@ -97,12 +116,13 @@ export async function generateChapterStory(
     seasons: describeSeasons(timestamps, latitude),
     thumbnails,
     // The pages are the model's to plan: which of these belong together, and
-    // how many pages that makes. Facts only — thirty thumbnails a chapter
-    // would cost more than the whole book's writing does.
-    photos: pagePhotos.map((id, index) => photoFacts(index, photos.get(id), places)),
-    spotlight,
+    // how many pages that makes — from their dates and places, and from the
+    // small pictures of them attached above.
+    photos: pagePhotos.map((id, index) => photoFacts(index, photos.get(id), placeOf)),
+    ...(pictured.length > 0 ? { pictured } : {}),
     pageBudget: { min: MIN_PHOTO_PAGES, max: MAX_PHOTO_PAGES },
     ...withinBounds(alreadyUsed),
+    ...(await currentOutline(chapter.id)),
   };
 
   const response = await fetch("/api/story", {
@@ -168,13 +188,123 @@ export function chapterBodyIds(chapter: Chapter): string[] {
   return chapter.photoIds.filter((id) => id !== hero);
 }
 
+/** The opening photograph, at the size the introduction is written from. */
+async function aiPicture(id: string): Promise<string | null> {
+  const file = assetStore.getFile(id);
+  if (!file) return null;
+  try {
+    return await blobToDataUrl(await renderAiThumbnail(file));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A page photograph as the small thumbnail the album already holds — nothing
+ * is decoded or drawn again — or, for one whose thumbnail is gone, drawn at
+ * the larger size.
+ */
+async function pagePicture(id: string): Promise<string | null> {
+  const thumb = assetStore.getThumbBlob(id);
+  if (thumb) {
+    try {
+      return await blobToDataUrl(thumb);
+    } catch {
+      // Fall through to drawing it again.
+    }
+  }
+  return aiPicture(id);
+}
+
+/**
+ * The book around this chapter, read from the store at the moment it is sent.
+ *
+ * Read live, like the lines already used, because chapters are written two at
+ * a time: by the time this one goes out, others may have finished. Imported
+ * lazily — the store imports this module — and best effort: without it the
+ * chapter is written as it always was.
+ */
+async function currentOutline(chapterId: string): Promise<Pick<StoryRequest, "book">> {
+  try {
+    const { useOurTailTalesStore } = await import("@/store/useOurTailTalesStore");
+    const chapters = useOurTailTalesStore.getState().chapters;
+    if (!chapters.some((entry) => entry.id === chapterId)) return {};
+    const book = bookOutline(chapters);
+    return book.chapters.length > 1 ? { book } : {};
+  } catch {
+    return {};
+  }
+}
+
+const DAY_MS = 86_400_000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Every chapter of the book in a line: when, where, how many photographs,
+ * how long the album was quiet before it, and — once written — its title and
+ * the first sentence of its introduction. Cut to what `/api/story` accepts.
+ */
+export function bookOutline(chapters: readonly Chapter[]): BookOutline {
+  const ordered = [...chapters].sort((a, b) => a.index - b.index).slice(0, 50);
+  return {
+    chapters: ordered.map((chapter, position) => {
+      const previous = position > 0 ? ordered[position - 1] : undefined;
+      const gap =
+        previous?.endAt && chapter.startAt ? Math.round((chapter.startAt - previous.endAt) / DAY_MS) : null;
+      const places = [
+        ...new Set(
+          chapter.places
+            .map((place) => place.city || place.region || place.country)
+            .filter((name): name is string => Boolean(name))
+            .map((name) => name.slice(0, 80)),
+        ),
+      ].slice(0, 3);
+      const written = chapter.aiStatus === "done";
+      const title = written ? chapter.title.trim().slice(0, 80) : "";
+      const opening = written ? firstSentence(chapter.blurb).slice(0, 240) : "";
+      return {
+        n: chapter.index + 1,
+        dates: outlineDates(chapter.startAt, chapter.endAt).slice(0, 60) || chapter.dateLabel.slice(0, 60),
+        ...(places.length > 0 ? { places } : {}),
+        photos: Math.min(1000, chapter.photoIds.length),
+        ...(gap !== null && gap > 0 ? { gapDays: Math.min(100_000, gap) } : {}),
+        ...(title ? { title } : {}),
+        ...(opening ? { opening } : {}),
+      };
+    }),
+  };
+}
+
+function firstSentence(text: string): string {
+  const trimmed = text.trim();
+  const end = trimmed.search(/[.!?…](\s|$)/);
+  return end === -1 ? trimmed : trimmed.slice(0, end + 1);
+}
+
+/** "Mar 2009", "Mar–Aug 2009", "Oct 2009 – Jun 2010", in UTC like the labels the book prints. */
+export function outlineDates(startAt: number | null, endAt: number | null): string {
+  if (!startAt) return "";
+  const start = new Date(startAt);
+  const end = new Date(endAt ?? startAt);
+  const month = (date: Date): string => MONTHS[date.getUTCMonth()]!;
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
+  if (sameYear && start.getUTCMonth() === end.getUTCMonth()) {
+    return `${month(start)} ${start.getUTCFullYear()}`;
+  }
+  if (sameYear) return `${month(start)}–${month(end)} ${start.getUTCFullYear()}`;
+  return `${month(start)} ${start.getUTCFullYear()} – ${month(end)} ${end.getUTCFullYear()}`;
+}
+
 function photoFacts(
   index: number,
   photo: PhotoAsset | undefined,
-  places: PlaceLabel[],
+  placeOf: (photo: PhotoAsset | undefined) => PlaceLabel | undefined,
 ): PhotoFacts {
   const taken = photo?.capturedAt ? new Date(photo.capturedAt) : null;
-  const place = places[0];
+  // Where this photograph was taken, not where most of the chapter was: the
+  // one picture from a weekend away used to be described as "Washington"
+  // along with everything around it.
+  const place = placeOf(photo);
   return {
     // Counting from one, as the prompt says and as a model reads a list.
     i: index + 1,
@@ -230,11 +360,17 @@ function pickSamples(
   return { hero, notable };
 }
 
+type ResolvedPlaces = {
+  places: PlaceLabel[];
+  /** The named place a photograph was taken nearest to, or the chapter's main one. */
+  placeOf: (photo: PhotoAsset | undefined) => PlaceLabel | undefined;
+};
+
 async function resolvePlaces(
   chapter: Chapter,
   photos: Map<string, PhotoAsset>,
   signal?: AbortSignal,
-): Promise<PlaceLabel[]> {
+): Promise<ResolvedPlaces> {
   const points = chapter.candidateIds
     .map((id) => photos.get(id))
     .filter(
@@ -243,10 +379,32 @@ async function resolvePlaces(
     )
     .map((photo) => ({ lat: photo.lat!, lng: photo.lng! }));
 
-  if (points.length === 0) return [];
+  const none: ResolvedPlaces = { places: [], placeOf: () => undefined };
+  if (points.length === 0) return none;
 
   const clusters = clusterCentroids(points);
-  if (clusters.length === 0) return [];
+  if (clusters.length === 0) return none;
+  const resolved = (places: PlaceLabel[]): ResolvedPlaces => ({
+    places,
+    placeOf: (photo) => {
+      if (places.length === 0) return undefined;
+      // The geocoder drops a point it cannot name, so the two lists only
+      // line up when they are the same length; otherwise the main place.
+      if (photo?.lat === undefined || photo.lng === undefined || places.length !== clusters.length) {
+        return places[0];
+      }
+      let nearest = 0;
+      let best = Infinity;
+      clusters.forEach((cluster, index) => {
+        const distance = Math.hypot(cluster.centroid.lat - photo.lat!, cluster.centroid.lng - photo.lng!);
+        if (distance < best) {
+          best = distance;
+          nearest = index;
+        }
+      });
+      return places[nearest];
+    },
+  });
 
   try {
     const response = await fetch("/api/geocode", {
@@ -257,15 +415,15 @@ async function resolvePlaces(
         points: clusters.map((cluster) => cluster.centroid),
       }),
     });
-    if (!response.ok) return [];
+    if (!response.ok) return none;
     // Each place also carries `kind` (village, town, city…) beside the
     // label. Kept as it came: it rides along on `chapter.places` for the
     // designs, and `/api/story` strips it from what reaches the prompt.
     const data = (await response.json()) as { places: PlaceLabel[] };
-    return data.places ?? [];
+    return resolved(data.places ?? []);
   } catch {
     // The book still works with dates alone.
-    return [];
+    return none;
   }
 }
 

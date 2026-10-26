@@ -3,8 +3,9 @@ import {
   PROMPT_EXAMPLE_OPENINGS,
   PROMPT_EXAMPLE_TITLES,
 } from "@/lib/ai/examples";
-import { guessesTheSex, ownerPronoun } from "@/lib/ai/prompt";
+import { guessesTheSex, mentionsTheCamera, ownerPronoun, speaksOfAnEnding } from "@/lib/ai/prompt";
 import type { GenerateOptions, StoryProvider } from "@/lib/ai/provider";
+import { MAX_NOTE_LENGTH } from "@/lib/book/pagination";
 import { normalizeLine, sameLine, wordsOf } from "@/lib/story/lines";
 import type { PlannedStoryPage, StoryDraft, StoryRequest } from "@/types/story";
 
@@ -46,6 +47,15 @@ export { normalizeLine, sameLine };
  *   designs print directly under "Chapter Seven".
  * - A date label naming a year the chapter's photographs are not from comes
  *   back empty, and the chapter keeps the label worked out from its dates.
+ *   One that passes is put in the book's one house style for ranges.
+ * - A page's note (the sentence for the second photograph on a page of two)
+ *   and the closing page's line are held to every rule a caption is, and
+ *   dropped the same way: the slot prints its date, the closing page its
+ *   standing line.
+ * - Anything that says goodbye, or — in a book whose pet is alive or may be —
+ *   speaks of an ending ("Years Here Ending", "these final years"), is
+ *   treated like a guessed "he": a title or introduction is asked for again
+ *   with the reason named, and a line is dropped.
  */
 
 /** Whether `needle` appears in `haystack` as a run of whole words. */
@@ -184,13 +194,30 @@ export function supportedDateLabel(
   chapter: Partial<Pick<StoryRequest, "dateLabel" | "photos">>,
 ): string {
   const named = label.match(YEAR) ?? [];
-  if (named.length === 0) return label;
+  if (named.length === 0) return tidyDateLabel(label);
   const known = new Set<string>(chapter.dateLabel?.match(YEAR) ?? []);
   for (const photo of chapter.photos ?? []) {
     const year = photo.on?.slice(0, 4);
     if (year && /^\d{4}$/.test(year)) known.add(year);
   }
-  return named.every((year) => known.has(year)) ? label : "";
+  return named.every((year) => known.has(year)) ? tidyDateLabel(label) : "";
+}
+
+/**
+ * A date label in the book's one style for ranges.
+ *
+ * Left to itself the model wrote "March to August 2009", "October - December
+ * 2009", "March — August 2009", "2014 to 2017" and "2014-2017" in one book.
+ * Ranges get a spaced en dash between words and a closed one between bare
+ * years, which is how the labels the book works out itself are written.
+ */
+export function tidyDateLabel(label: string): string {
+  return label
+    .trim()
+    .replace(/\s+(?:to|through|until|-|–|—)\s+/gi, " – ")
+    .replace(/\b(\d{4})\s*(?:-|–|—|to)\s*(\d{4})\b/gi, "$1–$2")
+    .replace(/\b(\d{4}) – (\d{4})\b/g, "$1–$2")
+    .replace(/\s{2,}/g, " ");
 }
 
 export type DraftCheck = {
@@ -211,13 +238,24 @@ export type DraftCheck = {
   blurbGuess: boolean;
   /** Either of the two above. */
   guessedSex: boolean;
+  /** The title says goodbye, or speaks of an ending in a book that is not a memorial. Costs the title. */
+  titleEnding: boolean;
+  /** The introduction does. Costs the introduction. */
+  blurbEnding: boolean;
+  /** Either of the two above. */
+  wroteAnEnding: boolean;
   /** How many page captions were dropped, for the tests and the logs. */
   droppedCaptions: number;
+  /** How many page notes were dropped, the same way. */
+  droppedNotes: number;
 };
 
 type CheckedChapter = Partial<
-  Pick<StoryRequest, "alreadyUsed" | "notes" | "petName" | "dateLabel" | "photos">
+  Pick<StoryRequest, "alreadyUsed" | "notes" | "petName" | "dateLabel" | "photos" | "stillHere">
 >;
+
+/** The longest closing line kept. Past this it is a paragraph, not a line under a photograph. */
+export const MAX_CLOSING_LINE_LENGTH = 90;
 
 /**
  * Checks one draft against the examples and against the rest of the book.
@@ -233,31 +271,62 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
   const usedCaptions = chapter.alreadyUsed?.captions ?? [];
 
   const seen: string[] = [];
+  // Every line written for a page or the closing page is held to the same
+  // rules: not one of the prompts' examples, no guessed "he" or "she", never
+  // the camera, no goodbye (and no ending, unless the book is a memorial), and
+  // not a line this book already has — on this page, another page of this
+  // chapter, or an earlier chapter.
+  const refusedLine = (line: string): boolean =>
+    matchedExample(line) !== null ||
+    guessesTheSex(line, pronoun) ||
+    mentionsTheCamera(line) ||
+    speaksOfAnEnding(line, chapter.stillHere) ||
+    seen.some((earlier) => sameLine(earlier, line)) ||
+    usedCaptions.some((earlier) => sameLine(earlier, line));
+
   let droppedCaptions = 0;
+  let droppedNotes = 0;
   const pages = draft.pages?.map((page): PlannedStoryPage => {
+    const kept: PlannedStoryPage = { photos: page.photos };
     const caption = page.caption?.trim();
-    if (!caption) return { photos: page.photos };
-    const refused =
-      matchedExample(caption) !== null ||
-      guessesTheSex(caption, pronoun) ||
-      seen.some((earlier) => sameLine(earlier, caption)) ||
-      usedCaptions.some((earlier) => sameLine(earlier, caption));
-    if (refused) {
-      droppedCaptions += 1;
-      return { photos: page.photos };
+    if (caption) {
+      if (refusedLine(caption)) droppedCaptions += 1;
+      else {
+        seen.push(caption);
+        kept.caption = caption;
+      }
     }
-    seen.push(caption);
-    return { photos: page.photos, caption };
+    // A note belongs to the second photograph of a page of two, and is a
+    // sentence or two: anything else is not what was asked for.
+    const note = page.note?.trim();
+    if (note) {
+      if (page.photos.length !== 2 || note.length > MAX_NOTE_LENGTH || refusedLine(note)) {
+        droppedNotes += 1;
+      } else {
+        seen.push(note);
+        kept.note = note;
+      }
+    }
+    return kept;
   });
+
+  const closing = draft.closingLine?.trim();
+  const closingLine =
+    closing && closing.length <= MAX_CLOSING_LINE_LENGTH && !refusedLine(closing) ? closing : undefined;
 
   const titleGuess = guessesTheSex(draft.title, pronoun);
   const blurbGuess = guessesTheSex(draft.blurb, pronoun);
+  const titleEnding = speaksOfAnEnding(draft.title, chapter.stillHere);
+  const blurbEnding = speaksOfAnEnding(draft.blurb, chapter.stillHere);
 
+  const { closingLine: _written, ...rest } = draft;
+  void _written;
   return {
     draft: {
-      ...draft,
+      ...rest,
       dateLabel: supportedDateLabel(draft.dateLabel, chapter),
       ...(pages ? { pages } : {}),
+      ...(closingLine ? { closingLine } : {}),
     },
     titleMatch: matchedExample(draft.title),
     titleRepeat: usedTitles.find((earlier) => sameLine(earlier, draft.title)) ?? null,
@@ -265,7 +334,11 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     titleGuess,
     blurbGuess,
     guessedSex: titleGuess || blurbGuess,
+    titleEnding,
+    blurbEnding,
+    wroteAnEnding: titleEnding || blurbEnding,
     droppedCaptions,
+    droppedNotes,
   };
 }
 
@@ -317,8 +390,8 @@ export async function generateCheckedStory(
   if (now() - startedAt > budget) return usable(first);
 
   const rejected = [
-    first.titleMatch || first.titleRepeat ? first.draft.title : null,
-    first.blurbMatch ? first.draft.blurb : null,
+    first.titleMatch || first.titleRepeat || first.titleEnding ? first.draft.title : null,
+    first.blurbMatch || first.blurbEnding ? first.draft.blurb : null,
     first.titleMatch,
     first.titleRepeat,
     first.blurbMatch,
@@ -338,6 +411,7 @@ export async function generateCheckedStory(
         ...options,
         rejected: [...new Set(rejected)],
         guessedSex: first.guessedSex,
+        wroteAnEnding: first.wroteAnEnding,
         isRetry: true,
       }),
       chapter,
@@ -357,20 +431,23 @@ export async function generateCheckedStory(
   // whichever draft gave one. Losing it would only cost the chapter its
   // ornaments, but there is no reason to lose it.
   const scene = kept.scene ?? other.draft.scene;
+  // The closing line likewise: one line, checked on its own already.
+  const closingLine = kept.closingLine ?? other.draft.closingLine;
   return {
     ...kept,
     title: titleLost(base) && !titleLost(other) ? other.draft.title : kept.title,
     blurb: blurbLost(base) && !blurbLost(other) ? other.draft.blurb : kept.blurb,
     ...(scene ? { scene } : {}),
+    ...(closingLine ? { closingLine } : {}),
   };
 }
 
 function titleLost(check: DraftCheck): boolean {
-  return Boolean(check.titleMatch) || check.titleGuess;
+  return Boolean(check.titleMatch) || check.titleGuess || check.titleEnding;
 }
 
 function blurbLost(check: DraftCheck): boolean {
-  return Boolean(check.blurbMatch) || check.blurbGuess;
+  return Boolean(check.blurbMatch) || check.blurbGuess || check.blurbEnding;
 }
 
 /** A field that will be emptied weighs more than a title the book has twice. */
@@ -381,8 +458,9 @@ function problems(check: DraftCheck): number {
 }
 
 /**
- * The draft with whatever is still refused blanked out: a copied example or
- * a guessed "he"/"she" never prints, in a first draft or a second.
+ * The draft with whatever is still refused blanked out: a copied example, a
+ * guessed "he"/"she" or an ending that was not the owner's to hear never
+ * prints, in a first draft or a second.
  */
 function usable(check: DraftCheck): StoryDraft {
   return {

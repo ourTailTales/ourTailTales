@@ -521,3 +521,41 @@ describe("whichever way the model numbered the photographs", () => {
     ]);
   });
 });
+
+
+describe("a page's note, written about one photograph", () => {
+  const ids = ["a", "b", "c", "d", "e"];
+
+  it("is anchored to the second photograph of a page of two, and to nothing else", () => {
+    const pages = planFromIndexes(ids, [
+      { photos: [1, 2], caption: "Hat on", note: "Eating the decorations." },
+      { photos: [3, 4, 5], caption: "Snow", note: "Not asked for here." },
+    ])!;
+    expect(pages[0]!.notes).toEqual([{ photo: "b", text: "Eating the decorations." }]);
+    expect(pages[1]).not.toHaveProperty("notes");
+  });
+
+  it("goes with its photograph when a chosen layout moves it onto the next page", () => {
+    const plan: PlannedPage[] = [
+      { photos: ["a", "b"], caption: "Hat on", captionFor: ["a", "b"], notes: [{ photo: "b", text: "Eating the decorations." }] },
+      { photos: ["c", "d"] },
+    ];
+    // The first page is made a page of one: "b" moves to the second page.
+    const { pages } = fitPlanToPages(plan, [1]);
+    expect(pages[0]!.photos).toEqual(["a"]);
+    expect(pages[0]).not.toHaveProperty("notes");
+    expect(pages[1]!.photos).toContain("b");
+    expect(pages[1]!.notes).toEqual([{ photo: "b", text: "Eating the decorations." }]);
+  });
+
+  it("survives a saved plan being brought back in line, and leaves with its photograph", () => {
+    const plan: PlannedPage[] = [
+      { photos: ["a", "b"], notes: [{ photo: "b", text: "Eating the decorations." }] },
+      { photos: ["c", "d"] },
+      { photos: ["e"] },
+    ];
+    expect(reconcilePlan(plan, ids)![0]!.notes).toEqual([{ photo: "b", text: "Eating the decorations." }]);
+    const without = reconcilePlan(plan, ["a", "c", "d", "e"])!;
+    expect(without.flatMap((page) => page.notes ?? [])).toEqual([]);
+  });
+});

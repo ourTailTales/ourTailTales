@@ -8,7 +8,12 @@ import {
 } from "@google/genai";
 
 import { PROFILE_SYSTEM_PROMPT, buildProfilePrompt } from "@/lib/ai/profile-prompt";
-import { buildStoryPrompt, soundsLikeACaption, storySystemPrompt } from "@/lib/ai/prompt";
+import {
+  buildStoryPrompt,
+  picturedNumbers,
+  soundsLikeACaption,
+  storySystemPrompt,
+} from "@/lib/ai/prompt";
 import {
   parsePetProfile,
   parseStoryDraft,
@@ -16,6 +21,7 @@ import {
   type StoryProvider,
 } from "@/lib/ai/provider";
 import { readEnv, requireEnv } from "@/lib/env";
+import type { StoryRequest } from "@/types/story";
 import { PERSONALITIES, SCENE_IDS } from "@/types/theme";
 
 const PROVIDER_ID = "gemini";
@@ -79,12 +85,22 @@ const RESPONSE_SCHEMA: Schema = {
           caption: {
             type: Type.STRING,
             description:
-              "Three to twelve words about this page, in the chapter's voice. On a page holding one of the attached photographs, a warm line about the animal in it. On every other page, only what the dates, the season, the place and the chapter's own story support — never a new detail about a picture you were not shown. Different from every other caption in the book, and never a line quoted in the instructions. An empty string when there is nothing true and particular to say: the page then prints its date. No full stop needed.",
+              "Three to twelve words about this page, in the chapter's voice. On a page whose photographs are attached, a warm, true line about what the animal is doing in them — only what is visible on this page, never a detail from another page. On a page with none attached, only what its dates, season and place support. On a page of two, about the first photograph or the pair. Different from every other caption in the book, and never a line quoted in the instructions. An empty string when there is nothing true and particular to say: the page then prints its date. No full stop needed.",
+          },
+          note: {
+            type: Type.STRING,
+            description:
+              "Only on a page of exactly two photographs: one or two short sentences (at most 30 words) about what the second photograph plainly shows, under the same rules as the caption and not the caption again. An empty string on every other page, and when the second photograph is not attached or shows nothing you can describe with confidence.",
           },
         },
-        required: ["photos", "caption"],
-        propertyOrdering: ["photos", "caption"],
+        required: ["photos", "caption", "note"],
+        propertyOrdering: ["photos", "caption", "note"],
       },
+    },
+    closingLine: {
+      type: Type.STRING,
+      description:
+        "Only when the request says this is the book's last chapter: 3 to 10 words for the closing page, about this animal, in the tense the request gives. Otherwise an empty string.",
     },
   },
   // The scene is asked for after the words, so it is judged from the same
@@ -92,7 +108,7 @@ const RESPONSE_SCHEMA: Schema = {
   // pages, whose many captions would otherwise be the last thing the model
   // read before deciding.
   required: ["title", "dateLabel", "blurb", "scene", "pages"],
-  propertyOrdering: ["title", "dateLabel", "blurb", "scene", "pages"],
+  propertyOrdering: ["title", "dateLabel", "blurb", "scene", "pages", "closingLine"],
 };
 
 const HEX_DESCRIPTION = "Hex color like #a33b2f.";
@@ -210,13 +226,27 @@ export function createGeminiProvider(): StoryProvider {
      * cover pick is a number that ends up choosing somebody's cover.
      */
     labelImages?: boolean;
+    /**
+     * A label for each thumbnail, by its position in `thumbnails`, put in
+     * front of it. Wins over `labelImages`. The chapter call names each
+     * picture by the photograph number the page plan uses, so a caption is
+     * written about the page the picture is really on.
+     */
+    imageLabels?: readonly string[];
     signal?: AbortSignal;
     onUsage?: (usage: AiUsage) => void;
   }): Promise<{ text: string; kept: number[] }> => {
     const { parts: images, kept } = imageParts(args.thumbnails);
-    const imageContent = args.labelImages
-      ? images.flatMap((image, index) => [{ text: `Photograph ${index + 1}:` }, image])
-      : images;
+    const imageContent = args.imageLabels
+      ? images.flatMap((image, index) => {
+          // Labelled by where the thumbnail was in the request, not by where
+          // it is now: one refused on the way out must not shift the rest.
+          const label = args.imageLabels?.[kept[index]!];
+          return label ? [{ text: label }, image] : [image];
+        })
+      : args.labelImages
+        ? images.flatMap((image, index) => [{ text: `Photograph ${index + 1}:` }, image])
+        : images;
     const request = (withThinking: boolean) =>
       client.models.generateContent({
         model,
@@ -275,16 +305,21 @@ export function createGeminiProvider(): StoryProvider {
             prompt: buildStoryPrompt(chapter, {
               rejected: options?.rejected,
               guessedSex: options?.guessedSex,
+              wroteAnEnding: options?.wroteAnEnding,
             }),
             thumbnails: chapter.thumbnails,
+            imageLabels: storyImageLabels(chapter),
             systemInstruction: storySystemPrompt({ stillHere: chapter.stillHere }),
             responseSchema: RESPONSE_SCHEMA,
             // Higher than a factual task wants: the same album should not
             // produce the same sentence shapes chapter after chapter.
             temperature: 0.9,
-            // Copy is ~150 tokens, and the pages with a line each a few
-            // hundred more; the cap leaves room for a little thinking on top.
-            maxOutputTokens: 1600,
+            // Copy is ~150 tokens, the pages with a line each a few hundred
+            // more, and a page of two now gets a sentence for its second
+            // photograph too. Measured at 200–400 tokens for a whole chapter
+            // before the notes; the cap leaves room for the notes, a closing
+            // line and a little thinking on top.
+            maxOutputTokens: 3000,
             signal,
             onUsage: options?.onUsage,
           })).text,
@@ -323,6 +358,19 @@ export function createGeminiProvider(): StoryProvider {
       return { ...profile, coverIndex: kept[profile.coverIndex]! };
     },
   };
+}
+
+/**
+ * The label in front of each picture in a chapter call: the opening
+ * photograph, then each attached photograph by the number the page plan uses.
+ * Without the numbers a model shown several pictures counts them itself, and
+ * a line about the third picture lands on the page holding the fourth.
+ */
+export function storyImageLabels(chapter: StoryRequest): string[] {
+  const numbers = picturedNumbers(chapter);
+  return chapter.thumbnails.map((_, index) =>
+    index === 0 ? "Opening photograph:" : numbers[index - 1] ? `Photograph ${numbers[index - 1]}:` : "",
+  );
 }
 
 /** A 400 about the thinking config: this model does not take that setting. */

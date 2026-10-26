@@ -64,6 +64,8 @@ export type GenerateOptions = {
    * said which, so the second attempt is told so in as many words.
    */
   guessedSex?: boolean;
+  /** The refused draft spoke of an ending in a book whose pet is alive or may be. */
+  wroteAnEnding?: boolean;
   /**
    * This call is already a second attempt, so the provider should not spend
    * a retry of its own on top of it.
@@ -91,10 +93,13 @@ export const ChapterStorySchema = z.object({
       z.object({
         photos: z.array(z.number().int().nonnegative().max(500)).max(50),
         caption: z.string().max(300).optional(),
+        note: z.string().max(600).optional(),
       }),
     )
     .max(50)
     .optional(),
+  /** The closing page's line, asked for with the last chapter only. */
+  closingLine: z.string().max(300).optional(),
   /**
    * Where the chapter mostly happened. Read as anything here and checked
    * against `SCENE_IDS` afterwards (`sceneFrom`), so a model that answers
@@ -142,19 +147,36 @@ export function parseStoryDraft(raw: string, providerId: string): StoryDraft {
   // close to the lens" — is dropped here, and the page keeps the month its
   // photographs were taken instead. The blurb gets another attempt because a
   // paragraph is worth one; a single line is not.
-  const pages = parsed.data.pages?.map((page) =>
-    page.caption && mentionsTheCamera(page.caption)
-      ? { photos: page.photos }
-      : page,
-  );
+  // A page's note is held to the same rule, and so is the closing line. Empty
+  // strings — which is how a model says "nothing here" in a required field —
+  // are dropped too, so an absent line is always absent rather than "".
+  const pages = parsed.data.pages?.map((page) => {
+    const caption = keptLine(page.caption);
+    const note = keptLine(page.note);
+    return {
+      photos: page.photos,
+      ...(caption ? { caption } : {}),
+      ...(note ? { note } : {}),
+    };
+  });
+  const closingLine = keptLine(parsed.data.closingLine);
 
-  const { scene: rawScene, ...rest } = parsed.data;
+  const { scene: rawScene, closingLine: _closing, ...rest } = parsed.data;
+  void _closing;
   const scene = sceneFrom(rawScene);
   return {
     ...rest,
     ...(pages ? { pages } : {}),
     ...(scene ? { scene } : {}),
+    ...(closingLine ? { closingLine } : {}),
   };
+}
+
+/** A written line, trimmed, or nothing when it is empty or about the camera. */
+function keptLine(line: string | undefined): string | undefined {
+  const text = line?.trim();
+  if (!text || mentionsTheCamera(text)) return undefined;
+  return text;
 }
 
 const HEX = z.string().regex(/^#?[0-9a-fA-F]{6}$/).transform((value) =>

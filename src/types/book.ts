@@ -126,7 +126,19 @@ export type PlannedPage = {
    * losing that coin toss is the one case where it matters which.
    */
   spotlight?: boolean;
+  /**
+   * Lines written about single photographs on the page, each anchored to the
+   * photograph it is about — on a page of two, the second one's sentence.
+   *
+   * A layout that gives each photograph its own words prints a line beside
+   * the photograph it names, wherever the layout puts it, and nowhere else:
+   * a line whose photograph has left the page simply goes with it.
+   */
+  notes?: PhotoNote[];
 };
+
+/** A line written about one photograph, by id. */
+export type PhotoNote = { photo: string; text: string };
 
 /**
  * The photo-page layouts every design offers (see `lib/book/layouts`).
@@ -193,11 +205,16 @@ export type BookPage = {
   /** Which of its chapter's photo pages this is, from 0 — photo pages only. */
   chapterPageIndex?: number;
   /**
-   * The owner's words for this page, one per note slot in its layout, carried
-   * over from the chapter so a design never has to go looking for them. Null
-   * where they wrote nothing and the page falls back to its caption.
+   * The words for each note slot in this page's layout, carried over from the
+   * chapter so a design never has to go looking for them: the owner's own
+   * where they wrote some, otherwise the line written for the photograph in
+   * that slot when the chapter was written (`PlannedPage.notes`). Null where
+   * there is neither, and the slot falls back to the caption or its date.
+   * `aiNotes` marks which entries are written-for-you rather than the owner's.
    */
   notes?: (string | null)[];
+  /** True at each slot of `notes` that holds a written-for-you line, not the owner's words. */
+  aiNotes?: boolean[];
   /** The line the book wrote about this page, under anything the owner wrote. */
   caption?: string;
 };
@@ -305,6 +322,12 @@ export type BookMeta = {
    * one look at their photos before the chapters were written.
    */
   petProfile?: PetProfile;
+  /**
+   * A line for the closing page, written with the book's last chapter, about
+   * this animal and in the book's own tense. Absent until then, and for books
+   * written before it existed; the closing page then prints its standing line.
+   */
+  closingLine?: string;
   /**
    * Which of `petProfile.palettes` the book uses: 0 by default, -1 for the
    * classic ourTailTales colors.

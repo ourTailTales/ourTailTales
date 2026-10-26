@@ -61,8 +61,9 @@ describe("the Gemini provider's cost settings", () => {
     expect(request.model).toBe("gemini-flash-lite-latest");
     expect(request.config.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.MINIMAL });
     expect(request.config.mediaResolution).toBe(MediaResolution.MEDIA_RESOLUTION_LOW);
-    // Copy, the page grouping and a line for each page; still a cap.
-    expect(request.config.maxOutputTokens).toBeLessThanOrEqual(1600);
+    // Copy, the page grouping, a line for each page and a note for each page
+    // of two; still a cap.
+    expect(request.config.maxOutputTokens).toBeLessThanOrEqual(3000);
     expect(usage).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "chapter", inputTokens: 1200, outputTokens: 90, images: 1 }),
     );
@@ -207,5 +208,59 @@ describe("the Gemini chapter call's scene", () => {
     const draft = await createGeminiProvider().generateStory(chapter);
     expect(draft.title).toBe("The Lawn Was His");
     expect(draft).not.toHaveProperty("scene");
+  });
+});
+
+describe("the Gemini chapter call's pictures", () => {
+  beforeEach(() => {
+    generateContent.mockReset();
+    process.env.GEMINI_API_KEY = "test";
+  });
+
+  const image = "data:image/webp;base64,AAAA";
+  const photos = [1, 2, 3].map((i) => ({ i, orientation: "landscape" as const }));
+
+  it("labels the opener and every page picture with its photograph number", async () => {
+    generateContent.mockResolvedValue(reply(story));
+    await createGeminiProvider().generateStory({
+      ...chapter,
+      photos,
+      thumbnails: [image, image, image, image],
+      pictured: [1, 2, 3],
+    });
+    const parts = generateContent.mock.calls[0]![0].contents[0].parts as { text?: string }[];
+    const labels = parts.filter((part) => part.text && part.text.length < 40).map((part) => part.text);
+    expect(labels).toEqual(["Opening photograph:", "Photograph 1:", "Photograph 2:", "Photograph 3:"]);
+  });
+
+  it("keeps each label on its own picture when one is refused on the way out", async () => {
+    generateContent.mockResolvedValue(reply(story));
+    await createGeminiProvider().generateStory({
+      ...chapter,
+      photos,
+      thumbnails: [image, "not a picture", image, image],
+      pictured: [1, 2, 3],
+    });
+    const parts = generateContent.mock.calls[0]![0].contents[0].parts as { text?: string }[];
+    const labels = parts.filter((part) => part.text && part.text.length < 40).map((part) => part.text);
+    expect(labels).toEqual(["Opening photograph:", "Photograph 2:", "Photograph 3:"]);
+  });
+
+  it("asks for a note on each page and a closing line, and returns them", async () => {
+    generateContent.mockResolvedValue(
+      reply(
+        JSON.stringify({
+          ...JSON.parse(story),
+          pages: [{ photos: [1, 2], caption: "Hat on", note: "Rocket has eaten the decorations." }],
+          closingLine: "Rocket, first to every door",
+        }),
+      ),
+    );
+    const draft = await createGeminiProvider().generateStory(chapter);
+    const schema = generateContent.mock.calls[0]![0].config.responseSchema;
+    expect(schema.properties.pages.items.required).toContain("note");
+    expect(schema.properties).toHaveProperty("closingLine");
+    expect(draft.pages![0]!.note).toBe("Rocket has eaten the decorations.");
+    expect(draft.closingLine).toBe("Rocket, first to every door");
   });
 });

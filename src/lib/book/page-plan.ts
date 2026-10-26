@@ -4,7 +4,7 @@ import {
   MAX_STORY_PAGES_PER_CHAPTER,
   MIN_STORY_PAGES_PER_CHAPTER,
 } from "@/lib/pricing";
-import type { PlannedPage } from "@/types/book";
+import type { PhotoNote, PlannedPage } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
 /**
@@ -384,7 +384,7 @@ function kmBetween(a: PlannablePhoto, b: PlannablePhoto): number {
  */
 export function planFromIndexes(
   photoIds: readonly string[],
-  planned: readonly { photos?: readonly number[]; caption?: string }[] | undefined,
+  planned: readonly { photos?: readonly number[]; caption?: string; note?: string }[] | undefined,
   /** The photographs the writer was shown, so their pages can print its line. */
   spotlightIds: readonly string[] = [],
 ): PlannedPage[] | null {
@@ -405,9 +405,16 @@ export function planFromIndexes(
       photos.push(photoIds[index]!);
     }
     if (photos.length > 0) {
+      // The note was written about the second photograph of a page of two,
+      // and is anchored to it by id: wherever that photograph is printed,
+      // the line goes with it, and nowhere else.
+      const note = group.note?.trim();
       pages.push({
         photos,
         ...withCaption({ ...group, spotlight: photos.some((id) => shown.has(id)) }, photos),
+        ...(note && photos.length === 2
+          ? { notes: [{ photo: photos[1]!, text: note.slice(0, MAX_PHOTO_NOTE_LENGTH) }] }
+          : {}),
       });
     }
   }
@@ -483,6 +490,20 @@ function withCaption(
 
 /** The most a written-for-you caption may run to. Past this it is a paragraph. */
 export const MAX_CAPTION_LENGTH = 120;
+
+/** The most a written-for-you note may run to: the length an owner's own note may (`MAX_NOTE_LENGTH`). */
+export const MAX_PHOTO_NOTE_LENGTH = 220;
+
+/** A page's notes, kept only for the photographs it still holds. */
+function notesOn(
+  notes: readonly PhotoNote[] | undefined,
+  photos: readonly string[],
+): Pick<PlannedPage, "notes"> {
+  const kept = (notes ?? []).filter(
+    (note) => note && typeof note.text === "string" && note.text.trim() && photos.includes(note.photo),
+  );
+  return kept.length > 0 ? { notes: kept.map((note) => ({ photo: note.photo, text: note.text })) } : {};
+}
 
 /**
  * A chapter's pages, ready to print: the photographs on each one and the line
@@ -582,6 +603,9 @@ export function fitPlanToPages(
     while (page.photos.length > room) pushDown(index + 1, page.photos.pop()!);
   }
 
+  // A note travels with its own photograph rather than with the page: a
+  // photograph that has moved onto the next page takes its line with it.
+  const notes = plan.flatMap((page) => page.notes ?? []);
   return {
     pages: pages.map((page) => ({
       photos: page.photos,
@@ -592,6 +616,7 @@ export function fitPlanToPages(
             ...(page.spotlight ? { spotlight: true } : {}),
           }
         : {}),
+      ...notesOn(notes, page.photos),
     })),
     leftover,
   };
@@ -643,9 +668,11 @@ export function reconcilePlan(
       // Anchored on the page as it was stored, not on what survived the
       // filter: a line written about four photographs is still a line about
       // four photographs after two of them leave the chapter.
+      const photos = kept.slice(0, MAX_PHOTOS_PER_PAGE);
       pages.push({
-        photos: kept.slice(0, MAX_PHOTOS_PER_PAGE),
+        photos,
         ...withCaption(page, page.photos ?? []),
+        ...notesOn(page.notes, photos),
       });
     }
   }
@@ -710,9 +737,12 @@ function reconcile(
     // thing, not two. It keeps its own photographs with it, so a merge that
     // buries them under a second group's is caught before it is printed.
     const keeper = left.caption ? left : right;
+    const photos = [...left.photos, ...right.photos];
     pages.splice(bestAt, 2, {
-      photos: [...left.photos, ...right.photos],
+      photos,
       ...withCaption(keeper, keeper.photos),
+      // Each note is about one photograph, so both pages' notes survive.
+      ...notesOn([...(left.notes ?? []), ...(right.notes ?? [])], photos),
     });
   }
 

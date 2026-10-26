@@ -682,9 +682,18 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
           aiError: undefined,
         };
       });
+      // The closing page's line comes with the book's last chapter. Taken only
+      // while that chapter is still the last one — a book made longer since
+      // the request went out has a different last chapter, whose own line is
+      // the one that belongs there.
+      const last = chapters.at(-1);
+      const closingLine = story.closingLine?.trim();
+      const meta =
+        closingLine && last?.id === chapterId ? { ...state.meta, closingLine } : state.meta;
       return {
         chapters,
-        pages: paginateBook(state.meta, chapters, photoFactsOf(state.photos)),
+        meta,
+        pages: paginateBook(meta, chapters, photoFactsOf(state.photos)),
       };
     }),
 

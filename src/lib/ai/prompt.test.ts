@@ -7,7 +7,9 @@ import {
   guessesTheSex,
   mentionsTheCamera,
   ownerPronoun,
+  picturedNumbers,
   soundsLikeACaption,
+  speaksOfAnEnding,
   storySystemPrompt,
 } from "@/lib/ai/prompt";
 import { matchedExample, matchedExampleInOpening, normalizeLine } from "@/lib/story/guard";
@@ -162,7 +164,7 @@ describe("the pet profile in the chapter prompt", () => {
 
   it("asks for the weeks rather than the one photograph beside them", () => {
     expect(buildStoryPrompt(chapterOf())).toContain(
-      "introduction to these weeks — what they were, not what one photograph shows",
+      "introduction to these weeks — what they were about, not what one photograph shows and not the weather turning",
     );
   });
 
@@ -255,13 +257,19 @@ describe("cohesion and the shape of the story", () => {
     expect(prompt).toContain("25 to 40 words");
   });
 
-  it("makes the weeks the subject and the opening photograph only a limit", () => {
+  it("makes what the weeks were about the subject, read from all their pictures together", () => {
     const prompt = storySystemPrompt({ stillHere: true });
     expect(prompt).toContain("Write the period, not a photograph");
     expect(prompt).toContain("The opening photograph");
-    expect(prompt).toContain("the only one printed beside your words");
-    expect(prompt).toContain("a limit, not a subject");
-    expect(prompt).toContain("It is not what you are writing about");
+    expect(prompt).toContain("Read them together, the way the owner will turn the pages");
+    expect(prompt).toContain("never walk through the pictures one by one");
+    expect(prompt).toContain("never describe a single one of them in detail");
+  });
+
+  it("refuses the paragraph that is only the seasons turning", () => {
+    const prompt = storySystemPrompt();
+    expect(prompt).toContain("Seasons and the city are not a subject");
+    expect(prompt).toContain("never a calendar label");
   });
 
   it("refuses to let the paragraph be the opening photograph written out", () => {
@@ -280,7 +288,7 @@ describe("cohesion and the shape of the story", () => {
 
   it("tells the caller which attached thumbnail is the opening photograph", () => {
     const prompt = buildStoryPrompt(chapterOf({ thumbnails: ["a", "b", "c"] }));
-    expect(prompt).toContain("The first is the opening photograph");
+    expect(prompt).toContain('The first, labelled "Opening photograph", is printed beside what you write');
   });
 
   it("bans decorated nouns in both the introduction and the page captions", () => {
@@ -421,7 +429,7 @@ describe("the prompts' own examples", () => {
     expect(rest.match(/\b(1[89]|20)\d{2}\b/g)).toBeNull();
     expect(rest).not.toMatch(/\be\.g\./);
     expect(storySystemPrompt()).toContain(
-      "a season and a year, or a month and a year, taken from this period's own dates",
+      "a season and a year, a month and a year, or a range of either, taken from this period's own dates",
     );
   });
 
@@ -464,6 +472,14 @@ const FORBIDDEN_WORDING = [
   "always remembered",
   "the blanket",
   "the pillow",
+  // The season paragraph every chapter of a one-city album came back as.
+  "autumn gave way to winter across the city",
+  "the months rolled past",
+  "the months",
+  // People are never identified, by name or by role.
+  "the President",
+  "the vet",
+  "…ending",
 ];
 
 describe("only what can be seen", () => {
@@ -489,7 +505,8 @@ describe("only what can be seen", () => {
       }),
     );
     expect(prompt).toContain("blue harness");
-    expect(prompt).toContain("Mention one only if you can see it for yourself");
+    expect(prompt).toContain("This is not evidence about any page");
+    expect(prompt).toContain("mention one only where you can see it for yourself");
   });
 
   it("has the profile step return empty lists when nothing is visible", () => {
@@ -725,5 +742,131 @@ describe("the chapter's scene", () => {
 
   it("is asked for again in the chapter's own request", () => {
     expect(buildStoryPrompt(chapterOf())).toContain("Then give the scene");
+  });
+});
+
+describe("a chapter whose every page the writer can see", () => {
+  const photos = [1, 2, 3, 4].map((i) => ({ i, on: "2010-02-10", orientation: "landscape" as const }));
+  const seeing = chapterOf({ photos, thumbnails: ["o", "a", "b", "c", "d"], pictured: [1, 2, 3, 4] });
+
+  it("names the pictures by the numbers the page plan uses", () => {
+    expect(picturedNumbers(seeing)).toEqual([1, 2, 3, 4]);
+    const prompt = buildStoryPrompt(seeing);
+    expect(prompt).toContain('labelled "Photograph N"');
+    expect(prompt).toContain("every photograph in the chapter");
+    expect(prompt).toContain("Photograph 3: 2010-02-10, landscape (attached)");
+    expect(prompt).toContain("Every one of them is attached, labelled with its number");
+  });
+
+  it("still reads a page cached from before, which attached its few best", () => {
+    const old = chapterOf({ photos, thumbnails: ["o", "a"], spotlight: [3] });
+    expect(picturedNumbers(old)).toEqual([3]);
+    const prompt = buildStoryPrompt(old);
+    expect(prompt).toContain("Photograph 3: 2010-02-10, landscape (attached)");
+    expect(prompt).toContain("Photograph 2: 2010-02-10, landscape\n");
+    expect(prompt).toContain("a page holding none keeps to its dates, its season and its place");
+  });
+
+  it("labels nothing when the numbers do not match the pictures one for one", () => {
+    expect(picturedNumbers(chapterOf({ photos, thumbnails: ["o", "a"], pictured: [1, 2] }))).toEqual([]);
+    expect(picturedNumbers(chapterOf({ photos, thumbnails: ["o", "a"], pictured: [9] }))).toEqual([]);
+    expect(buildStoryPrompt(chapterOf({ photos, thumbnails: ["o", "a"], pictured: [9] }))).toContain(
+      "None of them is attached as a picture",
+    );
+  });
+
+  it("captions each page from its own pictures, and writes a note for the second of a pair", () => {
+    const system = storySystemPrompt();
+    expect(system).toContain("A line belongs under the pictures it is about");
+    expect(system).toContain("The note, on a page of exactly two photographs");
+    expect(system).toContain("the caption beside the first, and the note beside the second");
+    expect(system).toContain("is not on this one unless you can see it here");
+  });
+
+  it("never identifies a person", () => {
+    expect(storySystemPrompt()).toContain("never identify anyone by a job, a title or a role");
+  });
+});
+
+describe("the book around a chapter", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "Mar–Aug 2009", places: ["Washington"], photos: 15, title: "Small Feet, Long Halls", opening: "Everything was new." },
+      { n: 2, dates: "Oct 2009 – Dec 2010", photos: 19, gapDays: 47 },
+      { n: 3, dates: "Sep 2011 – Sep 2012", photos: 15, gapDays: 273 },
+    ],
+  };
+
+  it("lists every chapter, marks this one, and quotes the ones already written", () => {
+    const prompt = buildStoryPrompt(chapterOf({ chapterNumber: 3, chapterCount: 3, book }));
+    expect(prompt).toContain("The whole book, in order");
+    expect(prompt).toContain('1. Mar–Aug 2009 · Washington · 15 photos · "Small Feet, Long Halls" · opens: "Everything was new."');
+    expect(prompt).toContain("▶ 3. Sep 2011 – Sep 2012 · 15 photos · after 9 months with no photographs · (this chapter)");
+    expect(prompt).toContain("different words and a different shape from every title and opening above");
+    expect(storySystemPrompt()).toContain("One book, not separate chapters");
+  });
+
+  it("says nothing about a book of one chapter", () => {
+    expect(buildStoryPrompt(chapterOf({ book: { chapters: [book.chapters[0]!] } }))).not.toContain(
+      "The whole book",
+    );
+  });
+});
+
+describe("the last chapter, in each of the book's tenses", () => {
+  const last = { chapterNumber: 5, chapterCount: 5, petName: "Biscuit" };
+
+  it("is where the story has got to in a living book, and asks for a present-tense closing line", () => {
+    const prompt = buildStoryPrompt(chapterOf({ ...last, stillHere: true }));
+    expect(prompt).toContain("where the story has got to so far, not an ending");
+    expect(prompt).toContain('write "closingLine"');
+    expect(prompt).toContain("the story is still going");
+  });
+
+  it("is the last stretch of a life in a memorial, never announced", () => {
+    const prompt = buildStoryPrompt(chapterOf({ ...last, stillHere: false }));
+    expect(prompt).toContain("the last stretch of their life that the album holds");
+    expect(prompt).toContain("A line of love for Biscuit, in the past tense");
+  });
+
+  it("is neither an ending nor a 'still' when nobody said", () => {
+    const prompt = buildStoryPrompt(chapterOf(last));
+    expect(prompt).toContain("the most recent part of the album, not an ending");
+    expect(prompt).toContain("true whether or not they are still here");
+  });
+
+  it("asks no other chapter for a closing line", () => {
+    expect(buildStoryPrompt(chapterOf({ chapterNumber: 2, chapterCount: 5 }))).not.toContain("closingLine");
+  });
+
+  it("names the reason when a draft wrote an ending", () => {
+    expect(buildStoryPrompt(chapterOf(last), { wroteAnEnding: true })).toContain(
+      "The last draft wrote about an ending",
+    );
+  });
+});
+
+describe("speaksOfAnEnding", () => {
+  it("catches the title the last chapter of an unknown book got", () => {
+    expect(speaksOfAnEnding("Years Here Ending", undefined)).toBe(true);
+    expect(speaksOfAnEnding("These final years moved steadily", true)).toBe(true);
+    expect(speaksOfAnEnding("He passed away in the spring", undefined)).toBe(true);
+  });
+
+  it("refuses a goodbye in every book, and lets a memorial speak of its last years", () => {
+    expect(speaksOfAnEnding("A last goodbye", false)).toBe(true);
+    expect(speaksOfAnEnding("The final years", false)).toBe(false);
+  });
+
+  it("leaves seasons, walks and weekends alone", () => {
+    for (const line of [
+      "The last week of June",
+      "At the end of the garden",
+      "A never-ending supply of sticks",
+      "Weekends at the lake",
+      "Always loved the snow",
+    ]) {
+      expect(speaksOfAnEnding(line, true), line).toBe(false);
+    }
   });
 });

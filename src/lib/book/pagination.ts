@@ -9,6 +9,7 @@ import {
   maxPhotosOnPage,
 } from "@/lib/book/layouts";
 import {
+  MAX_PHOTO_NOTE_LENGTH,
   MAX_PHOTO_PAGES,
   fitPlanToPages,
   planPages,
@@ -22,6 +23,7 @@ import type {
   Chapter,
   LayoutId,
   PhotoLayoutId,
+  PhotoNote,
   PlannedPage,
 } from "@/types/book";
 import type { Orientation } from "@/types/photo";
@@ -83,7 +85,8 @@ export function paginateBook(
   // Carried across chapters, not reset with each one: a book whose every
   // chapter opens with the same three layouts is the same template twice.
   const recent: LayoutId[] = [];
-  let photoPages = 0;
+  /** Pages so far that had a line written for them: the alternation counts these. */
+  let wordPages = 0;
 
   for (const chapter of chapters) {
     const hero = chapter.heroPhotoId ?? chapter.photoIds[0] ?? null;
@@ -104,6 +107,11 @@ export function paginateBook(
     // regroups them: a page prints the group it was given, which is why the
     // line on it can only ever be the one written about those photographs.
     const { pages: planned } = layOutChapter(chapter, body, chosen, photos);
+    // Whether this chapter's pages were written for at all. One that was not
+    // (written before captions existed, or by a writer that failed) keeps the
+    // old rhythm, where a page with no line prints its date in the room kept
+    // for words.
+    const chapterHasLines = planned.some((page) => Boolean(page.caption));
 
     for (let index = 0; index < planned.length; index += 1) {
       const slice = planned[index]!.photos;
@@ -121,16 +129,21 @@ export function paginateBook(
               {
                 recent,
                 seed: pageId,
-                // A page holding one of the photographs the writer actually
-                // saw carries a line about the animal rather than about the
-                // month, and asks for room to print it wherever it falls.
-                wantsWords: wantsWords(photoPages) || planned[index]!.spotlight === true,
+                // Every other page keeps room for words, and a page holding
+                // one of the chapter's best photographs keeps it wherever it
+                // falls — counted among the pages that have words to print.
+                // Counted among all of them, the room was as often kept on a
+                // page with no line, which prints its date large, while the
+                // page beside it, which had a line, got none.
+                wantsWords:
+                  wordEligible(planned[index]!, chapterHasLines) &&
+                  (wantsWords(wordPages) || planned[index]!.spotlight === true),
               },
             );
 
       recent.push(layoutId);
       if (recent.length > RECENT_MEMORY) recent.shift();
-      photoPages += 1;
+      if (wordEligible(planned[index]!, chapterHasLines)) wordPages += 1;
 
       const ordered =
         slice.length > 1
@@ -143,12 +156,18 @@ export function paginateBook(
             )
           : slice;
 
-      const pageNotes = notesForPage(notes[index], layoutNoteCount(layoutId));
       // The line written about exactly these photographs when the chapter was
       // written — it came off the same planned page they did. Printed only
       // where the page's layout keeps room for words, and only where the owner
       // has not written something of their own.
       const caption = planned[index]!.caption;
+      const { notes: pageNotes, written } = notesForPage(
+        notes[index],
+        layoutNoteCount(layoutId),
+        ordered,
+        planned[index]!.notes,
+        caption,
+      );
 
       push({
         id: pageId,
@@ -159,6 +178,7 @@ export function paginateBook(
         chapterIndex: chapter.index,
         chapterPageIndex: index,
         ...(pageNotes ? { notes: pageNotes } : {}),
+        ...(written ? { aiNotes: written } : {}),
         ...(caption ? { caption } : {}),
       });
     }
@@ -185,23 +205,28 @@ export function paginateBook(
 }
 
 /**
- * Pages the book means to give room for words: every other one, plus any
- * page the chapter marked (see `PlannedPage.spotlight`).
+ * Pages the book means to give room for words: every other one of the pages
+ * that have words to print, plus any page the chapter marked (see
+ * `PlannedPage.spotlight`).
  *
- * Every page has a line written for it when the chapter is written, so the
- * question is only how often a page's layout makes room to print it. Every
- * other page reads like an album somebody wrote in; every page reads like a
- * diary, and none like a catalogue.
+ * The question is only how often a page's layout makes room to print the
+ * line written for it. Every other page reads like an album somebody wrote
+ * in; every page reads like a diary, and none like a catalogue.
  */
-function wantsWords(photoPagesSoFar: number): boolean {
-  return photoPagesSoFar % 2 === 1;
+function wantsWords(wordPagesSoFar: number): boolean {
+  return wordPagesSoFar % 2 === 1;
+}
+
+/** A page that counts towards the every-other-page rhythm of words. */
+function wordEligible(page: PlannedPage, chapterHasLines: boolean): boolean {
+  return Boolean(page.caption) || !chapterHasLines;
 }
 
 /** How many layout choices back the book remembers when reaching for variety. */
 const RECENT_MEMORY = 8;
 
 /** The most a note can run to. Longer than this stops being a caption. */
-export const MAX_NOTE_LENGTH = 220;
+export const MAX_NOTE_LENGTH = MAX_PHOTO_NOTE_LENGTH;
 
 /** A chapter's chosen layouts, one entry per photo page, unknown ids dropped. */
 export function chapterPageLayouts(chapter: Pick<Chapter, "pageLayouts">): (PhotoLayoutId | null)[] {
@@ -222,20 +247,67 @@ export function chapterPageNotes(
 }
 
 /**
- * The notes a page carries, trimmed to what its layout has room for. Returns
- * null when the owner has written nothing — the design then falls back to
- * what the book already knows about the page rather than printing a blank.
+ * The notes a page carries, one per slot its layout has room for.
+ *
+ * The owner's own words first, always. Where they wrote nothing, a slot that
+ * belongs to one photograph — on a page of two, each photograph has its own —
+ * takes the line written about that photograph when the chapter was written
+ * (`PlannedPage.notes`), so the second photograph of a pair is no longer left
+ * with only its month. The first slot is left to the page's caption, which
+ * the design prints there already, unless that slot's photograph has a line
+ * of its own and the caption is printed nowhere else.
+ *
+ * `written` marks the slots holding a written-for-you line rather than the
+ * owner's. Both are null when there is nothing to say: the design then falls
+ * back to what the book already knows about the page rather than a blank.
  */
 function notesForPage(
-  written: (string | null)[] | null,
+  owners: (string | null)[] | null,
   slots: number,
-): (string | null)[] | null {
-  if (slots === 0 || !written) return null;
-  const notes = Array.from({ length: slots }, (_, index) => {
-    const text = written[index];
+  photoIds: readonly string[],
+  lines: readonly PhotoNote[] | undefined,
+  caption: string | undefined,
+): { notes: (string | null)[] | null; written: boolean[] | null } {
+  if (slots === 0) return { notes: null, written: null };
+  const own = (index: number): string | null => {
+    const text = owners?.[index];
     return typeof text === "string" && text.trim() ? text.trim() : null;
+  };
+  // A slot speaks for one photograph only when the layout gives each its own.
+  const lineFor = (index: number): string | null => {
+    const photo = slots === photoIds.length ? photoIds[index] : undefined;
+    const text = photo ? lines?.find((entry) => entry.photo === photo)?.text.trim() : undefined;
+    return text ? text.slice(0, MAX_NOTE_LENGTH) : null;
+  };
+  // The layout may seat the pair the other way round from how they were
+  // planned. Then the photograph with its own line sits in the first slot,
+  // and the caption, written about the other one, goes to the other slot
+  // with it rather than staying beside the wrong picture.
+  const swapped = Boolean(caption) && slots === 2 && lineFor(0) !== null && !own(0);
+
+  const written: boolean[] = [];
+  const notes = Array.from({ length: slots }, (_, index) => {
+    const mine = own(index);
+    if (mine) {
+      written.push(false);
+      return mine;
+    }
+    const line = lineFor(index);
+    // The first slot already prints the caption; a photograph's own line goes
+    // there only on a page with no caption, or with the caption moved over.
+    if (line && (index > 0 || !caption || swapped)) {
+      written.push(true);
+      return line;
+    }
+    if (swapped && index === 1 && caption) {
+      written.push(true);
+      return caption;
+    }
+    written.push(false);
+    return null;
   });
-  return notes.some((note) => note !== null) ? notes : null;
+  if (!notes.some((note) => note !== null)) return { notes: null, written: null };
+  return { notes, written: written.some(Boolean) ? written : null };
 }
 
 /** One of a chapter's pages gains, changes or loses a written note. */

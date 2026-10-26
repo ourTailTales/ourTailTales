@@ -306,6 +306,53 @@ describe("a chapter's story arriving", () => {
   });
 });
 
+describe("the closing page's line", () => {
+  beforeEach(() => {
+    const photos = outings();
+    const chapters = proposeChapters(photos, 5);
+    useOurTailTalesStore.setState({
+      photos,
+      chapters,
+      meta: { ...useOurTailTalesStore.getState().meta, closingLine: undefined },
+    });
+  });
+
+  it("is taken from the book's last chapter", () => {
+    const last = useOurTailTalesStore.getState().chapters.at(-1)!;
+    useOurTailTalesStore.getState().applyChapterStory(last.id, {
+      title: "T",
+      dateLabel: "",
+      blurb: "",
+      closingLine: "First to every door, still",
+    });
+    expect(useOurTailTalesStore.getState().meta.closingLine).toBe("First to every door, still");
+  });
+
+  it("is ignored from any other chapter, which was never asked for one", () => {
+    const first = useOurTailTalesStore.getState().chapters[0]!;
+    useOurTailTalesStore.getState().applyChapterStory(first.id, {
+      title: "T",
+      dateLabel: "",
+      blurb: "",
+      closingLine: "Not the last chapter's line",
+    });
+    expect(useOurTailTalesStore.getState().meta.closingLine).toBeUndefined();
+  });
+
+  it("carries a page's note onto the page plan, anchored to its photograph", () => {
+    const chapter = useOurTailTalesStore.getState().chapters[0]!;
+    useOurTailTalesStore.getState().applyChapterStory(chapter.id, {
+      title: "T",
+      dateLabel: "",
+      blurb: "",
+      pages: [{ photos: [1, 2], caption: "Hat on", note: "The decorations did not survive." }],
+    });
+    const plan = useOurTailTalesStore.getState().chapters[0]!.pagePlan!;
+    const withNote = plan.find((page) => page.notes?.length);
+    expect(withNote?.notes).toEqual([{ photo: withNote!.photos[1], text: "The decorations did not survive." }]);
+  });
+});
+
 describe("the profile's cover pick", () => {
   const profile = (coverIndex?: number) => ({
     appearance: "a golden dog",

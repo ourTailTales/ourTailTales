@@ -16,6 +16,7 @@ import {
   normalizeLine,
   sameLine,
   supportedDateLabel,
+  tidyDateLabel,
 } from "@/lib/story/guard";
 import * as lines from "@/lib/story/lines";
 import { withoutUsedCaptions } from "@/lib/story/lines";
@@ -634,5 +635,138 @@ describe("the chapter's scene through the guard", () => {
   it("is never invented when neither draft has one", async () => {
     const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
     expect(await generateCheckedStory({ generateStory }, chapter)).not.toHaveProperty("scene");
+  });
+});
+
+describe("a page's note, for the second photograph of a pair", () => {
+  const withNote = (note: string, photos = [1, 2]): StoryDraft =>
+    draftOf({ pages: [{ photos, caption: "Hat on, eyes on the treats", note }] });
+
+  it("is kept when it is the page's own true sentence", () => {
+    const { draft, droppedNotes } = checkDraft(
+      withNote("Biscuit has found the one dry spot on the lawn and is not sharing it."),
+      chapter,
+    );
+    expect(draft.pages![0]!.note).toBe("Biscuit has found the one dry spot on the lawn and is not sharing it.");
+    expect(droppedNotes).toBe(0);
+  });
+
+  it("is held to every rule a caption is", () => {
+    for (const note of [
+      EXAMPLE_CAPTIONS.noseFirst,
+      "She has found the one dry spot on the lawn.",
+      "Right up against the lens again.",
+      "A last goodbye to the garden.",
+      // The page's own caption again is not a second line.
+      "Hat on, eyes on the treats",
+    ]) {
+      const { draft, droppedNotes } = checkDraft(withNote(note), chapter);
+      expect(draft.pages![0]!.note, note).toBeUndefined();
+      expect(droppedNotes, note).toBe(1);
+      // The caption is not taken down with it.
+      expect(draft.pages![0]!.caption).toBe("Hat on, eyes on the treats");
+    }
+  });
+
+  it("is dropped on a page that is not a pair, and when it runs past a note's length", () => {
+    expect(checkDraft(withNote("Ears up.", [1, 2, 3]), chapter).draft.pages![0]!.note).toBeUndefined();
+    expect(checkDraft(withNote("word ".repeat(60)), chapter).draft.pages![0]!.note).toBeUndefined();
+  });
+
+  it("is not a line another chapter already printed", () => {
+    const used = { ...chapter, alreadyUsed: { titles: [], captions: ["Ears up, nose in the wind."] } };
+    expect(checkDraft(withNote("Ears up, nose in the wind."), used).draft.pages![0]!.note).toBeUndefined();
+  });
+});
+
+describe("the closing page's line", () => {
+  it("is kept when it passes, and dropped when it guesses, says goodbye or copies an example", () => {
+    expect(checkDraft(draftOf({ closingLine: "Biscuit, first through every door" }), chapter).draft.closingLine).toBe(
+      "Biscuit, first through every door",
+    );
+    for (const line of [
+      "His spot by the door, always",
+      "Goodbye, sweet Biscuit",
+      EXAMPLE_TITLES.bigHouse,
+      "x".repeat(120),
+    ]) {
+      expect(checkDraft(draftOf({ closingLine: line }), chapter).draft, line).not.toHaveProperty("closingLine");
+    }
+  });
+
+  it("survives a retry from whichever draft wrote one", async () => {
+    const copied = draftOf({ title: EXAMPLE_TITLES.bigHouse, closingLine: "Biscuit, first through every door" });
+    const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(draft.closingLine).toBe("Biscuit, first through every door");
+  });
+});
+
+describe("an ending in a book whose pet is alive or may be", () => {
+  it("costs the title and is asked for again, saying why", async () => {
+    const ending = draftOf({ title: "Years Here Ending" });
+    const generateStory = vi.fn().mockResolvedValueOnce(ending).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2]).toMatchObject({ wroteAnEnding: true, isRetry: true });
+    expect(generateStory.mock.calls[1]![2].rejected).toContain("Years Here Ending");
+    expect(draft.title).toBe("Mud Up To The Elbows");
+  });
+
+  it("is caught in the introduction too, and never printed if the retry repeats it", async () => {
+    const ending = draftOf({ blurb: "These final years moved steadily through the city, and the paths grew familiar." });
+    const generateStory = vi.fn().mockResolvedValue(ending);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(draft.blurb).toBe("");
+  });
+
+  it("is allowed in a memorial, where only a goodbye is refused", () => {
+    const memorial = { ...chapter, stillHere: false };
+    const final = checkDraft(draftOf({ title: "The Final Years" }), memorial);
+    expect(final.titleEnding).toBe(false);
+    expect(checkDraft(draftOf({ title: "Goodbye, Old Friend" }), memorial).titleEnding).toBe(true);
+  });
+
+  it("leaves a true line about a season or a walk alone", () => {
+    for (const line of [
+      "The last week of June, mostly in the shade",
+      "At the end of a long walk, still pulling",
+      "A never-ending supply of sticks",
+    ]) {
+      expect(checkDraft(draftOf({ title: line }), chapter).titleEnding, line).toBe(false);
+    }
+  });
+
+  it("drops a caption that speaks of one", () => {
+    const { draft, droppedCaptions } = checkDraft(
+      draftOf({}, ["Pepper keeping watch through the final days"]),
+      chapter,
+    );
+    expect(draft.pages![0]).not.toHaveProperty("caption");
+    expect(droppedCaptions).toBe(1);
+  });
+});
+
+describe("a date label in the book's one style", () => {
+  it("writes every range the same way", () => {
+    expect(tidyDateLabel("March to August 2009")).toBe("March – August 2009");
+    expect(tidyDateLabel("October - December 2009")).toBe("October – December 2009");
+    expect(tidyDateLabel("March — August 2009")).toBe("March – August 2009");
+    expect(tidyDateLabel("2014 to 2017")).toBe("2014–2017");
+    expect(tidyDateLabel("2014-2017")).toBe("2014–2017");
+    expect(tidyDateLabel("September 2011 to September 2012")).toBe("September 2011 – September 2012");
+  });
+
+  it("leaves a single season or month, and a hyphenated word, alone", () => {
+    expect(tidyDateLabel("Winter 2010")).toBe("Winter 2010");
+    expect(tidyDateLabel("Mid-August 2013")).toBe("Mid-August 2013");
+  });
+
+  it("is applied to the label a draft comes back with", () => {
+    const label = checkDraft(draftOf({ dateLabel: "March to August 2019" }), {
+      ...chapter,
+      dateLabel: "2019",
+    }).draft.dateLabel;
+    expect(label).toBe("March – August 2019");
   });
 });
