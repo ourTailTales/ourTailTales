@@ -42,6 +42,13 @@ const NO_ALBUM_VIDEOS: AlbumVideoPreview[] = [];
 const AUTO_START_MS = 1200;
 
 /**
+ * How long "Biscuit's book is ready — 5 chapters, 28 pages" stays on the
+ * screen the book was made on before the reveal takes over: long enough to
+ * read, and no tap needed to move on.
+ */
+const READY_HOLD_MS = 1800;
+
+/**
  * Who and the album, then the book making itself, then the book.
  *
  * The flow used to stop four times before there was anything to look at: a
@@ -337,6 +344,20 @@ export function BookFlow({
       chaptersAlreadyWritten);
 
   const revealing = reading && funnelState !== "exporting" && (finishing || revealPending !== null);
+
+  // The book has just been written in front of them. Before the reveal, the
+  // screen they watched it on says so — every step ticked, the finished cover
+  // — and then moves on by itself. Only for the first reveal of a book that
+  // was just made: a book made longer goes straight back to its buy sheet.
+  const [readyHeld, setReadyHeld] = useState(false);
+  if (readyHeld && funnelState === "ai_generating") setReadyHeld(false);
+  const holdingReady =
+    revealing && revealPending === "first" && !finishing && !readyHeld && !nothingWritten;
+  useEffect(() => {
+    if (!holdingReady) return;
+    const timer = window.setTimeout(() => setReadyHeld(true), READY_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [holdingReady]);
   const closeReveal = (): void => {
     dismissReveal();
     if (finishing) onKeepEditing();
@@ -412,6 +433,22 @@ export function BookFlow({
                 onConfirm={onStartOver}
               />
             </div>
+          </>
+        ) : holdingReady ? (
+          // Shaped exactly like the branch below, so React keeps the same
+          // screen on and only its words and pages change.
+          <>
+            {notice ? <FlowNotice>{notice}</FlowNotice> : null}
+            <AssemblingBook
+              petName={petName}
+              chapters={chapters}
+              photos={photoMap}
+              writing={false}
+              ready
+              leadEmail={leadEmail}
+              onEmail={onEmail}
+              onStop={onStopStory}
+            />
           </>
         ) : revealing || (reading && finishing) ? (
           <div className="animate-fade-up">

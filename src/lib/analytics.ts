@@ -22,6 +22,9 @@ export type FunnelEvent =
   | "book_size_chosen"
   | "book_size_confirmed"
   | "story_generated"
+  // The screen the book is made on: seen, and how long it took to be ready.
+  | "book_build_viewed"
+  | "book_build_ready"
   | "book_created"
   | "sample_email_submitted"
   | "teaser_email_sent"

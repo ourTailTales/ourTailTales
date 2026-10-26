@@ -166,6 +166,42 @@ type State = {
    * (their words are kept), until they have read it. Not persisted.
    */
   editsNotice: string | null;
+  /** When each part of the current writing run happened. Not persisted. */
+  storyClock: StoryClock;
+};
+
+/**
+ * When each part of a writing run happened, for the screen that shows the
+ * book being made (`AssemblingBook`): which chapters the writer has actually
+ * picked up (as opposed to waiting their turn), which are being tried again,
+ * and how long the finished ones took, which is what an honest "about 20
+ * seconds left" is measured from.
+ *
+ * Recorded by the store's own actions, so nothing that drives the run has
+ * to know it is being watched. Reset whenever a run begins; never saved.
+ */
+export type StoryClock = {
+  /** When the run began, or null before the first one. */
+  startedAt: number | null;
+  /** When the profile look landed in this run, or null. */
+  profileAt: number | null;
+  /** When the writer last picked each chapter up, by chapter id. */
+  pickedUpAt: Record<string, number>;
+  /** How many times the writer has picked each chapter up: 2 is a retry. */
+  attempts: Record<string, number>;
+  /** When each chapter written in this run was finished. */
+  doneAt: Record<string, number>;
+  /** When each chapter last failed in this run. */
+  failedAt: Record<string, number>;
+};
+
+export const EMPTY_STORY_CLOCK: StoryClock = {
+  startedAt: null,
+  profileAt: null,
+  pickedUpAt: {},
+  attempts: {},
+  doneAt: {},
+  failedAt: {},
 };
 
 /**
@@ -540,6 +576,7 @@ const initialState: State = {
   revealPending: null,
   revealShown: false,
   editsNotice: null,
+  storyClock: EMPTY_STORY_CLOCK,
 };
 
 export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
@@ -699,6 +736,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
   beginStoryGeneration: () =>
     set((state) => ({
       funnelState: "ai_generating",
+      storyClock: { ...EMPTY_STORY_CLOCK, startedAt: Date.now() },
       chapters: state.chapters.map((chapter) => ({
         ...chapter,
         aiStatus: chapter.aiStatus === "done" ? "done" : "pending",
@@ -713,6 +751,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
           ? { ...chapter, aiStatus: status, aiError: error }
           : chapter,
       ),
+      storyClock: clockFor(state.storyClock, chapterId, status),
     })),
 
   applyChapterStory: (chapterId, story, spotlightIds = []) =>
@@ -759,6 +798,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         chapters,
         meta,
         pages: paginateBook(meta, chapters, photoFactsOf(state.photos)),
+        storyClock: clockFor(state.storyClock, chapterId, "done"),
       };
     }),
 
@@ -795,6 +835,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       };
       return {
         meta,
+        storyClock: { ...state.storyClock, profileAt: Date.now() },
         ...(chapters !== state.chapters ? { chapters } : {}),
         // The title page prints the cover photograph as well, so a new cover
         // is a new page list. Before there is a book there is none to build.
@@ -1501,6 +1542,36 @@ export function bookIsWritten(chapters: Chapter[]): boolean {
   return (
     chapters.length > 0 && chapters.every((chapter) => chapter.aiStatus === "done")
   );
+}
+
+/**
+ * The run's clock after a chapter changed status.
+ *
+ * Only an explicit "pending" counts as being picked up: the run marks every
+ * chapter pending as it begins (`beginStoryGeneration`), and then the writer
+ * marks each again as it actually starts on it, which is the moment worth
+ * timing from.
+ */
+export function clockFor(
+  clock: StoryClock,
+  chapterId: string,
+  status: Chapter["aiStatus"],
+  now = Date.now(),
+): StoryClock {
+  switch (status) {
+    case "pending":
+      return {
+        ...clock,
+        pickedUpAt: { ...clock.pickedUpAt, [chapterId]: now },
+        attempts: { ...clock.attempts, [chapterId]: (clock.attempts[chapterId] ?? 0) + 1 },
+      };
+    case "done":
+      return { ...clock, doneAt: { ...clock.doneAt, [chapterId]: now } };
+    case "error":
+      return { ...clock, failedAt: { ...clock.failedAt, [chapterId]: now } };
+    default:
+      return clock;
+  }
 }
 
 export function photoMapOf(photos: PhotoAsset[]): Map<string, PhotoAsset> {
