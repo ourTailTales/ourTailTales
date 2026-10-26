@@ -10,7 +10,9 @@ import {
   picturedNumbers,
   soundsLikeACaption,
   speaksOfAnEnding,
+  isFillerCaption,
   storySystemPrompt,
+  wornPhrases,
 } from "@/lib/ai/prompt";
 import { matchedExample, matchedExampleInOpening, normalizeLine } from "@/lib/story/guard";
 import type { StoryRequest } from "@/types/story";
@@ -244,9 +246,17 @@ describe("a paragraph that is the opening photograph written out", () => {
     }
   });
 
-  it("asks once more for an introduction that is only the seasons turning", () => {
-    expect(soundsLikeACaption("Heavy snow gave way to open lawns as the months moved on.")).toBe(true);
-    expect(soundsLikeACaption("The months rolled on through familiar hallways.")).toBe(true);
+  it("names the seasons turning and the filler every book has", () => {
+    expect(wornPhrases("Heavy snow gave way to open lawns as the months turned.")).toEqual([
+      "gave way to",
+      "as the months turned",
+    ]);
+    expect(wornPhrases("The months rolled on through familiar hallways.")).toEqual(["The months rolled on"]);
+    expect(wornPhrases("Visitors came and went, without missing a beat.")).toEqual([
+      "without missing a beat",
+      "came and went",
+    ]);
+    expect(wornPhrases("Snow on the lawn, and a party hat by October.")).toEqual([]);
   });
 
   it("asks once more for an introduction that is a list of three", () => {
@@ -493,6 +503,15 @@ const FORBIDDEN_WORDING = [
   "the President",
   "the vet",
   "…ending",
+  // Stock filler, named to forbid it.
+  "without missing a beat",
+  "came and went",
+  "in stride",
+  "steady stream",
+  "another look",
+  "sitting pretty",
+  "taking a break",
+  "quiet moments",
 ];
 
 describe("only what can be seen", () => {
@@ -820,9 +839,10 @@ describe("the book around a chapter", () => {
     expect(storySystemPrompt()).toContain("not even with the same first word");
     expect(storySystemPrompt()).toContain("Dates only: the place is printed beside it");
     expect(prompt).toContain("The whole book, in order");
-    expect(prompt).toContain('1. Mar–Aug 2009 · Washington · 15 photos · "Small Feet, Long Halls" · opens: "Everything was new."');
+    expect(prompt).toContain('1. Mar–Aug 2009 · Washington · 15 photos · "Small Feet, Long Halls" · introduction: "Everything was new."');
+    expect(prompt).toContain("Do not reuse these phrases or these angles");
     expect(prompt).toContain("▶ 3. Sep 2011 – Sep 2012 · 15 photos · 9 months after the chapter before · (this chapter)");
-    expect(prompt).toContain("different words and a different shape from every title and opening above");
+    expect(prompt).toContain("different words and a different shape from every title and introduction above");
     expect(storySystemPrompt()).toContain("One book, not separate chapters");
   });
 
@@ -888,5 +908,45 @@ describe("speaksOfAnEnding", () => {
     ]) {
       expect(speaksOfAnEnding(line, true), line).toBe(false);
     }
+  });
+});
+
+
+describe("another animal, said outright from the book's outline", () => {
+  const entry = (n: number, otherAnimal?: boolean) => ({ n, dates: "x", photos: 5, ...(otherAnimal ? { otherAnimal } : {}) });
+
+  it("tells a chapter after the one where it first appears that they are together now", () => {
+    const prompt = buildStoryPrompt(
+      chapterOf({ chapterNumber: 4, chapterCount: 5, book: { chapters: [entry(1), entry(2, true), entry(3), entry(4), entry(5)] } }),
+    );
+    expect(prompt).toContain("Another animal is with Biscuit in the pictures from chapter 2 on");
+    expect(prompt).toContain("If it is in these pictures too");
+  });
+
+  it("tells a chapter before the first one known that this may be where it arrives", () => {
+    const prompt = buildStoryPrompt(
+      chapterOf({ chapterNumber: 2, chapterCount: 5, book: { chapters: [entry(1), entry(2), entry(3, true)] } }),
+    );
+    expect(prompt).toContain("this may be where it arrives");
+  });
+
+  it("says nothing when no chapter written so far has seen one", () => {
+    const prompt = buildStoryPrompt(chapterOf({ chapterNumber: 2, chapterCount: 3, book: { chapters: [entry(1), entry(2), entry(3)] } }));
+    expect(prompt).not.toContain("Another animal is with");
+  });
+
+  it("asks the writer to report it, and to pick an angle and an opener", () => {
+    const system = storySystemPrompt();
+    expect(system).toContain('"otherAnimal"');
+    expect(system).toContain('"angle"');
+    expect(system).toContain('Give "opener"');
+    expect(system).toContain("Never put photographs taken more than ten days apart on one page");
+  });
+});
+
+describe("isFillerCaption", () => {
+  it("catches the line that would fit any page", () => {
+    expect(isFillerCaption("Another look right by the lawn")).toBe(true);
+    expect(isFillerCaption("Ready for a ride in the cruiser")).toBe(false);
   });
 });

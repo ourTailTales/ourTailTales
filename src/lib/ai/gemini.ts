@@ -48,6 +48,11 @@ const DATA_URL = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/;
 const RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
+    angle: {
+      type: Type.STRING,
+      description:
+        "Two to five words naming what this stretch was about, chosen first and different from every angle the request lists for the other chapters: snow, a party, car rides, another animal arriving. People coming and going is one chapter's angle at most.",
+    },
     title: {
       type: Type.STRING,
       description:
@@ -97,6 +102,16 @@ const RESPONSE_SCHEMA: Schema = {
         propertyOrdering: ["photos", "caption", "note"],
       },
     },
+    otherAnimal: {
+      type: Type.BOOLEAN,
+      description:
+        "True when another animal is plainly with the pet in at least two of the attached pictures. When it is true, the introduction says so.",
+    },
+    opener: {
+      type: Type.INTEGER,
+      description:
+        "The number of the page photograph that would open the chapter best: the pet large, sharp and plainly the subject. 0 when the opening photograph already is.",
+    },
     closingLine: {
       type: Type.STRING,
       description:
@@ -107,8 +122,20 @@ const RESPONSE_SCHEMA: Schema = {
   // look at the pictures the introduction was written from, and before the
   // pages, whose many captions would otherwise be the last thing the model
   // read before deciding.
-  required: ["title", "dateLabel", "blurb", "scene", "pages"],
-  propertyOrdering: ["title", "dateLabel", "blurb", "scene", "pages", "closingLine"],
+  // The angle and whether another animal is there come first: decided before
+  // a word of the introduction, so the introduction is written to them.
+  required: ["angle", "otherAnimal", "title", "dateLabel", "blurb", "scene", "opener", "pages"],
+  propertyOrdering: [
+    "angle",
+    "otherAnimal",
+    "title",
+    "dateLabel",
+    "blurb",
+    "scene",
+    "opener",
+    "pages",
+    "closingLine",
+  ],
 };
 
 const HEX_DESCRIPTION = "Hex color like #a33b2f.";
@@ -306,6 +333,8 @@ export function createGeminiProvider(): StoryProvider {
               rejected: options?.rejected,
               guessedSex: options?.guessedSex,
               wroteAnEnding: options?.wroteAnEnding,
+              stale: options?.stale,
+              missedOtherAnimal: options?.missedOtherAnimal,
             }),
             thumbnails: chapter.thumbnails,
             imageLabels: storyImageLabels(chapter),

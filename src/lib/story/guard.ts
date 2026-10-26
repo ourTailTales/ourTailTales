@@ -3,10 +3,24 @@ import {
   PROMPT_EXAMPLE_OPENINGS,
   PROMPT_EXAMPLE_TITLES,
 } from "@/lib/ai/examples";
-import { guessesTheSex, mentionsTheCamera, ownerPronoun, speaksOfAnEnding } from "@/lib/ai/prompt";
+import {
+  guessesTheSex,
+  isFillerCaption,
+  mentionsTheCamera,
+  ownerPronoun,
+  speaksOfAnEnding,
+  wornPhrases,
+} from "@/lib/ai/prompt";
 import type { GenerateOptions, StoryProvider } from "@/lib/ai/provider";
 import { MAX_NOTE_LENGTH } from "@/lib/book/pagination";
-import { normalizeLine, sameLine, wordsOf } from "@/lib/story/lines";
+import {
+  distinctTitle,
+  normalizeLine,
+  sameLine,
+  sharedRun,
+  titlesClash,
+  wordsOf,
+} from "@/lib/story/lines";
 import type { PlannedStoryPage, StoryDraft, StoryRequest } from "@/types/story";
 
 // The comparison itself lives in `lib/story/lines`, which imports nothing, so
@@ -266,8 +280,24 @@ export type DraftCheck = {
   draft: StoryDraft;
   /** The prompt example the title was taken from. Costs the title. */
   titleMatch: string | null;
-  /** The earlier chapter's title this one is identical to. Worth a retry, never a blank. */
+  /**
+   * Another chapter's title this one is the same as, or near enough that a
+   * reader would see the same title twice (`titlesClash`). Worth a retry,
+   * never a blank; still the same afterwards, it is made distinct.
+   */
   titleRepeat: string | null;
+  /**
+   * Worn phrases the introduction leans on: the seasons turning, filler every
+   * book has, or a run of four or more words another chapter's title or
+   * introduction already has. Worth a retry with the phrases named; still
+   * there afterwards, the sentence holding them is trimmed when the rest of
+   * the paragraph stands on its own.
+   */
+  stale: string[];
+  /** The writer saw another animal in the pictures and the introduction does not say so. */
+  missedOtherAnimal: boolean;
+  /** Another chapter already has this angle. Worth a retry, never anything more. */
+  angleRepeat: string | null;
   /** The prompt example the introduction leans on. Costs the introduction. */
   blurbMatch: string | null;
   /**
@@ -321,6 +351,34 @@ export function echoedTitleShape(title: string, chapter: CheckedChapter): string
   return null;
 }
 
+/** Titles, angles and introductions of the other chapters already written, from the outline. */
+function otherChapters(chapter: CheckedChapter) {
+  return (chapter.book?.chapters ?? []).filter((entry) => entry.n !== chapter.chapterNumber);
+}
+
+/**
+ * Every run of four or more content words the line shares with another
+ * chapter's title or introduction, as written in the line.
+ */
+export function echoedRuns(line: string, chapter: CheckedChapter): string[] {
+  const runs: string[] = [];
+  for (const entry of otherChapters(chapter)) {
+    for (const earlier of [entry.opening, entry.title]) {
+      if (!earlier) continue;
+      const run = sharedRun(line, earlier, ECHO_RUN_WORDS);
+      if (run && !runs.some((found) => sameLine(found, run))) runs.push(run);
+    }
+  }
+  return runs;
+}
+
+/** Content words in a row two chapters may share before it reads as the same sentence again. */
+export const ECHO_RUN_WORDS = 4;
+
+/** Words that say the pet is not alone in these pictures. */
+const ANOTHER_ANIMAL =
+  /\b(second|another|other|two|both|pair|duo|companions?|newcomers?|puppy|puppies|pups?|siblings?|together|double|twins?|kittens?|cats?|dogs)\b/i;
+
 export function echoedOpening(blurb: string, chapter: CheckedChapter): string | null {
   const first = wordsOf(blurb)[0];
   if (!first) return null;
@@ -358,6 +416,7 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     guessesTheSex(line, pronoun) ||
     mentionsTheCamera(line) ||
     speaksOfAnEnding(line, chapter.stillHere) ||
+    isFillerCaption(line) ||
     seen.some((earlier) => sameLine(earlier, line)) ||
     usedCaptions.some((earlier) => sameLine(earlier, line));
 
@@ -396,6 +455,13 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
   const titleEnding = speaksOfAnEnding(draft.title, chapter.stillHere);
   const blurbEnding = speaksOfAnEnding(draft.blurb, chapter.stillHere);
 
+  const repeats = [...usedTitles, ...otherChapters(chapter).map((entry) => entry.title ?? "")].filter(Boolean);
+  const blurbRuns = echoedRuns(draft.blurb, chapter);
+  const angle = draft.angle?.trim();
+  const angleRepeat =
+    (angle && otherChapters(chapter).find((entry) => entry.angle && titlesClash(entry.angle, angle))?.angle) ||
+    null;
+
   const { closingLine: _written, ...rest } = draft;
   void _written;
   return {
@@ -407,7 +473,10 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
       ...(closingLine ? { closingLine } : {}),
     },
     titleMatch: matchedExample(draft.title),
-    titleRepeat: usedTitles.find((earlier) => sameLine(earlier, draft.title)) ?? null,
+    titleRepeat: repeats.find((earlier) => titlesClash(earlier, draft.title)) ?? null,
+    stale: [...wornPhrases(draft.blurb), ...blurbRuns],
+    missedOtherAnimal: draft.otherAnimal === true && !ANOTHER_ANIMAL.test(draft.blurb),
+    angleRepeat,
     blurbMatch: matchedExampleInOpening(draft.blurb),
     blurbEcho: echoedOpening(draft.blurb, chapter),
     titleShapeEcho: echoedTitleShape(draft.title, chapter),
@@ -466,8 +535,8 @@ export async function generateCheckedStory(
   const startedAt = now();
 
   const first = checkDraft(await provider.generateStory(chapter, signal, options), chapter);
-  if (problems(first) === 0 || signal?.aborted) return usable(first);
-  if (now() - startedAt > budget) return usable(first);
+  if (problems(first) === 0 || signal?.aborted) return finish(first, chapter);
+  if (now() - startedAt > budget) return finish(first, chapter);
 
   const rejected = [
     first.titleMatch || first.titleRepeat || first.titleEnding || first.titleShapeEcho
@@ -477,6 +546,7 @@ export async function generateCheckedStory(
     first.titleMatch,
     first.titleRepeat,
     first.blurbMatch,
+    first.angleRepeat ? `the angle "${first.angleRepeat}"` : null,
   ].filter((line): line is string => Boolean(line));
 
   // The retry gets what is left of the route's minute and no more. Without a
@@ -494,6 +564,8 @@ export async function generateCheckedStory(
         rejected: [...new Set(rejected)],
         guessedSex: first.guessedSex,
         wroteAnEnding: first.wroteAnEnding,
+        stale: first.stale,
+        missedOtherAnimal: first.missedOtherAnimal,
         isRetry: true,
       }),
       chapter,
@@ -501,13 +573,13 @@ export async function generateCheckedStory(
   } catch {
     // The retry is a courtesy; a chapter that was written once is not failed
     // because writing it twice did not work.
-    return usable(first);
+    return finish(first, chapter);
   }
 
   // The retry wins a tie: it was written knowing what was refused, and a
   // title that is still another chapter's is kept in its second form.
   const [base, other] = problems(second) <= problems(first) ? [second, first] : [first, second];
-  const kept = usable(base);
+  const kept = finish(base, chapter, other);
   // The scene is nothing the checks above look at — it is one word from a
   // fixed list, already checked when the draft was read — so it is kept from
   // whichever draft gave one. Losing it would only cost the chapter its
@@ -518,7 +590,7 @@ export async function generateCheckedStory(
   return {
     ...kept,
     title: titleLost(base) && !titleLost(other) ? other.draft.title : kept.title,
-    blurb: blurbLost(base) && !blurbLost(other) ? other.draft.blurb : kept.blurb,
+    blurb: blurbLost(base) && !blurbLost(other) ? finish(other, chapter).blurb : kept.blurb,
     ...(scene ? { scene } : {}),
     ...(closingLine ? { closingLine } : {}),
   };
@@ -536,8 +608,64 @@ function blurbLost(check: DraftCheck): boolean {
 function problems(check: DraftCheck): number {
   return (
     (titleLost(check) ? 2 : check.titleRepeat || check.titleShapeEcho ? 1 : 0) +
-    (blurbLost(check) ? 2 : check.blurbEcho ? 1 : 0)
+    (blurbLost(check) ? 2 : check.blurbEcho || check.stale.length > 0 ? 1 : 0) +
+    (check.missedOtherAnimal ? 1 : 0) +
+    (check.angleRepeat ? 1 : 0)
   );
+}
+
+/** Below this, what is left of a trimmed introduction does not stand on its own. */
+const MIN_TRIMMED_WORDS = 12;
+
+/**
+ * An introduction with the sentences holding worn phrases taken out, or null
+ * when what is left would not stand on its own.
+ *
+ * The last resort, after the writer has been asked again with the phrases
+ * named: "Heavy snow drifts gave way to open grass as the months turned" is
+ * not printed because a second draft was no better.
+ */
+export function withoutWornSentences(blurb: string, worn: readonly string[]): string | null {
+  if (worn.length === 0) return blurb;
+  const sentences = blurb.split(/(?<=[.!?…])\s+/).filter((sentence) => sentence.trim());
+  const kept = sentences.filter(
+    (sentence) => !worn.some((phrase) => normalizeLine(sentence).includes(normalizeLine(phrase))),
+  );
+  if (kept.length === 0 || kept.length === sentences.length) return kept.length === 0 ? null : blurb;
+  const text = kept.join(" ").trim();
+  return wordsOf(text).length >= MIN_TRIMMED_WORDS ? text : null;
+}
+
+/**
+ * The draft as it will be printed: refused fields blanked (`usable`), worn
+ * sentences trimmed where the rest stands — or, where it does not, the other
+ * draft's introduction if that one is clean — and a title another, earlier
+ * chapter already has made distinct.
+ */
+function finish(check: DraftCheck, chapter: CheckedChapter, other?: DraftCheck): StoryDraft {
+  const draft = usable(check);
+  let blurb = draft.blurb;
+  if (blurb && check.stale.length > 0) {
+    const trimmed = withoutWornSentences(blurb, check.stale);
+    if (trimmed) blurb = trimmed;
+    else if (other && !blurbLost(other) && other.stale.length === 0) blurb = other.draft.blurb;
+  }
+  return { ...draft, blurb, title: draft.title ? distinctFromEarlier(draft.title, chapter) : draft.title };
+}
+
+/**
+ * A title made distinct from every chapter earlier in the book, when the
+ * writer, asked again, still gave one of theirs. Only against earlier
+ * chapters: when the clash is with a later one, that chapter is the one the
+ * book renames (`applyChapterStory`), so the book reads first, then "again".
+ */
+function distinctFromEarlier(title: string, chapter: CheckedChapter): string {
+  const here = chapter.chapterNumber;
+  const outline = chapter.book?.chapters ?? [];
+  const earlier = here
+    ? outline.filter((entry) => entry.n < here && entry.title).map((entry) => entry.title!)
+    : chapter.alreadyUsed?.titles ?? [];
+  return distinctTitle(title, earlier, chapter.dateLabel);
 }
 
 /**

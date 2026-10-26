@@ -40,7 +40,130 @@ export function sameLine(a: string, b: string): boolean {
   return first !== "" && first === normalizeLine(b);
 }
 
-type CaptionedPage = { photos: number[]; caption?: string };
+/**
+ * Words that carry no content of their own: what is left once they are gone
+ * is what a reader recognises as "the same line again".
+ */
+const FUNCTION_WORDS = new Set(
+  (
+    "a an the and or but nor so yet of in on at to for with by from into onto over under up down out off " +
+    "as than then that this these those there here it its it's they them their theirs he him his she her " +
+    "we our you your i me my is are was were be been being has have had do did does each every all any " +
+    "some more most much many very just still even also too while when where after before " +
+    "until since through across around about between among which who whom whose what how"
+  ).split(" "),
+);
+
+/** The content words of a line, in order: lower case, no punctuation, no function words. */
+export function contentWords(text: string): string[] {
+  return wordsOf(text).filter((word) => !FUNCTION_WORDS.has(word));
+}
+
+/**
+ * The longest run of content words two lines share in the same order, as the
+ * words of `line` that hold it — or null when it is shorter than `min`.
+ *
+ * "Visitors came and went, but the routine stayed the same" in chapter three
+ * and again in chapter four share six: visitors came went routine stayed same.
+ * Function words are skipped on both sides, so "and", "the" and "but" neither
+ * make two lines alike nor hide that they are.
+ */
+export function sharedRun(line: string, other: string, min = 4): string | null {
+  const mine = contentWords(line);
+  const theirs = contentWords(other);
+  let best = 0;
+  let bestEnd = 0;
+  let previous = new Array<number>(theirs.length + 1).fill(0);
+  for (let i = 1; i <= mine.length; i += 1) {
+    const current = new Array<number>(theirs.length + 1).fill(0);
+    for (let j = 1; j <= theirs.length; j += 1) {
+      if (mine[i - 1] === theirs[j - 1]) {
+        current[j] = previous[j - 1]! + 1;
+        if (current[j]! > best) {
+          best = current[j]!;
+          bestEnd = i;
+        }
+      }
+    }
+    previous = current;
+  }
+  if (best < min) return null;
+  return quoteRun(line, mine.slice(bestEnd - best, bestEnd));
+}
+
+/** The stretch of `line` that runs from the first of `words` to the last, as written. */
+function quoteRun(line: string, words: readonly string[]): string {
+  const tokens = line.split(/\s+/);
+  const plain = tokens.map((token) => normalizeLine(token));
+  for (let start = 0; start < tokens.length; start += 1) {
+    if (plain[start] !== words[0]) continue;
+    let at = 0;
+    for (let index = start; index < tokens.length && at < words.length; index += 1) {
+      if (plain[index] === words[at]) at += 1;
+      if (at === words.length) {
+        return tokens
+          .slice(start, index + 1)
+          .join(" ")
+          .replace(/^[^\w]+|[^\w]+$/g, "");
+      }
+    }
+  }
+  return words.join(" ");
+}
+
+/** A small, crude stem, so "Halls" and "Hall", "Running" and "Run" read as the same word. */
+function stem(word: string): string {
+  return word
+    .replace(/(ings?|ed|es|s)$/, "")
+    .replace(/(.)\1$/, "$1");
+}
+
+/**
+ * Whether two chapter titles would read as the same title to somebody turning
+ * the pages: identical once case and punctuation are gone, or made of the
+ * same content words, give or take an ending ("Running the Halls" and "The
+ * Halls, Running"; "Snow Days" and "Snowy Day" are not caught, and need not be).
+ */
+export function titlesClash(a: string, b: string): boolean {
+  if (sameLine(a, b)) return true;
+  const left = [...new Set(contentWords(a).map(stem))].sort();
+  const right = [...new Set(contentWords(b).map(stem))].sort();
+  if (left.length === 0 || left.length !== right.length) return false;
+  return left.every((word, index) => word === right[index]);
+}
+
+/**
+ * A title that no longer clashes with any of `taken`, for the chapter that
+ * comes later in the book when two came back the same.
+ *
+ * The last resort, after the writer has been asked again: a book must never
+ * print the same chapter title twice, and "Chapter 7" under "Chapter Seven" is
+ * worse than a title that owns up to being the second of its kind.
+ */
+export function distinctTitle(
+  title: string,
+  taken: readonly string[],
+  dateLabel = "",
+  /** Whether this chapter comes after the one it clashes with: only then is it "again". */
+  later = true,
+): string {
+  const base = title.trim();
+  const clashes = (candidate: string): boolean => taken.some((other) => titlesClash(candidate, other));
+  if (!clashes(base)) return base;
+  const dated = dateLabel ? `${base}, ${dateLabel}` : "";
+  const candidates = later ? [`${base}, Again`, `${base}, Once More`, dated] : [dated];
+  for (const candidate of candidates) {
+    if (candidate && !clashes(candidate) && !taken.some((other) => sameLine(other, candidate))) {
+      return candidate;
+    }
+  }
+  for (let count = 2; ; count += 1) {
+    const candidate = `${base} (${count})`;
+    if (!taken.some((other) => sameLine(other, candidate))) return candidate;
+  }
+}
+
+type CaptionedPage = { photos: number[]; caption?: string; note?: string };
 
 /**
  * A chapter's pages with every caption the book already has taken off.
@@ -63,7 +186,8 @@ export function withoutUsedCaptions<Story extends { pages?: CaptionedPage[] }>(
     if (!key) return page;
     if (taken.has(key)) {
       changed = true;
-      return { photos: page.photos };
+      // The line goes; a note written about one of the photographs stays.
+      return { photos: page.photos, ...(page.note ? { note: page.note } : {}) };
     }
     taken.add(key);
     return page;

@@ -30,15 +30,25 @@ const REDUNDANT_BITS = 12;
 export function proposeChapters(
   photos: PhotoAsset[],
   chapterCount: number,
+  options: {
+    /**
+     * Photographs no chapter may open on: the cover, which the title page
+     * prints too, so a chapter opening on it shows the same picture twice.
+     */
+    avoid?: readonly (string | null | undefined)[];
+  } = {},
 ): Chapter[] {
   const ordered = selectablePhotos(photos).sort(compareChronologically);
   if (ordered.length === 0 || chapterCount < 1) return [];
 
   const segments = splitIntoSegments(ordered, chapterCount);
+  const avoid = new Set(options.avoid?.filter((id): id is string => Boolean(id)));
+  let previousHero: PhotoAsset | undefined;
 
   return segments.map((segment, index) => {
     const selected = selectRepresentatives(segment, SELECTION_TARGET);
-    const hero = pickHero(selected);
+    const hero = pickHero(selected, { avoid, previous: previousHero });
+    previousHero = hero;
     const dated = segment
       .map((photo) => photo.capturedAt)
       .filter((value): value is number => value !== null);
@@ -502,15 +512,54 @@ function topUpScore(photo: PhotoAsset, picked: PhotoAsset[]): number {
 }
 
 /** The opener slot is landscape, so a strong landscape photo wins ties. */
-function pickHero(selected: PhotoAsset[]): PhotoAsset | undefined {
+/**
+ * The photograph a chapter opens on.
+ *
+ * The album knows nothing about what is in a photograph beyond how sharp and
+ * well exposed it is, so this picks on that, and the writer — which sees
+ * every photograph of the chapter — may name a better one when the chapter is
+ * written (`StoryDraft.opener`). What this can make sure of is what it must
+ * never pick: the cover, which the title page prints on the page before the
+ * first opener; and the previous chapter's opener or a near copy of it —
+ * the same scene shot twice either side of a chapter break opens two chapters
+ * on one picture.
+ */
+export function pickHero(
+  selected: readonly PhotoAsset[],
+  options: { avoid?: ReadonlySet<string>; previous?: PhotoAsset } = {},
+): PhotoAsset | undefined {
   if (selected.length === 0) return undefined;
-  return selected.reduce((winner, photo) => {
-    const bonus = photo.orientation === "landscape" ? 0.08 : 0;
-    const winnerBonus = winner.orientation === "landscape" ? 0.08 : 0;
-    return photo.qualityScore + bonus > winner.qualityScore + winnerBonus
-      ? photo
-      : winner;
-  });
+  const allowed = selected.filter(
+    (photo) =>
+      !options.avoid?.has(photo.id) &&
+      !(options.previous && (photo.id === options.previous.id || nearCopy(photo, options.previous))),
+  );
+  // A chapter of nothing but the cover and its near copies still needs an opener.
+  const pool = allowed.length > 0 ? allowed : selected;
+  return pool.reduce((winner, photo) => (heroScore(photo) > heroScore(winner) ? photo : winner));
+}
+
+function heroScore(photo: PhotoAsset): number {
+  return photo.qualityScore + (photo.orientation === "landscape" ? 0.08 : 0);
+}
+
+function nearCopy(a: PhotoAsset, b: PhotoAsset): boolean {
+  return Boolean(a.dHash && b.dHash) && hammingHex(a.dHash, b.dHash) <= REDUNDANT_BITS;
+}
+
+/**
+ * The cover a book starts with before anybody chooses one: the best
+ * photograph of the album that opens no chapter, so the title page and the
+ * first chapter's opener are two different pictures.
+ */
+export function pickCover(photos: readonly PhotoAsset[], chapters: readonly Chapter[]): string | null {
+  const heroes = new Set(chapters.map((chapter) => chapter.heroPhotoId).filter(Boolean));
+  const inBook = new Set(chapters.flatMap((chapter) => chapter.photoIds));
+  const candidates = selectablePhotos([...photos]).filter(
+    (photo) => inBook.has(photo.id) && !heroes.has(photo.id),
+  );
+  if (candidates.length === 0) return chapters[0]?.heroPhotoId ?? null;
+  return candidates.reduce((winner, photo) => (heroScore(photo) > heroScore(winner) ? photo : winner)).id;
 }
 
 /* ---------------------------------- geometry --------------------------------- */

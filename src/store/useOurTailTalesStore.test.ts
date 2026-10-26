@@ -13,6 +13,7 @@ import {
   useOurTailTalesStore,
 } from "@/store/useOurTailTalesStore";
 import { proposeChapters } from "@/lib/photo/cluster";
+import { chapterBodyIds } from "@/lib/story/client";
 import type { Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -527,5 +528,76 @@ describe("the reveal", () => {
     useOurTailTalesStore.setState({ funnelState: "ai_generating" });
     useOurTailTalesStore.getState().finishStoryGeneration();
     expect(useOurTailTalesStore.getState().revealPending).toBeNull();
+  });
+});
+
+
+describe("chapter titles across the book", () => {
+  it("are never printed twice: the chapter written second owns up to it", () => {
+    const photos = outings();
+    const chapters = proposeChapters(photos, 5);
+    useOurTailTalesStore.setState({ photos, chapters });
+    const store = useOurTailTalesStore.getState();
+    store.applyChapterStory(chapters[0]!.id, { title: "Running the Halls", dateLabel: "", blurb: "" });
+    useOurTailTalesStore.getState().applyChapterStory(chapters[1]!.id, { title: "Running the halls", dateLabel: "", blurb: "" });
+    useOurTailTalesStore.getState().applyChapterStory(chapters[3]!.id, { title: "The Halls, Running", dateLabel: "", blurb: "" });
+    const titles = useOurTailTalesStore.getState().chapters.map((chapter) => chapter.title);
+    expect(titles[0]).toBe("Running the Halls");
+    expect(titles[1]).toBe("Running the halls, Again");
+    expect(titles[3]).toBe("The Halls, Running, Once More");
+  });
+
+  it("takes its dates, not 'again', when the chapter written second comes first in the book", () => {
+    const photos = outings();
+    const chapters = proposeChapters(photos, 5);
+    useOurTailTalesStore.setState({ photos, chapters });
+    useOurTailTalesStore.getState().applyChapterStory(chapters[2]!.id, { title: "Snow Days", dateLabel: "", blurb: "" });
+    useOurTailTalesStore.getState().applyChapterStory(chapters[0]!.id, { title: "Snow Days", dateLabel: "January 2015", blurb: "" });
+    expect(useOurTailTalesStore.getState().chapters[0]!.title).toBe("Snow Days, January 2015");
+  });
+
+  it("keeps the angle and whether another animal was seen, for the chapters written after", () => {
+    const photos = outings();
+    const chapters = proposeChapters(photos, 5);
+    useOurTailTalesStore.setState({ photos, chapters });
+    useOurTailTalesStore.getState().applyChapterStory(chapters[0]!.id, {
+      title: "T",
+      dateLabel: "",
+      blurb: "",
+      angle: "a second dog",
+      otherAnimal: true,
+    });
+    expect(useOurTailTalesStore.getState().chapters[0]).toMatchObject({ angle: "a second dog", otherAnimal: true });
+  });
+});
+
+describe("the photograph a chapter opens on", () => {
+  it("is the one the writer picked, when it is neither the cover nor another chapter's opener", () => {
+    const photos = outings();
+    const chapters = proposeChapters(photos, 5);
+    const chapter = chapters[0]!;
+    const body = chapterBodyIds(chapter);
+    useOurTailTalesStore.setState({ photos, chapters, meta: { ...useOurTailTalesStore.getState().meta, coverPhotoId: body[2]! } });
+
+    // The cover: refused.
+    useOurTailTalesStore.getState().applyChapterStory(chapter.id, { title: "T", dateLabel: "", blurb: "", opener: 3 });
+    expect(useOurTailTalesStore.getState().chapters[0]!.heroPhotoId).toBe(chapter.heroPhotoId);
+
+    // Another: taken, and the old opener joins the pages.
+    useOurTailTalesStore.getState().applyChapterStory(chapter.id, { title: "T", dateLabel: "", blurb: "", opener: 1 });
+    const after = useOurTailTalesStore.getState().chapters[0]!;
+    expect(after.heroPhotoId).toBe(body[0]);
+    const onPages = after.pagePlan!.flatMap((page) => page.photos);
+    expect(onPages).toContain(chapter.heroPhotoId);
+    expect(onPages).not.toContain(body[0]);
+  });
+
+  it("is never the cover a book starts with", () => {
+    const photos = outings();
+    useOurTailTalesStore.setState({ photos, chapterCount: 5, chapters: [], meta: { ...useOurTailTalesStore.getState().meta, coverPhotoId: null } });
+    useOurTailTalesStore.getState().confirmBookSize();
+    const state = useOurTailTalesStore.getState();
+    expect(state.meta.coverPhotoId).not.toBeNull();
+    expect(state.chapters.map((chapter) => chapter.heroPhotoId)).not.toContain(state.meta.coverPhotoId);
   });
 });

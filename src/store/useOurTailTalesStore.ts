@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 
-import { proposeChapters } from "@/lib/photo/cluster";
+import { pickCover, pickHero, proposeChapters } from "@/lib/photo/cluster";
 import { newId } from "@/lib/photo/id";
 import { groupDuplicates, selectablePhotos } from "@/lib/photo/dedupe";
 import {
@@ -15,7 +15,13 @@ import {
   type PhotoLookup,
 } from "@/lib/book/pagination";
 import { isPhotoLayout } from "@/lib/book/layouts";
-import { planFromIndexes } from "@/lib/book/page-plan";
+import {
+  photoFactsOf as plannableOf,
+  planFromIndexes,
+  reconcilePlan,
+  type PlannablePhoto,
+} from "@/lib/book/page-plan";
+import { distinctTitle, titlesClash } from "@/lib/story/lines";
 import { chapterBodyIds } from "@/lib/story/client";
 import { coverPhotoIdFrom } from "@/lib/story/profile";
 import { withTheme } from "@/lib/book/design";
@@ -626,9 +632,13 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
 
   confirmBookSize: () =>
     set((state) => {
-      const chapters = proposeChapters(state.photos, state.chapterCount);
-      const coverPhotoId =
-        state.meta.coverPhotoId ?? chapters[0]?.heroPhotoId ?? null;
+      // No chapter opens on a cover the owner already chose; and the cover the
+      // book starts with is one no chapter opens on, so the title page and
+      // the first opener are never the same picture twice.
+      const chapters = proposeChapters(state.photos, state.chapterCount, {
+        avoid: [state.meta.coverPhotoId],
+      });
+      const coverPhotoId = state.meta.coverPhotoId ?? pickCover(state.photos, chapters);
       const meta = { ...state.meta, coverPhotoId };
       return {
         chapters,
@@ -659,29 +669,36 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
 
   applyChapterStory: (chapterId, story, spotlightIds = []) =>
     set((state) => {
-      const chapters = state.chapters.map((chapter) => {
+      const facts = plannableFactsOf(state.photos);
+      const written = state.chapters.map((chapter) => {
         if (chapter.id !== chapterId) return chapter;
         // The model laid the chapter's pages out and captioned them as well
         // as writing it. Anything unusable leaves the chapter with the
-        // grouping it was created with, never without one.
-        const planned = planFromIndexes(
-          chapterBodyIds(chapter),
-          story.pages,
-          spotlightIds,
-        );
+        // grouping it was created with, never without one. A page it put
+        // together from photographs weeks apart is split here.
+        const body = chapterBodyIds(chapter);
+        const planned = planFromIndexes(body, story.pages, spotlightIds, facts);
+        const opened = withOpener(chapter, planned ?? chapter.pagePlan, story.opener, body, {
+          cover: state.meta.coverPhotoId,
+          others: state.chapters,
+          facts,
+        });
         return {
           ...chapter,
+          ...opened,
           title: story.title || chapter.title,
           dateLabel: story.dateLabel || chapter.dateLabel,
           blurb: story.blurb || chapter.blurb,
-          pagePlan: planned ?? chapter.pagePlan,
           // Where the model judged the chapter happened. The owner's own
           // choice lives in `sceneOverride` and is never touched here.
           scene: story.scene ?? chapter.scene,
+          ...(story.angle ? { angle: story.angle } : {}),
+          ...(typeof story.otherAnimal === "boolean" ? { otherAnimal: story.otherAnimal } : {}),
           aiStatus: "done" as const,
           aiError: undefined,
         };
       });
+      const chapters = withDistinctTitle(written, chapterId);
       // The closing page's line comes with the book's last chapter. Taken only
       // while that chapter is still the last one — a book made longer since
       // the request went out has a different last chapter, whose own line is
@@ -711,8 +728,17 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         : coverPhotoIdFrom(profile, sentPhotoIds);
       // Only a photograph that is still in the album: the model answers about
       // what it was sent, and the owner may have removed one since.
-      const usable =
+      const inAlbum =
         picked && state.photos.some((photo) => photo.id === picked) ? picked : null;
+      // The cover must not be a chapter's opener as well: the title page and
+      // that chapter would print the same picture. A chapter not yet written
+      // takes another opener; one already written was written beside its
+      // opener, so the cover pick gives way to it instead.
+      const opensWritten = state.chapters.some(
+        (chapter) => chapter.heroPhotoId === inAlbum && chapter.aiStatus === "done",
+      );
+      const usable = inAlbum && !opensWritten ? inAlbum : null;
+      const chapters = usable ? reopenAround(state.chapters, usable, state.photos) : state.chapters;
       const meta: BookMeta = {
         ...state.meta,
         petProfile: profile,
@@ -721,10 +747,11 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       };
       return {
         meta,
+        ...(chapters !== state.chapters ? { chapters } : {}),
         // The title page prints the cover photograph as well, so a new cover
         // is a new page list. Before there is a book there is none to build.
         ...(usable && state.chapters.length > 0
-          ? { pages: paginateBook(meta, state.chapters, photoFactsOf(state.photos)) }
+          ? { pages: paginateBook(meta, chapters, photoFactsOf(state.photos)) }
           : {}),
       };
     }),
@@ -754,7 +781,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         Math.min(supported, MAX_CHAPTERS),
       );
       if (target <= state.chapters.length) return {};
-      const chapters = replanChapters(state.chapters, state.photos, target);
+      const chapters = replanChapters(state.chapters, state.photos, target, state.meta.coverPhotoId);
       return {
         chapterCount: target,
         sizeConfirmed: true,
@@ -1180,7 +1207,8 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       // opening photograph was chosen by somebody, and is kept as theirs.
       coverPickedByOwner:
         restored.meta.coverPhotoId !== null &&
-        restored.meta.coverPhotoId !== (restored.chapters[0]?.heroPhotoId ?? null),
+        restored.meta.coverPhotoId !== (restored.chapters[0]?.heroPhotoId ?? null) &&
+        restored.meta.coverPhotoId !== pickCover(restored.photos, restored.chapters),
       revealPending: null,
       // A book coming back from storage has been seen already.
       revealShown: restored.chapters.length > 0,
@@ -1352,6 +1380,98 @@ function photoFactsOf(photos: PhotoAsset[]): PhotoLookup {
   );
 }
 
+/** When and where each photograph was taken, as the page plan reads it. */
+function plannableFactsOf(photos: PhotoAsset[]): Map<string, PlannablePhoto> {
+  return new Map(photos.map((photo) => [photo.id, plannableOf(photo)]));
+}
+
+/**
+ * The chapter with the opener the writer picked, when it may have it.
+ *
+ * The album can only judge a photograph by how sharp it is; the writer has
+ * seen every one and can tell a dog filling the frame from one small behind
+ * two people. Its pick is taken unless it is the cover or another chapter's
+ * opener — the same picture twice in the book. The old opener joins the
+ * pages where it falls in the chapter, and the new one leaves them.
+ */
+export function withOpener(
+  chapter: Chapter,
+  plan: Chapter["pagePlan"],
+  opener: number | undefined,
+  body: readonly string[],
+  context: {
+    cover: string | null;
+    others: readonly Chapter[];
+    facts?: ReadonlyMap<string, PlannablePhoto>;
+  },
+): Pick<Chapter, "heroPhotoId" | "pagePlan"> {
+  const keep = { heroPhotoId: chapter.heroPhotoId, pagePlan: plan };
+  const picked = opener ? body[opener - 1] : undefined;
+  if (!picked || picked === chapter.heroPhotoId || picked === context.cover) return keep;
+  if (context.others.some((other) => other.id !== chapter.id && other.heroPhotoId === picked)) return keep;
+  const without = (plan ?? [])
+    .map((page) => ({ ...page, photos: page.photos.filter((id) => id !== picked) }))
+    .filter((page) => page.photos.length > 0);
+  const newBody = chapter.photoIds.filter((id) => id !== picked);
+  return {
+    heroPhotoId: picked,
+    pagePlan: reconcilePlan(without, newBody, context.facts) ?? plan,
+  };
+}
+
+/**
+ * Every chapter's title distinct from every other's.
+ *
+ * Two chapters are written at once and neither can see the other's title; the
+ * writer is asked again when one comes back the same (`generateChapterStory`),
+ * and what still clashes after that is settled here, on the chapter just
+ * written: "…, Again" when it comes later in the book than the one it clashes
+ * with, its dates when it comes earlier. A book never prints one title twice.
+ */
+export function withDistinctTitle(chapters: Chapter[], chapterId: string): Chapter[] {
+  const at = chapters.findIndex((chapter) => chapter.id === chapterId);
+  const chapter = chapters[at];
+  if (!chapter) return chapters;
+  const others = chapters.filter((other, index) => index !== at && other.title.trim());
+  const clashing = others.filter((other) => titlesClash(other.title, chapter.title));
+  if (clashing.length === 0) return chapters;
+  const later = clashing.every((other) => other.index < chapter.index);
+  const title = distinctTitle(
+    chapter.title,
+    others.map((other) => other.title),
+    chapter.dateLabel,
+    later,
+  );
+  return chapters.map((entry) => (entry.id === chapterId ? { ...entry, title } : entry));
+}
+
+/**
+ * The chapters with none opening on `coverId`: a chapter not yet written that
+ * does takes its next best photograph, never the previous chapter's opener.
+ */
+function reopenAround(chapters: Chapter[], coverId: string, photos: PhotoAsset[]): Chapter[] {
+  if (!chapters.some((chapter) => chapter.heroPhotoId === coverId)) return chapters;
+  const byId = photoMapOf(photos);
+  const facts = plannableFactsOf(photos);
+  return chapters.map((chapter, index) => {
+    if (chapter.heroPhotoId !== coverId || chapter.aiStatus === "done") return chapter;
+    const previous = chapters[index - 1]?.heroPhotoId;
+    const hero = pickHero(
+      chapter.photoIds.map((id) => byId.get(id)).filter((photo): photo is PhotoAsset => Boolean(photo)),
+      { avoid: new Set([coverId]), previous: previous ? byId.get(previous) : undefined },
+    );
+    if (!hero || hero.id === coverId) return chapter;
+    const plan = (chapter.pagePlan ?? [])
+      .map((page) => ({ ...page, photos: page.photos.filter((id) => id !== hero.id) }))
+      .filter((page) => page.photos.length > 0);
+    return {
+      ...chapter,
+      heroPhotoId: hero.id,
+      pagePlan: reconcilePlan(plan, chapter.photoIds.filter((id) => id !== hero.id), facts) ?? chapter.pagePlan,
+    };
+  });
+}
+
 /* ------------------------------ re-planning ------------------------------ */
 
 /** A chapter's identity as a grouping: which part of the album it covers. */
@@ -1380,8 +1500,10 @@ export function replanChapters(
   current: Chapter[],
   photos: PhotoAsset[],
   chapterCount: number,
+  /** The book's cover, which no new chapter may open on. */
+  coverPhotoId?: string | null,
 ): Chapter[] {
-  const proposed = proposeChapters(photos, chapterCount);
+  const proposed = proposeChapters(photos, chapterCount, { avoid: [coverPhotoId] });
   const byGrouping = new Map(current.map((chapter) => [groupingKey(chapter), chapter]));
   const taken = new Set(current.map((chapter) => chapter.id));
 

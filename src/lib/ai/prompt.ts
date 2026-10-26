@@ -4,7 +4,7 @@ import {
   EXAMPLE_GOOD_OPENINGS,
   EXAMPLE_TITLES,
 } from "@/lib/ai/examples";
-import type { StoryRequest } from "@/types/story";
+import type { OutlineChapter, StoryRequest } from "@/types/story";
 
 /**
  * The editorial rules for chapter copy, kept away from any one vendor's SDK so
@@ -66,6 +66,8 @@ The opening photograph (always the first one attached, labelled as such) is prin
 
 Count the animals. When another animal is with them in several of the pictures — a second dog, a cat, a puppy that was not there before — that is the biggest news a stretch can have, and the chapter is about it: say so plainly, without naming the newcomer or guessing what it is to them. When two animals that look alike share the pictures and you cannot be sure which one is the pet, write about the two of them together.
 
+Also give "otherAnimal": true when another animal is plainly with the pet in at least two of the attached pictures, false otherwise. When it is true, the introduction says so.
+
 Seasons and the city are not a subject. The dates and the place are printed beside your title, and every chapter of every book has a season: a paragraph that is only weather turning ("autumn gave way to winter across the city", "the months rolled past") tells the reader nothing they cannot already see, and nine of them in one book read as the same paragraph nine times. Use a season or a place only when it is what the pictures are about — snow on the ground in most of them, a summer spent on a lawn, a trip somewhere new.
 
 Never write out the contents of the opening photograph. Where the pet is lying, which way they are facing, what their paws are doing, the colour of the wall behind them, the pattern of the blanket under them: the reader has that photograph in front of them. Saying what is in it is the one thing your paragraph must not spend its words on. When you want the feel of the period rather than the one moment the opening photograph catches, say it in general terms: what these weeks were for them, the routine they had, what kept happening.
@@ -78,7 +80,7 @@ Never guess whether the animal is male or female. Nothing you are given says so 
 
 Write about the pet, never the pictures. Never use: photograph, photo, picture, image, camera, snapshot, captures, frame, trace, moments, chapter, album.
 
-Write plainly. Say it the way you'd say it out loud, not the way a jacket blurb would. Cut ornamental scene-setting ("Spring demanded nothing more than…", "brought nothing better than…"), reflexive comparisons ("as if he'd earned it"), and stock filler words: "demanded", "coaxed", "drift(ed)", "nothing more/better than", "content to". If a sentence would sound strange said aloud to a friend, rewrite it plainer.
+Write plainly. Say it the way you'd say it out loud, not the way a jacket blurb would. Cut ornamental scene-setting ("Spring demanded nothing more than…", "brought nothing better than…"), reflexive comparisons ("as if he'd earned it"), and stock filler words: "demanded", "coaxed", "drift(ed)", "nothing more/better than", "content to", "without missing a beat", "came and went", "in stride", "steady stream". If a sentence would sound strange said aloud to a friend, rewrite it plainer.
 
 Don't reach for a mood the evidence doesn't support. Calm, sleepy, wistful language is what this writing slides into by default, and it is often just untrue: an animal who is plainly on the move in every picture was not "settling in" or "letting the day slow down". Take the period as it actually reads, whatever its pace and its temper were, and be true to that rather than to a tone.
 
@@ -94,7 +96,9 @@ Tell one thing about the period, not an inventory of it:
 
 Length: 25 to 40 words, two or three sentences. Title: 2 to 5 words, particular to this period — what happened in it or what it was about — rather than to one picture of it. Never a date, and never a calendar label: a season, a month, the city's name or "the months" on its own is what the printed date and place already say. Never a stock name for a stage of life that would fit any animal's book, and never a phrase that could read as a euphemism for death ("at rest", "where it ends", "the last…", "…ending", "final…") unless the book is a memorial and the pet has died. Date label: short — a season and a year, a month and a year, or a range of either, taken from this period's own dates and from nowhere else. Write a range of months with a spaced en dash between them and a range of whole years with an unspaced one; never "to" or a hyphen. Dates only: the place is printed beside it. No quotation marks, emoji, or markdown; never mention files, metadata, or AI.
 
-One book, not separate chapters. The request lists every chapter of the book in order, with the titles and first lines of the ones already written. Your title has to sit in that list as one of a set: different in its words and its shape from every title there — if they are pairs of nouns joined by "and", yours is not — and together they should read as a life going on, from the first chapter to the last. Don't open your introduction the way another chapter opens — not even with the same first word — and don't reach for the phrases they used; say what this stretch had that theirs did not. A long silence in the album before this chapter is a turn in the story — you may say things pick up again after a while, never invent why.
+One book, not separate chapters. The request lists every chapter of the book in order, with the titles and first lines of the ones already written. Your title has to sit in that list as one of a set: different in its words and its shape from every title there — if they are pairs of nouns joined by "and", yours is not — and together they should read as a life going on, from the first chapter to the last. Don't open your introduction the way another chapter opens — not even with the same first word — and don't reach for the phrases they used; say what this stretch had that theirs did not.
+
+Choose the chapter's angle before you write a word of it, and give it as "angle": two to five words naming what this stretch was about — snow, a party, car rides, a trip, another animal arriving, a long run of lawns. It must be a different angle from every one the request lists for the chapters already written, as long as the pictures show something else; most stretches of a life do. Visitors, company or people coming and going is the angle of one chapter in a book at most, because almost every album has people in it. A long silence in the album before this chapter is a turn in the story — you may say things pick up again after a while, never invent why.
 
 REFERENCE LINES — READ THIS BEFORE THE QUOTED LINES BELOW.
 Every quoted line from here on is an illustration, about other people's animals, and none of it may appear in what you write. The same lines are shown to every chapter of every book this writes, so one lifted from here turns up again and again to anyone who has read more than one of these — and whatever it names (a toy, a collar, a sofa, a lake, a fence) was never in this owner's album. Do not reuse one. Do not reword one lightly: changing the name, a word or two, or the order still counts as reusing it. Do not borrow its nouns. What comes back is checked against every line quoted here, and a match is thrown away. Take only the lesson written beside each one.
@@ -141,6 +145,7 @@ How to group them:
 - Keep them in the order given. A page's photographs are consecutive.
 - One to four photographs a page. Prefer two — a page of company is the default — and go to three or four for a run that clearly belongs together, like one afternoon.
 - A page of exactly one is earned, not the default: give it to a photograph plainly worth the room — the animal sharp, clearly the subject, the best of the chapter — or to one that plainly has nothing beside it to share a page with. Don't hand a page to one photograph just because the budget has room to spare.
+- Never put photographs taken more than ten days apart on one page: weeks apart is two occasions, however alike they look.
 - Use every photograph exactly once, and no number twice.
 - Stay inside the page budget you are given. If there are fewer photographs than the smallest number of pages, use one page each and no more.
 - Company over count: two photographs that belong together make a better page than the same two spread across two thin ones. Only go past two on a page when the budget would otherwise strand photographs outside it.
@@ -156,9 +161,13 @@ The caption on each page (the quoted lines in this section are reference lines t
 - No full stop at the end unless the line is a sentence. Never a date alone, and never only a season or a month: the date is already printed.
 - Never the camera, in any form: no photograph, picture, image, lens, close-up, "up close", posing, backdrop or background. "${EXAMPLE_CAPTIONS.lens}" is a line about a photograph; "${EXAMPLE_CAPTIONS.noseFirst}" is a line about a dog.
 - Never an inventory of what is in the picture ("${EXAMPLE_CAPTIONS.inventory}"). One warm observation, not a catalogue.
+- Never a line that would fit any page of any book: no "another look", no "sitting pretty", no "taking a break", no "quiet moments". No two captions in the book start with the same three words.
 - Every caption in the book is different. No two pages in this chapter get the same line or nearly the same line, and none repeats or closely echoes a line the request says the book has already used.
 - When there is nothing true and particular to say about a page — the pictures do not clearly show an animal, or show nothing you can describe with confidence — return an empty caption (""). The page then prints its date on its own, which is a good page. An empty caption is always better than an invented one, a repeated one, or one taken from these instructions.
 - Never anything about their weight, their age or their health, and nothing teasing if this book is a memorial.
+
+The opener:
+- Give "opener": the number of the page photograph that would open this chapter best — the pet large, sharp and plainly the subject, not small behind people or cut off. 0 when the opening photograph you were shown already is that. The one you pick is moved to the front of the chapter and printed beside your introduction, and the old one takes its place on the pages.
 
 The note, on a page of exactly two photographs:
 - Some layouts give each of the two photographs its own words: the caption beside the first, and the note beside the second. So on a page of two, write the caption about the first photograph (or about the pair), and the note about the second.
@@ -293,6 +302,14 @@ export type StoryPromptOptions = {
    * "these final years" — in a book whose pet is alive or may be.
    */
   wroteAnEnding?: boolean;
+  /**
+   * Worn phrases the draft that was thrown away leaned on — the seasons
+   * turning, stock filler, or a run of words another chapter already has —
+   * named so the second attempt can avoid them.
+   */
+  stale?: readonly string[];
+  /** The draft that was thrown away saw another animal and did not say so. */
+  missedOtherAnimal?: boolean;
 };
 
 /**
@@ -383,6 +400,14 @@ export function buildStoryPrompt(
             chapter.petName ? "the name or they" : "they"
           }.`
         : `The last draft called the animal ${pronoun === "he" ? "she" : "he"}. The owner says "${pronoun}". Use that, the name or they.`,
+    options.stale && options.stale.length > 0
+      ? `The last draft leaned on worn phrases this book already has or every book has: ${options.stale
+          .map((phrase) => `"${phrase}"`)
+          .join(", ")}. None of them, and nothing about the seasons turning: say what these pictures show instead.`
+      : null,
+    options.missedOtherAnimal
+      ? "The last draft saw another animal with the pet in these pictures and did not say so. Say it plainly in the introduction."
+      : null,
     options.wroteAnEnding
       ? "The last draft wrote about an ending — a final stretch, years ending, a farewell. Nothing in this book may read as an ending: this chapter is the most recent part of the album, nothing more."
       : null,
@@ -461,11 +486,40 @@ function bookOutlineLines(chapter: StoryRequest): string | null {
       entry.gapDays && entry.gapDays >= QUIET_DAYS ? `${describeGap(entry.gapDays)} after the chapter before` : null,
       here ? "(this chapter)" : null,
       !here && entry.title ? `"${entry.title}"` : null,
-      !here && entry.opening ? `opens: "${entry.opening}"` : null,
+      !here && entry.angle ? `angle: ${entry.angle}` : null,
+      !here && entry.otherAnimal ? "another animal in the pictures" : null,
+      !here && entry.opening ? `introduction: "${entry.opening}"` : null,
     ].filter(Boolean);
     return parts.join(" · ");
   });
-  return `The whole book, in order (titles and first lines are shown for the chapters already written):\n${rows.join("\n")}\nThis chapter's title and introduction must be its own among these: different words and a different shape from every title and opening above, about what this stretch had that the others did not.`;
+  return [
+    `The whole book, in order (titles, angles and introductions are shown for the chapters already written):\n${rows.join("\n")}`,
+    "Do not reuse these phrases or these angles. This chapter's title, angle and introduction must be its own among these: different words and a different shape from every title and introduction above, about what this stretch had that the others did not.",
+    otherAnimalLine(chapter, outline),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * What the chapters already written say about another animal, said outright.
+ *
+ * One run of the album named the second dog in the chapter where it arrives
+ * and the next run did not mention it anywhere: the rule asked for it, and the
+ * chapter had no way to know it was the one. The outline now carries, for each
+ * written chapter, whether the writer saw another animal in its pictures —
+ * and this turns that into a sentence the writer cannot miss. It is only ever
+ * said as "if it is in these pictures": the pictures decide, never the outline.
+ */
+function otherAnimalLine(chapter: StoryRequest, outline: readonly OutlineChapter[]): string | null {
+  const here = chapter.chapterNumber ?? 0;
+  const seen = outline.filter((entry) => entry.otherAnimal && entry.n !== here).map((entry) => entry.n);
+  if (seen.length === 0) return null;
+  const earliest = Math.min(...seen);
+  if (earliest < here) {
+    return `Another animal is with ${chapter.petName || "the pet"} in the pictures from chapter ${earliest} on. If it is in these pictures too, they are together now: say so plainly.`;
+  }
+  return `Chapter ${earliest} shows another animal with ${chapter.petName || "the pet"}, and no chapter before it that has been written does. If another animal is already in these pictures, this may be where it arrives: say so plainly, as the news of the stretch.`;
 }
 
 /** A silence in the album long enough to mention: the camera put away for a season. */
@@ -667,16 +721,66 @@ const FLAT_PHRASES = [
   /\bas if (he|she|they)('d| had| would have) earned it\b/i,
   /\bcontent to\b/i,
   /\bfinally (letting|coaxed)\b/i,
-  // The seasons turning, which every chapter of a one-city album came back
-  // as: "Heavy snow gave way to open lawns", "The months rolled on".
-  /\bgave way to\b/i,
-  /\b(the )?months (rolled|drifted|slipped) (on|past|by)\b/i,
   // "X, Y, and Z": the inventory the rules forbid by name, still the shape a
   // first chapter came back in ("a rush of visitors, empty hallways to sprint
   // down, and long grass to explore").
   // Not "…, as usual, and then…": an aside between commas is not a list.
   /[^,.;!?]+, [^,.;!?]+, (?:and|or) (?!then\b|so\b|still\b|yet\b)[^,.;!?]+/i,
 ];
+
+/**
+ * The seasons turning, which every chapter of a one-city album came back as:
+ * "Heavy snow gave way to open lawns", "The months rolled on", "as winter
+ * turned into spring". True of any stretch of any life, so it says nothing.
+ */
+const SEASON_CYCLE = [
+  /\b(gave|giving|gives|give) way to\b/i,
+  /\b(the )?(months|seasons|weeks|year) (rolled|drifted|slipped|turned|shifted|passed|moved|went) (on|past|by|over)\b/i,
+  /\bas the (months|seasons|weeks|year) (turned|changed|shifted|passed|went on|moved on|rolled on)\b/i,
+  /\b(spring|summer|autumn|fall|winter)\s+(turned|shifted|faded|melted|slid|moved|gave way)\b/i,
+  /\bfrom (deep |cold |long |early |late )?(spring|summer|autumn|fall|winter)\b[^.!?]{0,40}\b(in)?to (spring|summer|autumn|fall|winter)\b/i,
+  /\b(through|across) (changing|passing|the changing) seasons\b/i,
+];
+
+/** Filler that turns up in every book, and turned up in chapter after chapter of one. */
+const STOCK_FILLER = [
+  /\bwithout missing a beat\b/i,
+  /\bcame and went\b/i,
+  /\bcoming and going\b/i,
+  /\b(took|take|takes|taking) [^.!?]{0,30}\bin (their |her |his )?stride\b/i,
+  /\bsteady (stream|rhythm|routine)\b/i,
+  /\bthe routine stayed the same\b/i,
+];
+
+/**
+ * The worn phrases an introduction leans on, as written in it: the seasons
+ * turning, and the filler every book has. Empty when there are none.
+ */
+export function wornPhrases(blurb: string): string[] {
+  const found: string[] = [];
+  for (const pattern of [...SEASON_CYCLE, ...STOCK_FILLER]) {
+    const match = pattern.exec(blurb);
+    if (match) found.push(match[0].trim());
+  }
+  return found;
+}
+
+/**
+ * A caption that would fit any page of any book: what a writer reaches for
+ * when the page has nothing new in it, and better left off.
+ */
+const FILLER_CAPTIONS = [
+  /^another (look|shot|view|moment|angle|glance)\b/i,
+  /\bsitting pretty\b/i,
+  /\btaking a (quick |short |little )?break\b/i,
+  /\bquiet moments?\b/i,
+  /\bwithout missing a beat\b/i,
+  /\bcame and went\b/i,
+];
+
+export function isFillerCaption(line: string): boolean {
+  return FILLER_CAPTIONS.some((pattern) => pattern.test(line));
+}
 
 export function soundsLikeACaption(blurb: string): boolean {
   return FLAT_PHRASES.some((pattern) => pattern.test(blurb));

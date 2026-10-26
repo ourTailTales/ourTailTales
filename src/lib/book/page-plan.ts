@@ -145,7 +145,11 @@ export function planPages(photos: readonly PlannablePhoto[]): PlannedPage[] {
       const left = pages[index]!;
       const right = pages[index + 1]!;
       if (left.length + right.length > pageCap(photos.length)) continue;
-      const distance = apartness(left.at(-1)!, right[0]!) + (left.length + right.length) * 0.35;
+      // Weeks apart in different places is two occasions: merged only when
+      // nothing else is left to merge.
+      const occasions = weeksApart(left.at(-1)!, right[0]!) ? WEEKS_APART_PENALTY : 0;
+      const distance =
+        apartness(left.at(-1)!, right[0]!) + (left.length + right.length) * 0.35 + occasions;
       if (distance < bestDistance) {
         bestDistance = distance;
         bestAt = index;
@@ -387,6 +391,12 @@ export function planFromIndexes(
   planned: readonly { photos?: readonly number[]; caption?: string; note?: string }[] | undefined,
   /** The photographs the writer was shown, so their pages can print its line. */
   spotlightIds: readonly string[] = [],
+  /**
+   * When and where each photograph was taken, by id. With it, a page the
+   * writer put together from photographs weeks apart is split
+   * (`splitWeeksApart`); without it, the plan is taken as it came.
+   */
+  facts?: ReadonlyMap<string, PlannablePhoto>,
 ): PlannedPage[] | null {
   if (!planned || planned.length === 0 || photoIds.length === 0) return null;
   const shown = new Set(spotlightIds);
@@ -421,7 +431,123 @@ export function planFromIndexes(
   if (pages.length === 0) return null;
 
   const missing = photoIds.filter((_, index) => !used.has(index));
-  return reconcile(pages, [...photoIds], missing);
+  const split = facts ? splitWeeksApart(pages, facts) : pages;
+  return reconcile(split, [...photoIds], missing, facts);
+}
+
+/** Photographs further apart than this are two occasions, however alike they look. */
+export const APART_DAYS = 10;
+/** Near enough to be the same place: the same town, the same park. */
+const SAME_PLACE_KM = 25;
+/** What a weeks-apart pair adds to a merge's cost: more than any real gap within an occasion. */
+const WEEKS_APART_PENALTY = 100;
+
+/**
+ * Taken more than `APART_DAYS` apart and not in the same place. Photographs
+ * with no date cannot be told apart in time, and are never split for it.
+ */
+function weeksApart(left: PlannablePhoto, right: PlannablePhoto): boolean {
+  if (!left.capturedAt || !right.capturedAt) return false;
+  if (Math.abs(right.capturedAt - left.capturedAt) <= APART_DAYS * 86_400_000) return false;
+  return !samePlace(left, right);
+}
+
+function samePlace(left: PlannablePhoto, right: PlannablePhoto): boolean {
+  if (left.lat === undefined || left.lng === undefined || right.lat === undefined || right.lng === undefined) {
+    return false;
+  }
+  return kmBetween(left, right) <= SAME_PLACE_KM;
+}
+
+/** Further apart in time than `APART_DAYS`, wherever they were taken. */
+function daysApart(left: PlannablePhoto, right: PlannablePhoto): boolean {
+  if (!left.capturedAt || !right.capturedAt) return false;
+  return Math.abs(right.capturedAt - left.capturedAt) > APART_DAYS * 86_400_000;
+}
+
+/**
+ * The plan with every page split where its photographs were taken more than
+ * ten days apart.
+ *
+ * The writer is told never to do it, and still put a police car from
+ * December and an office from October on one page, and a page of three across
+ * April to June — under a line that fit only one of them. Split, each part is
+ * one occasion again. Photographs weeks apart in the same place may stay
+ * together, and only when the chapter has no pages left to give them: the
+ * splits made here are undone again, same place and smallest gap first, while
+ * the chapter runs past its pages.
+ *
+ * The page's line stays with the part holding its first photograph — the
+ * line of a page of two is written about the first — and is anchored afresh
+ * to that part. A photograph's own line goes with its photograph.
+ */
+export function splitWeeksApart(
+  plan: readonly PlannedPage[],
+  facts: ReadonlyMap<string, PlannablePhoto>,
+): PlannedPage[] {
+  const fact = (id: string): PlannablePhoto => facts.get(id) ?? { id };
+  type Part = { page: PlannedPage; from: number; joinable: boolean };
+  const parts: Part[] = [];
+  plan.forEach((page, from) => {
+    let current: string[] = [];
+    const pieces: { photos: string[]; joinable: boolean }[] = [];
+    let joinable = true;
+    for (const id of page.photos) {
+      const previous = current.at(-1);
+      if (previous && daysApart(fact(previous), fact(id))) {
+        pieces.push({ photos: current, joinable });
+        // Whether this split may be undone when the chapter runs out of pages.
+        joinable = samePlace(fact(previous), fact(id));
+        current = [];
+      }
+      current.push(id);
+    }
+    pieces.push({ photos: current, joinable });
+    pieces.forEach((piece, index) => {
+      const first = index === 0;
+      // A page that is not split keeps its line exactly as it was; a split one
+      // gives it to its first part, anchored to that part's photographs.
+      const line =
+        pieces.length === 1
+          ? withCaption(page, page.photos)
+          : first && page.caption
+            ? withCaption({ caption: page.caption, spotlight: page.spotlight }, piece.photos)
+            : {};
+      parts.push({
+        from,
+        joinable: index > 0 && piece.joinable,
+        page: { photos: piece.photos, ...line, ...notesOn(page.notes, piece.photos) },
+      });
+    });
+  });
+
+  // Over the chapter's pages: give back the same-place splits, smallest gap first.
+  while (parts.length > MAX_PHOTO_PAGES) {
+    let best = -1;
+    let bestGap = Infinity;
+    parts.forEach((part, index) => {
+      if (index === 0 || !part.joinable || parts[index - 1]!.from !== part.from) return;
+      const gap = Math.abs((fact(part.page.photos[0]!).capturedAt ?? 0) - (fact(parts[index - 1]!.page.photos.at(-1)!).capturedAt ?? 0));
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = index;
+      }
+    });
+    if (best === -1) break;
+    const left = parts[best - 1]!;
+    const right = parts[best]!;
+    const photos = [...left.page.photos, ...right.page.photos];
+    parts.splice(best - 1, 2, {
+      from: left.from,
+      joinable: left.joinable,
+      page: {
+        ...left.page,
+        photos,
+        ...notesOn([...(left.page.notes ?? []), ...(right.page.notes ?? [])], photos),
+      },
+    });
+  }
+  return parts.map((part) => part.page);
 }
 
 /**
@@ -651,6 +777,8 @@ export function captionBelongsOn(page: PlannedPage): boolean {
 export function reconcilePlan(
   plan: readonly (PlannedPage | readonly string[])[] | undefined,
   photoIds: readonly string[],
+  /** When and where each photograph was taken, so one that has arrived does not join a page weeks away. */
+  facts?: ReadonlyMap<string, PlannablePhoto>,
 ): PlannedPage[] | null {
   if (!plan || plan.length === 0) return null;
   const present = new Set(photoIds);
@@ -682,6 +810,7 @@ export function reconcilePlan(
     pages,
     [...photoIds],
     photoIds.filter((id) => !seen.has(id)),
+    facts,
   );
 }
 
@@ -690,7 +819,9 @@ function reconcile(
   pages: PlannedPage[],
   order: string[],
   missing: string[],
+  facts?: ReadonlyMap<string, PlannablePhoto>,
 ): PlannedPage[] {
+  const fact = (id: string): PlannablePhoto => facts?.get(id) ?? { id };
   const positionOf = new Map(order.map((id, index) => [id, index]));
   const placeOf = (page: PlannedPage): number =>
     Math.min(...page.photos.map((id) => positionOf.get(id) ?? 0));
@@ -709,7 +840,8 @@ function reconcile(
       { index: 0, distance: Infinity },
     );
     const page = pages[nearest.index]!;
-    if (page.photos.length < AUTO_MAX_PER_PAGE) page.photos.push(id);
+    const apart = page.photos.some((other) => weeksApart(fact(other), fact(id)));
+    if (page.photos.length < AUTO_MAX_PER_PAGE && !apart) page.photos.push(id);
     else pages.splice(nearest.index + 1, 0, { photos: [id] });
   }
 
@@ -724,8 +856,14 @@ function reconcile(
     let bestAt = 0;
     let bestSize = Infinity;
     for (let index = 0; index < pages.length - 1; index += 1) {
-      const size = pages[index]!.photos.length + pages[index + 1]!.photos.length;
-      if (size < bestSize && size <= MAX_PHOTOS_PER_PAGE) {
+      const left = pages[index]!;
+      const right = pages[index + 1]!;
+      // Photographs weeks apart are merged last, and only when they must be.
+      const size =
+        left.photos.length +
+        right.photos.length +
+        (weeksApart(fact(left.photos.at(-1)!), fact(right.photos[0]!)) ? WEEKS_APART_PENALTY : 0);
+      if (size < bestSize && left.photos.length + right.photos.length <= MAX_PHOTOS_PER_PAGE) {
         bestSize = size;
         bestAt = index;
       }

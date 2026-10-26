@@ -199,7 +199,7 @@ describe("what a chapter shows the writer", () => {
       dates: "March – August 2009",
       places: ["Washington"],
       title: "Small Feet, Long Halls",
-      opening: "Everything was new.",
+      opening: "Everything was new. The rest followed.",
     });
     // An unwritten chapter gives its dates and how long the album was quiet, not a title.
     expect(book.chapters[1]).toMatchObject({ n: 2, dates: "February 2010" });
@@ -231,7 +231,79 @@ describe("the book outline", () => {
       { ...base, id: "a", index: 0, startAt: 1, endAt: 2, aiStatus: "done" },
     ] as unknown as Chapter[]);
     expect(outline.chapters.map((entry) => entry.n)).toEqual([1, 2]);
-    expect(outline.chapters[0]!.opening).toBe("Done.");
+    expect(outline.chapters[0]!.opening).toBe("Done. More.");
     expect(outline.chapters[1]!.opening).toBeUndefined();
+  });
+});
+
+describe("a chapter that finished meanwhile with the same title or words", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const chapter = {
+    id: "c2",
+    index: 1,
+    photoIds: ["h", "p"],
+    candidateIds: ["h", "p"],
+    heroPhotoId: "h",
+    dateLabel: "x",
+    places: [],
+    startAt: null,
+    endAt: null,
+    title: "Chapter 2",
+    blurb: "",
+    aiStatus: "pending",
+  } as unknown as Chapter;
+  const photos = new Map<string, PhotoAsset>(
+    ["h", "p"].map((id) => [id, { id, capturedAt: null, orientation: "landscape", qualityScore: 0.5 } as PhotoAsset]),
+  );
+  const finished = {
+    ...chapter,
+    id: "c1",
+    index: 0,
+    title: "Running the Halls",
+    blurb: "Visitors came and went, but the routine stayed the same.",
+    aiStatus: "done",
+  };
+  const context = { petName: "Biscuit", birthYear: "", deathYear: "" };
+
+  it("asks once more, with the book as it stands, and takes the second answer", async () => {
+    storeChapters.list = [finished, chapter];
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...draft, title: "Running the halls" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...draft, title: "Parties and Patrol Cars" })));
+    const { story } = await generateChapterStory(chapter, photos, context);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const again = JSON.parse(fetchMock.mock.calls[1]![1].body as string) as StoryRequest;
+    expect(again.alreadyUsed?.titles).toContain("Running the Halls");
+    expect(again.book?.chapters[0]?.title).toBe("Running the Halls");
+    expect(story.title).toBe("Parties and Patrol Cars");
+  });
+
+  it("asks once more when the introduction repeats a run of another's words", async () => {
+    storeChapters.list = [finished, chapter];
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...draft, blurb: "Snow fell. Visitors came and went, but the routine stayed the same." })))
+      .mockResolvedValueOnce(new Response(JSON.stringify(draft)));
+    await generateChapterStory(chapter, photos, context);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks only once, and not at all when nothing clashes", async () => {
+    storeChapters.list = [finished, chapter];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ...draft, title: "Running the Halls" })));
+    await generateChapterStory(chapter, photos, context);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(draft)));
+    await generateChapterStory(chapter, photos, context);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

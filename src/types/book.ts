@@ -84,6 +84,10 @@ export type Chapter = {
    * than throwing it away.
    */
   pagePlan?: PlannedPage[];
+  /** What the writer said this chapter is about ("snow", "a second dog"), so no other chapter takes the same angle. */
+  angle?: string;
+  /** The writer saw another animal with the pet in several of this chapter's pictures. */
+  otherAnimal?: boolean;
 };
 
 /**

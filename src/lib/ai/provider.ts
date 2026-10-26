@@ -66,6 +66,10 @@ export type GenerateOptions = {
   guessedSex?: boolean;
   /** The refused draft spoke of an ending in a book whose pet is alive or may be. */
   wroteAnEnding?: boolean;
+  /** Worn phrases the refused draft leaned on, named for the second attempt. */
+  stale?: readonly string[];
+  /** The refused draft saw another animal in the pictures and did not say so. */
+  missedOtherAnimal?: boolean;
   /**
    * This call is already a second attempt, so the provider should not spend
    * a retry of its own on top of it.
@@ -100,6 +104,14 @@ export const ChapterStorySchema = z.object({
     .optional(),
   /** The closing page's line, asked for with the last chapter only. */
   closingLine: z.string().max(300).optional(),
+  /**
+   * What the chapter is about, whether another animal is in it, and which
+   * photograph should open it. Read as anything and kept only when they are
+   * what was asked for: none of them is worth losing the chapter's words.
+   */
+  angle: z.unknown().optional(),
+  otherAnimal: z.unknown().optional(),
+  opener: z.unknown().optional(),
   /**
    * Where the chapter mostly happened. Read as anything here and checked
    * against `SCENE_IDS` afterwards (`sceneFrom`), so a model that answers
@@ -161,14 +173,26 @@ export function parseStoryDraft(raw: string, providerId: string): StoryDraft {
   });
   const closingLine = keptLine(parsed.data.closingLine);
 
-  const { scene: rawScene, closingLine: _closing, ...rest } = parsed.data;
+  const {
+    scene: rawScene,
+    closingLine: _closing,
+    angle: rawAngle,
+    otherAnimal: rawOther,
+    opener: rawOpener,
+    ...rest
+  } = parsed.data;
   void _closing;
   const scene = sceneFrom(rawScene);
+  const angle = typeof rawAngle === "string" ? rawAngle.trim().slice(0, 80) : "";
+  const opener = typeof rawOpener === "number" && Number.isInteger(rawOpener) && rawOpener > 0 ? rawOpener : undefined;
   return {
     ...rest,
     ...(pages ? { pages } : {}),
     ...(scene ? { scene } : {}),
     ...(closingLine ? { closingLine } : {}),
+    ...(angle ? { angle } : {}),
+    ...(typeof rawOther === "boolean" ? { otherAnimal: rawOther } : {}),
+    ...(opener ? { opener } : {}),
   };
 }
 

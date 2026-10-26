@@ -13,6 +13,7 @@ import type {
   StoryRequest,
 } from "@/types/story";
 import { SCENE_IDS, type SceneId } from "@/types/theme";
+import { sharedRun, titlesClash } from "@/lib/story/lines";
 
 /**
  * The chapter's best photographs, after its opener: the pages that get a
@@ -125,6 +126,35 @@ export async function generateChapterStory(
     ...(await currentOutline(chapter.id)),
   };
 
+  let story = await requestStory(body, signal);
+
+  // Two chapters are written at once, and neither could see the other's
+  // title or introduction when it was sent. Read the book again now: if a
+  // chapter that finished meanwhile already has this title, or a run of its
+  // words, ask once more with the book as it stands. Once only — what comes
+  // back is kept, and the store makes a title that still clashes distinct.
+  const clash = await clashWithFinished(chapter.id, story);
+  if (clash && !signal?.aborted) {
+    const fresh = await currentOutline(chapter.id);
+    const used = await finishedLines(chapter.id);
+    const again: StoryRequest = {
+      ...body,
+      ...fresh,
+      ...withinBounds({
+        titles: [...new Set([...(body.alreadyUsed?.titles ?? []), ...used.titles])],
+        captions: [...new Set([...(body.alreadyUsed?.captions ?? []), ...used.captions])],
+      }),
+    };
+    try {
+      story = await requestStory(again, signal);
+    } catch {
+      // The first answer is still a written chapter.
+    }
+  }
+  return { story, places, spotlightIds };
+}
+
+async function requestStory(body: StoryRequest, signal?: AbortSignal): Promise<StoryDraft> {
   const response = await fetch("/api/story", {
     method: "POST",
     headers: { ...postHogHeaders(), "Content-Type": "application/json" },
@@ -137,8 +167,44 @@ export async function generateChapterStory(
     throw new Error(detail);
   }
 
-  const story = withKnownScene((await response.json()) as StoryDraft);
-  return { story, places, spotlightIds };
+  return withKnownScene((await response.json()) as StoryDraft);
+}
+
+/**
+ * Whether a chapter that finished while this one was being written already
+ * has its title, or a run of four or more words of its introduction.
+ */
+async function clashWithFinished(chapterId: string, story: StoryDraft): Promise<boolean> {
+  const others = await finishedChapters(chapterId);
+  return others.some(
+    (other) =>
+      (story.title && other.title && titlesClash(story.title, other.title)) ||
+      (story.blurb && other.blurb && sharedRun(story.blurb, other.blurb, 4) !== null),
+  );
+}
+
+/** The other chapters of the book that are written, read from the store now. */
+async function finishedChapters(chapterId: string): Promise<Chapter[]> {
+  try {
+    const { useOurTailTalesStore } = await import("@/store/useOurTailTalesStore");
+    return useOurTailTalesStore
+      .getState()
+      .chapters.filter((other) => other.id !== chapterId && other.aiStatus === "done");
+  } catch {
+    return [];
+  }
+}
+
+/** The titles and captions the other written chapters hold now. */
+async function finishedLines(chapterId: string): Promise<{ titles: string[]; captions: string[] }> {
+  const others = await finishedChapters(chapterId);
+  return {
+    titles: others.map((other) => other.title).filter((title) => title.trim()),
+    captions: others
+      .flatMap((other) => other.pagePlan ?? [])
+      .map((page) => page.caption ?? "")
+      .filter((caption) => caption.trim()),
+  };
 }
 
 /**
@@ -274,7 +340,11 @@ export function bookOutline(chapters: readonly Chapter[]): BookOutline {
       ].slice(0, 3);
       const written = chapter.aiStatus === "done";
       const title = written ? chapter.title.trim().slice(0, 80) : "";
-      const opening = written ? firstSentence(chapter.blurb).slice(0, 240) : "";
+      // The whole introduction, not its first line: a phrase from its second
+      // sentence ("visitors came and went, but the routine stayed the same")
+      // turned up again, word for word, in the next chapter.
+      const opening = written ? chapter.blurb.trim().slice(0, MAX_OUTLINE_OPENING) : "";
+      const angle = written ? chapter.angle?.trim().slice(0, 80) : "";
       return {
         n: chapter.index + 1,
         dates: outlineDates(chapter.startAt, chapter.endAt).slice(0, 60) || chapter.dateLabel.slice(0, 60),
@@ -283,16 +353,15 @@ export function bookOutline(chapters: readonly Chapter[]): BookOutline {
         ...(gap !== null && gap > 0 ? { gapDays: Math.min(100_000, gap) } : {}),
         ...(title ? { title } : {}),
         ...(opening ? { opening } : {}),
+        ...(angle ? { angle } : {}),
+        ...(written && chapter.otherAnimal ? { otherAnimal: true } : {}),
       };
     }),
   };
 }
 
-function firstSentence(text: string): string {
-  const trimmed = text.trim();
-  const end = trimmed.search(/[.!?…](\s|$)/);
-  return end === -1 ? trimmed : trimmed.slice(0, end + 1);
-}
+/** An introduction is 25 to 40 words; this is room for one that ran long. */
+const MAX_OUTLINE_OPENING = 600;
 
 /**
  * "March 2009", "March – August 2009", "October 2009 – June 2010", in UTC like

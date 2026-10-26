@@ -103,9 +103,13 @@ export type OutlineChapter = {
   photos: number;
   /** Days since the previous chapter's last photograph: a long silence is a turn in the story. */
   gapDays?: number;
-  /** Its title and the first sentence of its introduction, once written. */
+  /** Its title and its whole introduction, once written. */
   title?: string;
   opening?: string;
+  /** What it was about, in a few words, once written: "snow", "a second dog". */
+  angle?: string;
+  /** Another animal is plainly with the pet in its pictures, once written. */
+  otherAnimal?: boolean;
 };
 
 export type PhotoFacts = {
@@ -156,6 +160,20 @@ export type StoryDraft = {
    * chapter, and whenever it did not pass the checks.
    */
   closingLine?: string;
+  /**
+   * What this chapter is about, in two to five words — the angle the writer
+   * chose so that no two chapters of one book are about the same thing.
+   */
+  angle?: string;
+  /**
+   * The number of the page photograph that would open the chapter best — the
+   * pet large, clear and the subject — or absent to keep the one it has. The
+   * book takes it only when it is not the cover and not another chapter's
+   * opener.
+   */
+  opener?: number;
+  /** Another animal is plainly with the pet in several of the pictures. */
+  otherAnimal?: boolean;
 };
 
 /**

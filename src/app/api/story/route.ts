@@ -114,7 +114,10 @@ const requestSchema = z.object({
             photos: z.number().int().nonnegative().max(1000),
             gapDays: z.number().int().nonnegative().max(100_000).optional(),
             title: z.string().max(80).optional(),
-            opening: z.string().max(240).optional(),
+            // The whole introduction, so a later chapter can avoid its phrases.
+            opening: z.string().max(600).optional(),
+            angle: z.string().max(80).optional(),
+            otherAnimal: z.boolean().optional(),
           }),
         )
         .max(50),

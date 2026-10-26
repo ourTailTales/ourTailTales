@@ -723,11 +723,10 @@ function PhotoPagePanel({
               rows={3}
               maxLength={MAX_NOTE_LENGTH}
               aria-label={noteSlots === 1 ? "Note for this page" : `Note ${slot + 1} of ${noteSlots}`}
-              placeholder={
-                slot === 0
-                  ? "He met the water the way he met everything."
-                  : "And the second photo's story."
-              }
+              // What the page prints in this slot when the owner writes
+              // nothing: the line written for that photograph, the page's
+              // caption in the first slot, or a sample of what to write.
+              placeholder={writtenForYou(page, slot) ?? (slot === 0 ? "He met the water the way he met everything." : "And the second photo's story.")}
               className={`${inputClass} resize-none leading-relaxed`}
             />
           ))}
@@ -945,6 +944,20 @@ function Toggle({
       {label}
     </button>
   );
+}
+
+/**
+ * The words a note slot prints when the owner has written none: the line
+ * written for the photograph in that slot (`BookPage.aiNotes`), or, in the
+ * first slot, the page's caption. Null when the slot would print only a date.
+ */
+export function writtenForYou(
+  page: { notes?: (string | null)[]; aiNotes?: boolean[]; caption?: string },
+  slot: number,
+): string | null {
+  const line = page.aiNotes?.[slot] ? page.notes?.[slot]?.trim() : undefined;
+  if (line) return line;
+  return slot === 0 && page.caption?.trim() ? page.caption.trim() : null;
 }
 
 /** Years only — a date picker for a birth year nobody is certain of is worse. */

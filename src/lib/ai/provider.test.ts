@@ -90,6 +90,21 @@ describe("parseStoryDraft", () => {
     expect(draft).not.toHaveProperty("closingLine");
   });
 
+  it("keeps the angle, the other animal and the opener pick only when they are what was asked", () => {
+    const draft = parseStoryDraft(
+      JSON.stringify({ title: "T", dateLabel: "D", blurb: "B", angle: " deep snow ", otherAnimal: true, opener: 4 }),
+      "test",
+    );
+    expect(draft).toMatchObject({ angle: "deep snow", otherAnimal: true, opener: 4 });
+    const odd = parseStoryDraft(
+      JSON.stringify({ title: "T", dateLabel: "D", blurb: "B", angle: 3, otherAnimal: "yes", opener: 0 }),
+      "test",
+    );
+    expect(odd).not.toHaveProperty("angle");
+    expect(odd).not.toHaveProperty("otherAnimal");
+    expect(odd).not.toHaveProperty("opener");
+  });
+
   it("keeps a draft with no pages at all", () => {
     const draft = parseStoryDraft(
       JSON.stringify({ title: "T", dateLabel: "D", blurb: "B" }),
