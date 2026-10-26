@@ -63,11 +63,12 @@ export async function grantDigitalAccess(
       ? session.payment_intent
       : (session.payment_intent?.id ?? null);
 
-  // The length the session was priced for. A session opened for a short book
-  // could otherwise be paid after a longer one was saved onto the same draft.
-  // Sessions opened before this was recorded carry none and are not limited.
+  // The length the session was opened for is kept in its metadata for the
+  // record, but no longer limits the grant. The PDF is one flat price
+  // (`DIGITAL_PRICE`), so a book that grew between checkout and payment has
+  // still been paid for in full; holding it would hold a paid book for a
+  // difference that does not exist.
   const paidChapters = Math.floor(Number(session.metadata?.chapterCount));
-  const limited = Number.isFinite(paidChapters) && paidChapters > 0;
 
   // Conditional on not already being purchased, so a redelivered webhook
   // cannot re-grant or send a second confirmation. Conditional, too, on the
@@ -89,13 +90,7 @@ export async function grantDigitalAccess(
       .eq("id", draftId)
       .is("digital_purchased_at", null)
       .not("clean_pdf_storage_path", "is", null);
-    return (
-      limited
-        ? query.or(`chapter_count.is.null,chapter_count.lte.${paidChapters}`)
-        : query
-    )
-      .select("id, pet_name")
-      .maybeSingle();
+    return query.select("id, pet_name").maybeSingle();
   };
 
   let { data: claimed, error } = await claim(true);
@@ -110,7 +105,14 @@ export async function grantDigitalAccess(
   }
 
   if (error) throw new Error(error.message);
-  if (!claimed) return explainMissedClaim(session, draftId, paymentIntentId, limited ? paidChapters : null);
+  if (!claimed) {
+    return explainMissedClaim(
+      session,
+      draftId,
+      paymentIntentId,
+      Number.isFinite(paidChapters) && paidChapters > 0 ? paidChapters : null,
+    );
+  }
 
   await captureServerEvent(
     session.metadata?.posthogDistinctId || draftId,
@@ -220,12 +222,15 @@ async function explainMissedClaim(
     return "held";
   }
 
+  // Unpaid, its file present, and still the claim matched nothing: a write
+  // landing at the same moment, most likely. Nothing here explains it, so a
+  // person looks.
   await alertOps("A PDF was paid for but not released", {
     draft: draftId,
     paymentIntent: paymentIntentId,
     paidForChapters: paidChapters ?? "unknown",
     bookChapters: row.chapter_count,
-    note: "The book on the draft is longer than the one the payment was for. Refund the payment, or charge the difference and release it by hand.",
+    note: "Check the draft, then release it by hand or refund the payment.",
   });
   return "held";
 }

@@ -6,6 +6,7 @@ import { renderAiThumbnail } from "@/lib/photo/pipeline";
 import type { Chapter, PlaceLabel } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 import type { PetProfile, PhotoFacts, StoryDraft, StoryRequest } from "@/types/story";
+import { SCENE_IDS, type SceneId } from "@/types/theme";
 
 /**
  * Representative thumbnails sent per chapter. The product promise is three to
@@ -112,8 +113,24 @@ export async function generateChapterStory(
     throw new Error(detail);
   }
 
-  const story = (await response.json()) as StoryDraft;
+  const story = withKnownScene((await response.json()) as StoryDraft);
   return { story, places, spotlightIds };
+}
+
+/**
+ * The draft with its scene kept only when it is one the designs know.
+ *
+ * The route already checks it (`parseStoryDraft`). Checked again here
+ * because the scene picks the chapter's ornaments, and a page cached from a
+ * deploy before or after a change to `SCENE_IDS` can meet a server that
+ * answers in words this bundle has no ornaments for. A draft without one is
+ * the ordinary case for older books; the book falls back to its place names.
+ */
+export function withKnownScene(story: StoryDraft): StoryDraft {
+  const { scene, ...rest } = story;
+  return typeof scene === "string" && (SCENE_IDS as readonly string[]).includes(scene)
+    ? { ...rest, scene: scene as SceneId }
+    : rest;
 }
 
 /**
@@ -237,6 +254,9 @@ async function resolvePlaces(
       }),
     });
     if (!response.ok) return [];
+    // Each place also carries `kind` (village, town, city…) beside the
+    // label. Kept as it came: it rides along on `chapter.places` for the
+    // designs, and `/api/story` strips it from what reaches the prompt.
     const data = (await response.json()) as { places: PlaceLabel[] };
     return data.places ?? [];
   } catch {

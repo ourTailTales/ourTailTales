@@ -586,3 +586,53 @@ describe("generateCheckedStory", () => {
     await expect(generateCheckedStory({ generateStory }, chapter)).rejects.toThrow("503");
   });
 });
+
+describe("the chapter's scene through the guard", () => {
+  const copied = draftOf({
+    title: EXAMPLE_TITLES.tooHot,
+    blurb: EXAMPLE_GOOD_OPENINGS.tooHot,
+  });
+
+  it("is kept on a draft the checks change", () => {
+    const check = checkDraft(
+      draftOf({ scene: "forest", dateLabel: "Spring 2016" }, [EXAMPLE_CAPTIONS.lens]),
+      chapter,
+    );
+    expect(check.draft.scene).toBe("forest");
+    expect(check.draft.dateLabel).toBe("");
+  });
+
+  it("is returned with a clean first draft", async () => {
+    const generateStory = vi.fn().mockResolvedValue(draftOf({ scene: "beach" }));
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("beach");
+  });
+
+  it("comes from the retry when the retry wins", async () => {
+    const generateStory = vi
+      .fn()
+      .mockResolvedValueOnce({ ...copied, scene: "beach" })
+      .mockResolvedValueOnce(draftOf({ scene: "lake" }));
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("lake");
+  });
+
+  it("is taken from the other draft when the winning one has none", async () => {
+    const generateStory = vi
+      .fn()
+      .mockResolvedValueOnce({ ...copied, scene: "snow" })
+      .mockResolvedValueOnce(draftOf());
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("snow");
+  });
+
+  it("is kept when the retry fails and the first draft is returned", async () => {
+    const generateStory = vi
+      .fn()
+      .mockResolvedValueOnce({ ...copied, scene: "city" })
+      .mockRejectedValueOnce(new Error("503"));
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("city");
+  });
+
+  it("is never invented when neither draft has one", async () => {
+    const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
+    expect(await generateCheckedStory({ generateStory }, chapter)).not.toHaveProperty("scene");
+  });
+});

@@ -16,6 +16,7 @@ import { MediaResolution, ThinkingLevel } from "@google/genai";
 
 import { createGeminiProvider } from "@/lib/ai/gemini";
 import type { StoryRequest } from "@/types/story";
+import { SCENE_IDS } from "@/types/theme";
 
 const chapter: StoryRequest = {
   petName: "Rocket",
@@ -83,5 +84,128 @@ describe("the Gemini provider's cost settings", () => {
     generateContent.mockRejectedValue(new Error("503 overloaded"));
     await expect(createGeminiProvider().generateStory(chapter)).rejects.toThrow("503");
     expect(generateContent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the Gemini profile call", () => {
+  beforeEach(() => {
+    generateContent.mockReset();
+    process.env.GEMINI_API_KEY = "test";
+    delete process.env.AI_MODEL;
+  });
+
+  const answer = (extra: Record<string, unknown>) =>
+    reply(
+      JSON.stringify({
+        appearance: "a caramel dog",
+        accessories: [],
+        motifs: [],
+        palettes: [],
+        ...extra,
+      }),
+    );
+
+  const request = (thumbnails: string[]) => ({ petName: "Biscuit", thumbnails });
+
+  it("asks for the vibe and the cover pick, with the shared vocabulary", async () => {
+    generateContent.mockResolvedValue(answer({}));
+    await createGeminiProvider().generateProfile(request(["data:image/jpeg;base64,AAAA"]));
+
+    const schema = generateContent.mock.calls[0]![0].config.responseSchema;
+    expect(schema.required).toEqual(expect.arrayContaining(["vibe", "coverPhoto"]));
+    expect(schema.properties.vibe.properties.personality.enum).toEqual([
+      "sweet",
+      "playful",
+      "adventurous",
+      "cozy",
+      "gentle",
+      "goofy",
+      "regal",
+    ]);
+    expect(schema.properties.vibe.properties.energy.enum).toEqual(["calm", "lively"]);
+    expect(schema.properties.vibe.properties.suggestedTheme.enum).toEqual([
+      "garden",
+      "seaside",
+      "woodland",
+    ]);
+  });
+
+  it("labels each photograph so the cover pick names the one it means", async () => {
+    generateContent.mockResolvedValue(answer({}));
+    await createGeminiProvider().generateProfile(
+      request(["data:image/jpeg;base64,AAAA", "data:image/png;base64,BBBB"]),
+    );
+    const parts = generateContent.mock.calls[0]![0].contents[0].parts;
+    expect(parts.slice(1)).toEqual([
+      { text: "Photograph 1:" },
+      { inlineData: { mimeType: "image/jpeg", data: "AAAA" } },
+      { text: "Photograph 2:" },
+      { inlineData: { mimeType: "image/png", data: "BBBB" } },
+    ]);
+  });
+
+  it("returns the pick in the browser's numbering when a thumbnail was refused", async () => {
+    // The second thumbnail is not an image the model is sent, so the model's
+    // "Photograph 2" is the browser's third thumbnail.
+    generateContent.mockResolvedValue(
+      answer({ vibe: { personality: "sweet", energy: "calm", suggestedTheme: "garden" }, coverPhoto: 2 }),
+    );
+    const profile = await createGeminiProvider().generateProfile(
+      request([
+        "data:image/jpeg;base64,AAAA",
+        "data:image/gif;base64,R0lG",
+        "data:image/jpeg;base64,CCCC",
+      ]),
+    );
+    expect(profile.coverIndex).toBe(2);
+    expect(profile.vibe).toEqual({ personality: "sweet", energy: "calm", suggestedTheme: "garden" });
+  });
+
+  it("drops a pick of a photograph the model was never shown", async () => {
+    generateContent.mockResolvedValue(answer({ coverPhoto: 3 }));
+    const profile = await createGeminiProvider().generateProfile(
+      request(["data:image/jpeg;base64,AAAA", "not a data url", "data:image/jpeg;base64,CCCC"]),
+    );
+    expect(profile.coverIndex).toBeUndefined();
+  });
+
+  it("keeps the description and colors when the vibe comes back wrong", async () => {
+    generateContent.mockResolvedValue(
+      answer({ vibe: { personality: "majestic", energy: "medium" }, coverPhoto: "best" }),
+    );
+    const profile = await createGeminiProvider().generateProfile(
+      request(["data:image/jpeg;base64,AAAA"]),
+    );
+    expect(profile.appearance).toBe("a caramel dog");
+    expect(profile).not.toHaveProperty("vibe");
+    expect(profile).not.toHaveProperty("coverIndex");
+  });
+});
+
+describe("the Gemini chapter call's scene", () => {
+  beforeEach(() => {
+    generateContent.mockReset();
+    process.env.GEMINI_API_KEY = "test";
+  });
+
+  it("asks for one of the shared scenes, and returns it", async () => {
+    generateContent.mockResolvedValue(
+      reply(JSON.stringify({ ...JSON.parse(story), scene: "lake" })),
+    );
+    const draft = await createGeminiProvider().generateStory(chapter);
+
+    const schema = generateContent.mock.calls[0]![0].config.responseSchema;
+    expect(schema.required).toContain("scene");
+    expect(schema.properties.scene.enum).toEqual([...SCENE_IDS]);
+    expect(draft.scene).toBe("lake");
+  });
+
+  it("returns the chapter without a scene the designs do not know", async () => {
+    generateContent.mockResolvedValue(
+      reply(JSON.stringify({ ...JSON.parse(story), scene: "volcano" })),
+    );
+    const draft = await createGeminiProvider().generateStory(chapter);
+    expect(draft.title).toBe("The Lawn Was His");
+    expect(draft).not.toHaveProperty("scene");
   });
 });

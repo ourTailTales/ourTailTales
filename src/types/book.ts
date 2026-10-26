@@ -1,10 +1,27 @@
 import type { SceneId, ThemeId } from "@/types/theme";
 import type { PetProfile } from "@/types/story";
 
+/**
+ * What kind of place a label names, as the geocoder classed it: from a city
+ * down to a hamlet, or only a county, state or country when no settlement was
+ * named. Lets the book say "near" a hamlet and "in" a city.
+ */
+export type PlaceKind =
+  | "city"
+  | "town"
+  | "village"
+  | "hamlet"
+  | "municipality"
+  | "county"
+  | "state"
+  | "country";
+
 export type PlaceLabel = {
   city?: string;
   region?: string;
   country?: string;
+  /** Absent from labels made before the geocoder reported it. */
+  kind?: PlaceKind;
 };
 
 export type AiStatus = "idle" | "pending" | "done" | "error";

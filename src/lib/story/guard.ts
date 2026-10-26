@@ -352,10 +352,16 @@ export async function generateCheckedStory(
   // title that is still another chapter's is kept in its second form.
   const [base, other] = problems(second) <= problems(first) ? [second, first] : [first, second];
   const kept = usable(base);
+  // The scene is nothing the checks above look at — it is one word from a
+  // fixed list, already checked when the draft was read — so it is kept from
+  // whichever draft gave one. Losing it would only cost the chapter its
+  // ornaments, but there is no reason to lose it.
+  const scene = kept.scene ?? other.draft.scene;
   return {
     ...kept,
     title: titleLost(base) && !titleLost(other) ? other.draft.title : kept.title,
     blurb: blurbLost(base) && !blurbLost(other) ? other.draft.blurb : kept.blurb,
+    ...(scene ? { scene } : {}),
   };
 }
 

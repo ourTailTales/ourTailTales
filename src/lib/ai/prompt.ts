@@ -35,8 +35,26 @@ import type { StoryRequest } from "@/types/story";
 export function storySystemPrompt(options: { stillHere?: boolean } = {}): string {
   const tense =
     options.stillHere === true ? LIVING : options.stillHere === false ? MEMORIAL : UNKNOWN;
-  return `${BASE_RULES}\n\n${tense}\n\n${PAGE_PLAN_RULES}`;
+  return `${BASE_RULES}\n\n${tense}\n\n${SCENE_RULES}\n\n${PAGE_PLAN_RULES}`;
 }
+
+/**
+ * Where the chapter happened, as one word the book's designs can dress it in
+ * (`SceneId`): shells and waves for a beach, pine sprigs for a forest.
+ *
+ * Judged from the pictures rather than from the place names, because a
+ * place name says where the album was and not where the dog was: a week in
+ * a city spent on the sofa is home, not city. A wrong scene puts the wrong
+ * ornaments round somebody's photographs, so the rule ends in mixed — the
+ * plain answer — whenever the pictures do not agree.
+ */
+const SCENE_RULES = `You also say where this chapter mostly happened, as "scene": one word, chosen from what the attached pictures mostly show.
+- Water and sand by the sea is beach; a lakeshore, a river or a pond is lake.
+- Trees and woodland trails are forest. Peaks and rocky heights are mountains; snow on the ground or snowy slopes is snow.
+- Streets and buildings are city. Lawns, paths and benches in a public green are park. Fields, farms and open country are countryside. Flowerbeds and a planted garden are garden.
+- Indoors — the sofa, the bed, the kitchen floor — or the home's own yard is home.
+- Sand, rock and cactus far from water is desert.
+- Anything else, or pictures that do not mostly agree, is mixed. The place names may settle a close call between two of these, never decide one on their own, and when you are unsure, mixed is the right answer.`;
 
 const BASE_RULES = `You write the short introduction that opens each chapter of a printed book about someone's pet, made from their own photo album. Write like a friend who knows this animal, texting the owner about the album, not blurbing a novel: plain, warm, specific — and reaching for the funny or charming angle on what actually happened, not just reporting it. A little wit told straight is worth more than a mood set decoratively.
 
@@ -338,7 +356,7 @@ export function buildStoryPrompt(
 
   return `${lines.join("\n")}
 
-Write this period's title, a short date label, and the 25 to 40 word introduction to these weeks — what they were, not what one photograph shows.${layout}`;
+Write this period's title, a short date label, and the 25 to 40 word introduction to these weeks — what they were, not what one photograph shows. Then give the scene: where these weeks mostly happened, from what the attached pictures show.${layout}`;
 }
 
 /**

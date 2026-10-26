@@ -10,13 +10,14 @@ import { stripeClient, toMinorUnits } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
- * Checkout for the clean PDF — 30% of the hardcover price for this book's
- * chapter count.
+ * Checkout for the clean PDF — one flat price (`DIGITAL_PRICE`), whatever
+ * the book's length.
  *
- * The amount comes from `pricing.ts` and the draft's own stored chapter
- * count, never from the request: the browser says which book, not what it
- * costs. Nothing is granted here either — the webhook is still the only
- * thing that records a payment.
+ * The amount comes from `pricing.ts` (`digitalPriceFor`, which still takes
+ * the draft's own stored chapter count so a length-based price would be a
+ * change there and nowhere else), never from the request: the browser says
+ * which book, not what it costs. Nothing is granted here either — the
+ * webhook is still the only thing that records a payment.
  */
 /** How long a PDF checkout can be paid for. Stripe allows 30 minutes to 24 hours. */
 const CHECKOUT_LIFETIME_MS = 23 * 60 * 60 * 1000;
@@ -152,8 +153,10 @@ export async function POST(request: Request): Promise<Response> {
         metadata: {
           draftId: draft.id,
           draftSecret: secret,
-          // The length this price is for. The webhook releases the file only
-          // if the book on the draft is still no longer than this.
+          // The length this payment is for. The webhook releases the file
+          // only if the book on the draft is still no longer than this. The
+          // price no longer depends on it, but what was bought does: one
+          // book, at the length it had when it was paid for.
           chapterCount: String(row.chapter_count ?? BASE_CHAPTERS),
           ...(posthogDistinctId ? { posthogDistinctId } : {}),
         },
