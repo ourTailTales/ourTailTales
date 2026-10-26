@@ -163,8 +163,16 @@ describe("the profile's vibe and cover pick", () => {
     }
   });
 
+  it("takes back every scrapbook theme the model may suggest", () => {
+    for (const suggestedTheme of ["meadow", "winter", "cafe", "desert", "garden"]) {
+      expect(parse({ vibe: { personality: "regal", energy: "calm", suggestedTheme } }).vibe?.suggestedTheme).toBe(
+        suggestedTheme,
+      );
+    }
+  });
+
   it("drops only the theme when it is not one the model may suggest", () => {
-    for (const suggestedTheme of ["classic", "bold", "jungle", 3, undefined]) {
+    for (const suggestedTheme of ["classic", "bold", "forgetmenot", "jungle", 3, undefined]) {
       expect(parse({ vibe: { personality: "regal", energy: "calm", suggestedTheme } }).vibe).toEqual({
         personality: "regal",
         energy: "calm",

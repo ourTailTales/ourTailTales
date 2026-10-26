@@ -15,6 +15,7 @@ vi.mock("@google/genai", async (importOriginal) => {
 import { MediaResolution, ThinkingLevel } from "@google/genai";
 
 import { createGeminiProvider } from "@/lib/ai/gemini";
+import { SUGGESTED_THEMES } from "@/lib/ai/themes";
 import type { StoryRequest } from "@/types/story";
 import { SCENE_IDS } from "@/types/theme";
 
@@ -124,11 +125,11 @@ describe("the Gemini profile call", () => {
       "regal",
     ]);
     expect(schema.properties.vibe.properties.energy.enum).toEqual(["calm", "lively"]);
-    expect(schema.properties.vibe.properties.suggestedTheme.enum).toEqual([
-      "garden",
-      "seaside",
-      "woodland",
-    ]);
+    // Every theme the profile may suggest (`lib/ai/themes`), the newer ones among them.
+    expect(schema.properties.vibe.properties.suggestedTheme.enum).toEqual([...SUGGESTED_THEMES]);
+    expect(schema.properties.vibe.properties.suggestedTheme.enum).toEqual(
+      expect.arrayContaining(["garden", "seaside", "woodland", "meadow", "winter", "cafe", "desert"]),
+    );
   });
 
   it("labels each photograph so the cover pick names the one it means", async () => {

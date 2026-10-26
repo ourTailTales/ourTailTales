@@ -1,3 +1,4 @@
+import { FALLBACK_THEME, suggestedThemeRule } from "@/lib/ai/themes";
 import type { ProfileRequest } from "@/types/story";
 
 /**
@@ -39,8 +40,8 @@ All colors are hex, like #a33b2f.
 5. vibe — how this animal comes across in these photographs, for the book's look. Read it from what is plainly visible: posture, expression, what they are doing, where they are. Never from what pets of this kind are usually like.
    - personality: exactly one of sweet, playful, adventurous, cozy, gentle, goofy, regal. sweet and gentle for a soft, calm, affectionate look; cozy for an animal mostly curled up indoors, on beds and blankets; playful for toys, running and games; goofy for a tongue out, odd poses, a clownish face; adventurous for trails, hills, water and the outdoors far from home; regal for a poised, dignified, sitting-tall look.
    - energy: calm or lively, from what they are mostly doing in these photographs — resting and sitting is calm, running, jumping and playing is lively.
-   - suggestedTheme: exactly one of garden, seaside, woodland. Water or a beach in more than one of the photographs is seaside. Trails, forest, mountains or snow, or an adventurous animal, is woodland. Otherwise — a sweet, gentle or cozy animal, or photographs mostly at home, in a garden or a park — garden. When nothing in the photographs points anywhere, garden.
-   If the photographs do not clearly show an animal, give gentle, calm and garden.
+   - suggestedTheme: ${suggestedThemeRule()}
+   If the photographs do not clearly show an animal, give gentle, calm and ${FALLBACK_THEME}.
 6. coverPhoto — the photographs are labelled Photograph 1, Photograph 2 and so on. Give the number of the one that would make the best cover for the book: the pet clearly in it and the main subject, facing the camera, sharp, well lit, not cut off. Judge every photograph on its own merits; the order they come in says nothing about which is best. Give 0 if none of them clearly qualifies — blurred, the animal turned away or too small to see, or no animal at all. 0 is a correct and common answer.`;
 
 export function buildProfilePrompt(request: ProfileRequest): string {

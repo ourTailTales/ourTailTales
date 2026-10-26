@@ -8,6 +8,7 @@ import {
 } from "@google/genai";
 
 import { PROFILE_SYSTEM_PROMPT, buildProfilePrompt } from "@/lib/ai/profile-prompt";
+import { SUGGESTED_THEMES } from "@/lib/ai/themes";
 import {
   buildStoryPrompt,
   picturedNumbers,
@@ -194,8 +195,9 @@ const PROFILE_SCHEMA: Schema = {
         suggestedTheme: {
           type: Type.STRING,
           format: "enum",
-          // Not the two plain looks: those are the owner's to choose.
-          enum: ["garden", "seaside", "woodland"],
+          // Every scrapbook theme the book has (`lib/ai/themes`), so one
+          // added later is offered too; not the plain looks or the memorial one.
+          enum: [...SUGGESTED_THEMES],
         },
       },
       required: ["personality", "energy", "suggestedTheme"],

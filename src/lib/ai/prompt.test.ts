@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PROMPT_EXAMPLE_LINES } from "@/lib/ai/examples";
 import { PROFILE_SYSTEM_PROMPT, buildProfilePrompt } from "@/lib/ai/profile-prompt";
+import { SUGGESTED_THEMES } from "@/lib/ai/themes";
 import {
   buildStoryPrompt,
   guessesTheSex,
@@ -718,21 +719,21 @@ describe("the profile's vibe and cover pick", () => {
       "goofy",
       "regal",
       "calm or lively",
-      "garden, seaside, woodland",
+      SUGGESTED_THEMES.join(", "),
     ]) {
       expect(PROFILE_SYSTEM_PROMPT).toContain(word);
     }
     expect(PROFILE_SYSTEM_PROMPT).not.toMatch(/\bclassic\b|\bbold\b/);
   });
 
-  it("gives the theme rules: water is seaside, trails and snow are woodland, the rest garden", () => {
-    expect(PROFILE_SYSTEM_PROMPT).toContain(
-      "Water or a beach in more than one of the photographs is seaside",
-    );
-    expect(PROFILE_SYSTEM_PROMPT).toContain(
-      "Trails, forest, mountains or snow, or an adventurous animal, is woodland",
-    );
-    expect(PROFILE_SYSTEM_PROMPT).toContain("mostly at home, in a garden or a park — garden");
+  it("gives the theme rules: water is seaside, snow winter, trails woodland, towns cafe, the rest garden", () => {
+    expect(PROFILE_SYSTEM_PROMPT).toContain("water or a beach in more than one of the photographs is seaside");
+    expect(PROFILE_SYSTEM_PROMPT).toContain("snow in more than one of the photographs is winter");
+    expect(PROFILE_SYSTEM_PROMPT).toContain("trails, forest or mountains, or an adventurous animal out far from home is woodland");
+    expect(PROFILE_SYSTEM_PROMPT).toContain("mostly city streets, cafés, shops or a town is cafe");
+    expect(PROFILE_SYSTEM_PROMPT).toContain("mostly open fields, parks or countryside is meadow");
+    expect(PROFILE_SYSTEM_PROMPT).toContain("mostly at home or in a garden — garden");
+    expect(PROFILE_SYSTEM_PROMPT).not.toContain("forgetmenot");
   });
 
   it("holds the vibe to the same only-what-you-can-see rule", () => {

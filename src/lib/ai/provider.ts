@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { mentionsTheCamera } from "@/lib/ai/prompt";
+import { SUGGESTED_THEMES } from "@/lib/ai/themes";
 import { readEnv } from "@/lib/env";
 import type {
   PetProfile,
@@ -248,11 +249,11 @@ export const PetProfileSchema = z.object({
 });
 
 /**
- * The themes the model may suggest. The two plain looks are the owner's to
- * choose — nothing in a photograph says "no ornament, please" — so a model
- * that names one is treated as having suggested nothing.
+ * The themes the model may suggest, derived from `THEME_IDS` (`lib/ai/themes`).
+ * A model that names any other — a plain look, the memorial look, or a theme
+ * that does not exist — is treated as having suggested nothing.
  */
-export const SUGGESTED_THEMES: readonly ThemeId[] = ["garden", "seaside", "woodland"];
+export { SUGGESTED_THEMES };
 
 const lowerWord = z
   .string()
