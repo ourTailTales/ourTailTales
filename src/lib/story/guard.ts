@@ -211,6 +211,36 @@ export function supportedDateLabel(
  * Ranges get a spaced en dash between words and a closed one between bare
  * years, which is how the labels the book works out itself are written.
  */
+/** Month names as a model abbreviates them, to the whole word the book prints. */
+const MONTH_NAMES: Record<string, string> = {
+  jan: "January",
+  feb: "February",
+  mar: "March",
+  apr: "April",
+  jun: "June",
+  jul: "July",
+  aug: "August",
+  sep: "September",
+  sept: "September",
+  oct: "October",
+  nov: "November",
+  dec: "December",
+};
+
+/**
+ * A title in one case style: the small joining words in lower case, except
+ * where a title starts with one. "Steps And Visitors" sat in one book beside
+ * "Running the Halls".
+ */
+export function tidyTitle(title: string): string {
+  return title
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/(?<=\S )(And|Or|Of|The|A|An|In|On|At|To|For|With|By|But|Nor|From|Into)(?= )/g, (word) =>
+      word.toLowerCase(),
+    );
+}
+
 export function tidyDateLabel(label: string): string {
   return label
     // Dates only. A model shown the book's outline ("September 2011 –
@@ -221,7 +251,11 @@ export function tidyDateLabel(label: string): string {
     .replace(/\s+(?:to|through|until|-|–|—)\s+/gi, " – ")
     .replace(/\b(\d{4})\s*(?:-|–|—|to)\s*(\d{4})\b/gi, "$1–$2")
     .replace(/\b(\d{4}) – (\d{4})\b/g, "$1–$2")
-    .replace(/\s{2,}/g, " ");
+    .replace(/\s{2,}/g, " ")
+    // "Nov 2014 – Jan 2017": the book's labels name the month in full.
+    .replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?(?=\s|$|–)/g, (month) =>
+      MONTH_NAMES[month.replace(".", "").toLowerCase()] ?? month,
+    );
 }
 
 export type DraftCheck = {
@@ -236,6 +270,12 @@ export type DraftCheck = {
   titleRepeat: string | null;
   /** The prompt example the introduction leans on. Costs the introduction. */
   blurbMatch: string | null;
+  /**
+   * A title already written for this book in the same "this and that" shape.
+   * Worth a retry, never a blank: one book had "Snow and Visitors", "Steps
+   * and Visitors", "Corridors and Crowds" and "Snow and Open Doors".
+   */
+  titleShapeEcho: string | null;
   /**
    * Another chapter's opening this one starts the same way as. Worth a retry,
    * never a blank: "Between heavy snowfalls…", "Between the lawn and…",
@@ -272,6 +312,15 @@ type CheckedChapter = Partial<
  * as — the same first word — or null. Only chapters already written are in
  * the outline with an opening; this one's own entry never is.
  */
+export function echoedTitleShape(title: string, chapter: CheckedChapter): string | null {
+  if (!/\band\b/i.test(title)) return null;
+  for (const entry of chapter.book?.chapters ?? []) {
+    if (entry.n === chapter.chapterNumber || !entry.title) continue;
+    if (/\band\b/i.test(entry.title)) return entry.title;
+  }
+  return null;
+}
+
 export function echoedOpening(blurb: string, chapter: CheckedChapter): string | null {
   const first = wordsOf(blurb)[0];
   if (!first) return null;
@@ -352,6 +401,7 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
   return {
     draft: {
       ...rest,
+      title: tidyTitle(draft.title),
       dateLabel: supportedDateLabel(draft.dateLabel, chapter),
       ...(pages ? { pages } : {}),
       ...(closingLine ? { closingLine } : {}),
@@ -360,6 +410,7 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     titleRepeat: usedTitles.find((earlier) => sameLine(earlier, draft.title)) ?? null,
     blurbMatch: matchedExampleInOpening(draft.blurb),
     blurbEcho: echoedOpening(draft.blurb, chapter),
+    titleShapeEcho: echoedTitleShape(draft.title, chapter),
     titleGuess,
     blurbGuess,
     guessedSex: titleGuess || blurbGuess,
@@ -419,7 +470,9 @@ export async function generateCheckedStory(
   if (now() - startedAt > budget) return usable(first);
 
   const rejected = [
-    first.titleMatch || first.titleRepeat || first.titleEnding ? first.draft.title : null,
+    first.titleMatch || first.titleRepeat || first.titleEnding || first.titleShapeEcho
+      ? first.draft.title
+      : null,
     first.blurbMatch || first.blurbEnding || first.blurbEcho ? first.draft.blurb : null,
     first.titleMatch,
     first.titleRepeat,
@@ -482,7 +535,7 @@ function blurbLost(check: DraftCheck): boolean {
 /** A field that will be emptied weighs more than a title the book has twice. */
 function problems(check: DraftCheck): number {
   return (
-    (titleLost(check) ? 2 : check.titleRepeat ? 1 : 0) +
+    (titleLost(check) ? 2 : check.titleRepeat || check.titleShapeEcho ? 1 : 0) +
     (blurbLost(check) ? 2 : check.blurbEcho ? 1 : 0)
   );
 }

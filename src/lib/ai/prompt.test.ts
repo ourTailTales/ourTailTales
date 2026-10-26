@@ -244,6 +244,11 @@ describe("a paragraph that is the opening photograph written out", () => {
     }
   });
 
+  it("asks once more for an introduction that is only the seasons turning", () => {
+    expect(soundsLikeACaption("Heavy snow gave way to open lawns as the months moved on.")).toBe(true);
+    expect(soundsLikeACaption("The months rolled on through familiar hallways.")).toBe(true);
+  });
+
   it("asks once more for an introduction that is a list of three", () => {
     expect(
       soundsLikeACaption(
@@ -816,7 +821,7 @@ describe("the book around a chapter", () => {
     expect(storySystemPrompt()).toContain("Dates only: the place is printed beside it");
     expect(prompt).toContain("The whole book, in order");
     expect(prompt).toContain('1. Mar–Aug 2009 · Washington · 15 photos · "Small Feet, Long Halls" · opens: "Everything was new."');
-    expect(prompt).toContain("▶ 3. Sep 2011 – Sep 2012 · 15 photos · after 9 months with no photographs · (this chapter)");
+    expect(prompt).toContain("▶ 3. Sep 2011 – Sep 2012 · 15 photos · 9 months after the chapter before · (this chapter)");
     expect(prompt).toContain("different words and a different shape from every title and opening above");
     expect(storySystemPrompt()).toContain("One book, not separate chapters");
   });

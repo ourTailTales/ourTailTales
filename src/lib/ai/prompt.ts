@@ -456,7 +456,9 @@ function bookOutlineLines(chapter: StoryRequest): string | null {
       `${here ? "▶ " : "  "}${entry.n}. ${entry.dates}`,
       entry.places && entry.places.length > 0 ? entry.places.join(", ") : null,
       `${entry.photos} photos`,
-      entry.gapDays && entry.gapDays >= QUIET_DAYS ? `after ${describeGap(entry.gapDays)} with no photographs` : null,
+      // Said without the camera in it: "after 9 months with no photographs"
+      // came back as "after months away from the lens".
+      entry.gapDays && entry.gapDays >= QUIET_DAYS ? `${describeGap(entry.gapDays)} after the chapter before` : null,
       here ? "(this chapter)" : null,
       !here && entry.title ? `"${entry.title}"` : null,
       !here && entry.opening ? `opens: "${entry.opening}"` : null,
@@ -665,6 +667,10 @@ const FLAT_PHRASES = [
   /\bas if (he|she|they)('d| had| would have) earned it\b/i,
   /\bcontent to\b/i,
   /\bfinally (letting|coaxed)\b/i,
+  // The seasons turning, which every chapter of a one-city album came back
+  // as: "Heavy snow gave way to open lawns", "The months rolled on".
+  /\bgave way to\b/i,
+  /\b(the )?months (rolled|drifted|slipped) (on|past|by)\b/i,
   // "X, Y, and Z": the inventory the rules forbid by name, still the shape a
   // first chapter came back in ("a rush of visitors, empty hallways to sprint
   // down, and long grass to explore").

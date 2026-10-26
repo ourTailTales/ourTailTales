@@ -17,6 +17,7 @@ import {
   sameLine,
   supportedDateLabel,
   tidyDateLabel,
+  tidyTitle,
 } from "@/lib/story/guard";
 import * as lines from "@/lib/story/lines";
 import { withoutUsedCaptions } from "@/lib/story/lines";
@@ -35,7 +36,7 @@ const chapter: StoryRequest = {
 
 function draftOf(overrides: Partial<StoryDraft> = {}, captions: string[] = []): StoryDraft {
   return {
-    title: "Mud Up To The Elbows",
+    title: "Mud Up to the Elbows",
     dateLabel: "Spring 2019",
     blurb: "March was mostly rain. Biscuit took that as an invitation and spent it outdoors anyway.",
     ...(captions.length > 0
@@ -379,7 +380,7 @@ describe("generateCheckedStory", () => {
     const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
     const draft = await generateCheckedStory({ generateStory }, chapter);
 
-    expect(draft.title).toBe("Mud Up To The Elbows");
+    expect(draft.title).toBe("Mud Up to the Elbows");
     expect(generateStory).toHaveBeenCalledTimes(2);
     const retry = generateStory.mock.calls[1]![2];
     expect(retry.isRetry).toBe(true);
@@ -429,7 +430,7 @@ describe("generateCheckedStory", () => {
       const draft = await generateCheckedStory({ generateStory }, later);
       expect(draft.title).toBe("Rain, Mostly");
       expect(generateStory).toHaveBeenCalledTimes(2);
-      expect(generateStory.mock.calls[1]![2].rejected).toContain("Mud Up To The Elbows");
+      expect(generateStory.mock.calls[1]![2].rejected).toContain("Mud Up to the Elbows");
     });
 
     it("keeps the second title even when that is a repeat too — never the chapter default", async () => {
@@ -448,7 +449,7 @@ describe("generateCheckedStory", () => {
         .mockResolvedValueOnce(draftOf())
         .mockRejectedValueOnce(new Error("503 overloaded"));
       expect((await generateCheckedStory({ generateStory: failed }, later)).title).toBe(
-        "Mud Up To The Elbows",
+        "Mud Up to the Elbows",
       );
 
       const copiedSecond = vi
@@ -456,14 +457,14 @@ describe("generateCheckedStory", () => {
         .mockResolvedValueOnce(draftOf())
         .mockResolvedValueOnce(draftOf({ title: EXAMPLE_TITLES.tooHot }));
       expect((await generateCheckedStory({ generateStory: copiedSecond }, later)).title).toBe(
-        "Mud Up To The Elbows",
+        "Mud Up to the Elbows",
       );
     });
 
     it("does not ask again for a title that only resembles an earlier one", async () => {
-      const generateStory = vi.fn().mockResolvedValue(draftOf({ title: "Mud Up To The Knees" }));
+      const generateStory = vi.fn().mockResolvedValue(draftOf({ title: "Mud Up to the Knees" }));
       const draft = await generateCheckedStory({ generateStory }, later);
-      expect(draft.title).toBe("Mud Up To The Knees");
+      expect(draft.title).toBe("Mud Up to the Knees");
       expect(generateStory).toHaveBeenCalledTimes(1);
     });
   });
@@ -488,7 +489,7 @@ describe("generateCheckedStory", () => {
       const draft = await generateCheckedStory({ generateStory }, chapter);
       expect(generateStory).toHaveBeenCalledTimes(2);
       expect(draft.blurb).toBe("");
-      expect(draft.title).toBe("Mud Up To The Elbows");
+      expect(draft.title).toBe("Mud Up to the Elbows");
     });
 
     it("blanks a title that still guesses, and keeps the introduction", async () => {
@@ -557,7 +558,7 @@ describe("generateCheckedStory", () => {
         { now: clock(40_000) },
       );
       expect(generateStory).toHaveBeenCalledTimes(1);
-      expect(draft.title).toBe("Mud Up To The Elbows");
+      expect(draft.title).toBe("Mud Up to the Elbows");
     });
 
     it("still asks again at exactly the budget and under it", async () => {
@@ -568,7 +569,7 @@ describe("generateCheckedStory", () => {
           now: clock(elapsed),
         });
         expect(generateStory).toHaveBeenCalledTimes(2);
-        expect(draft.title).toBe("Mud Up To The Elbows");
+        expect(draft.title).toBe("Mud Up to the Elbows");
       }
     });
 
@@ -710,7 +711,7 @@ describe("an ending in a book whose pet is alive or may be", () => {
     expect(generateStory).toHaveBeenCalledTimes(2);
     expect(generateStory.mock.calls[1]![2]).toMatchObject({ wroteAnEnding: true, isRetry: true });
     expect(generateStory.mock.calls[1]![2].rejected).toContain("Years Here Ending");
-    expect(draft.title).toBe("Mud Up To The Elbows");
+    expect(draft.title).toBe("Mud Up to the Elbows");
   });
 
   it("is caught in the introduction too, and never printed if the retry repeats it", async () => {
@@ -758,8 +759,16 @@ describe("a date label in the book's one style", () => {
   });
 
   it("keeps the dates and drops a place copied in from the book's outline", () => {
-    expect(tidyDateLabel("Sep 2011 – Sep 2012 · Washington")).toBe("Sep 2011 – Sep 2012");
+    expect(tidyDateLabel("Sep 2011 – Sep 2012 · Washington")).toBe("September 2011 – September 2012");
     expect(tidyDateLabel("2014–2017 | Washington")).toBe("2014–2017");
+  });
+
+  it("names the month in full", () => {
+    expect(tidyDateLabel("Nov 2014 – Jan 2017")).toBe("November 2014 – January 2017");
+    expect(tidyDateLabel("Sept. 2012")).toBe("September 2012");
+    expect(tidyDateLabel("May 2013")).toBe("May 2013");
+    // Never inside a word.
+    expect(tidyDateLabel("Decorations, 2012")).toBe("Decorations, 2012");
   });
 
   it("leaves a single season or month, and a hyphenated word, alone", () => {
@@ -802,5 +811,45 @@ describe("an introduction that opens the way another chapter's does", () => {
     expect(checkDraft(draftOf(), second).blurbEcho).toBeNull();
     const own = { ...chapter, chapterNumber: 1, book };
     expect(checkDraft(draftOf({ blurb: "Between the lawn and the hall." }), own).blurbEcho).toBeNull();
+  });
+});
+
+
+describe("a title in the book's one case style", () => {
+  it("puts the small joining words in lower case, except at the start", () => {
+    expect(tidyTitle("Steps And Visitors")).toBe("Steps and Visitors");
+    expect(tidyTitle("Through Winter And Bloom")).toBe("Through Winter and Bloom");
+    expect(tidyTitle("The Lawn Was His")).toBe("The Lawn Was His");
+    expect(tidyTitle("A Desk and a Garden")).toBe("A Desk and a Garden");
+  });
+
+  it("is applied to the title a draft comes back with", () => {
+    expect(checkDraft(draftOf({ title: "Corridors And Crowds" }), chapter).draft.title).toBe(
+      "Corridors and Crowds",
+    );
+  });
+});
+
+describe("a title in the same this-and-that shape as one already written", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "March 2019", photos: 5, title: "Snow and Visitors" },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+
+  it("is worth one more try, never a blank", async () => {
+    const pair = draftOf({ title: "Steps and Visitors" });
+    expect(checkDraft(pair, second).titleShapeEcho).toBe("Snow and Visitors");
+    const generateStory = vi.fn().mockResolvedValue(pair);
+    const draft = await generateCheckedStory({ generateStory }, second);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].rejected).toContain("Steps and Visitors");
+    expect(draft.title).toBe("Steps and Visitors");
+  });
+
+  it("leaves a title of another shape alone", () => {
+    expect(checkDraft(draftOf({ title: "Parties in the Snow" }), second).titleShapeEcho).toBeNull();
   });
 });
