@@ -9,11 +9,10 @@ import {
   KEEPSAKE_RULES,
   MONOGRAM_LETTER,
   PLATE_RULE_HALF_WIDTH,
-  PLATE_RULE_Y,
-  PLATE_YEARS_Y,
   PORTRAIT_MAT,
   PORTRAIT_WINDOW,
   coverUsesPhoto,
+  plateGeometry,
 } from "@/lib/book/coverLayouts";
 import { DOODLE_PATHS, DOODLE_STROKE } from "@/lib/book/design/primitives";
 import { BRAND_PALETTE, type BookPalette } from "@/lib/book/palette";
@@ -147,8 +146,8 @@ export function CoverLayoutChrome({
           >
             <Photo url={photoUrl} />
           </div>
-          <PlateRule palette={palette} />
-          <PlateYears palette={palette} years={years} />
+          <PlateRule palette={palette} layoutId="portrait" />
+          <PlateYears palette={palette} years={years} layoutId="portrait" />
         </div>
       );
 
@@ -191,8 +190,8 @@ function KeepsakePlate({ palette, years }: { palette: BookPalette; years?: strin
         />
       ))}
       <Paw palette={palette} />
-      <PlateRule palette={palette} />
-      <PlateYears palette={palette} years={years} />
+      <PlateRule palette={palette} layoutId="keepsake" />
+      <PlateYears palette={palette} years={years} layoutId="keepsake" />
     </div>
   );
 }
@@ -223,20 +222,20 @@ function MonogramPlate({
           {initial}
         </span>
       ) : null}
-      <PlateRule palette={palette} />
-      <PlateYears palette={palette} years={years} />
+      <PlateRule palette={palette} layoutId="monogram" />
+      <PlateYears palette={palette} years={years} layoutId="monogram" />
     </div>
   );
 }
 
-function PlateRule({ palette }: { palette: BookPalette }) {
+function PlateRule({ palette, layoutId }: { palette: BookPalette; layoutId: CoverLayoutId }) {
   return (
     <div
       aria-hidden
       className="absolute"
       style={{
         left: `${(0.5 - PLATE_RULE_HALF_WIDTH) * 100}%`,
-        top: `${PLATE_RULE_Y * 100}%`,
+        top: `${plateGeometry(layoutId).ruleY * 100}%`,
         width: `${PLATE_RULE_HALF_WIDTH * 200}%`,
         height: "1px",
         background: palette.accent,
@@ -246,13 +245,13 @@ function PlateRule({ palette }: { palette: BookPalette }) {
   );
 }
 
-function PlateYears({ palette, years }: { palette: BookPalette; years?: string }) {
+function PlateYears({ palette, years, layoutId }: { palette: BookPalette; years?: string; layoutId: CoverLayoutId }) {
   if (!years) return null;
   return (
     <p
       className="absolute inset-x-0 text-center font-sans"
       style={{
-        top: `${PLATE_YEARS_Y * 100}%`,
+        top: `${plateGeometry(layoutId).yearsY * 100}%`,
         color: palette.inkSoft,
         fontSize: "3.2cqw",
         letterSpacing: "0.34em",

@@ -26,9 +26,9 @@ export default function GlobalError({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#FAF7F2",
+          backgroundColor: "#FCF7F2",
           fontFamily: "Helvetica, Arial, sans-serif",
-          color: "#252A3A",
+          color: "#3B2A31",
           padding: "24px",
         }}
       >
@@ -38,7 +38,7 @@ export default function GlobalError({
               margin: 0,
               fontFamily: "Georgia, 'Times New Roman', serif",
               fontWeight: 700,
-              color: "#5B68C8",
+              color: "#B83F62",
             }}
           >
             ourTailTales
@@ -52,7 +52,7 @@ export default function GlobalError({
           >
             Something went wrong on our side
           </h1>
-          <p style={{ margin: "12px 0 24px 0", fontSize: "15px", lineHeight: 1.6, color: "#5A6070" }}>
+          <p style={{ margin: "12px 0 24px 0", fontSize: "15px", lineHeight: 1.6, color: "#6A4C57" }}>
             Not your fault. Trying again usually works.
           </p>
           <button
@@ -61,7 +61,7 @@ export default function GlobalError({
             style={{
               border: 0,
               borderRadius: "12px",
-              backgroundColor: "#5B68C8",
+              backgroundColor: "#B83F62",
               color: "#FFFFFF",
               padding: "14px 26px",
               fontSize: "15px",

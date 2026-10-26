@@ -42,6 +42,8 @@ export function CustomCoverPanel() {
   >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What checking an accepted file found worth saying, such as only page 1 of a PDF printing. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(() => getCustomCoverUrl());
 
   useEffect(() => {
@@ -98,12 +100,14 @@ export function CustomCoverPanel() {
     if (!dimensions) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await validateCustomCoverFile(file, dimensions, TARGET_PPI);
       if (!result.ok) {
         setError(result.message);
         return;
       }
+      setNotice(result.notice ?? null);
       const url = setCustomCoverFile(file);
       setPreviewUrl(url);
       setCustomCover({
@@ -124,12 +128,14 @@ export function CustomCoverPanel() {
     if (!file || !dimensions) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await validateCustomCoverFile(file, dimensions, TARGET_PPI);
       if (!result.ok) {
         setError(result.message);
         return;
       }
+      setNotice(result.notice ?? null);
       setCustomCover({
         fileName: file.name,
         mimeType: file.type,
@@ -148,6 +154,7 @@ export function CustomCoverPanel() {
     setPreviewUrl(null);
     setCustomCover(null);
     setError(null);
+    setNotice(null);
   }
 
   return (
@@ -219,6 +226,18 @@ export function CustomCoverPanel() {
       {error ? (
         <p role="alert" className="text-sm text-periwinkle-deep">
           {error}
+        </p>
+      ) : null}
+
+      {/* Accepted, with something worth knowing: a PDF of several pages is
+          printed from its first page alone, and finding that out from the
+          printed book is too late. */}
+      {notice && customCover && !error ? (
+        <p
+          role="status"
+          className="rounded-xl border border-periwinkle/30 bg-periwinkle-wash/40 px-4 py-3 text-sm text-page-ink-soft"
+        >
+          {notice}
         </p>
       ) : null}
 

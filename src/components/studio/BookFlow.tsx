@@ -9,19 +9,24 @@ import {
   type ReactNode,
 } from "react";
 
-import { AlbumSize } from "@/components/studio/AlbumSize";
+import { AssemblingBook } from "@/components/create/AssemblingBook";
+import { BookReveal } from "@/components/create/BookReveal";
+import { StartCard, type StartAction } from "@/components/create/StartCard";
+import { possessive } from "@/components/create/labels";
+import styles from "@/components/create/warm.module.css";
 import { BookStudio } from "@/components/studio/BookStudio";
-import { FinishBook } from "@/components/studio/FinishBook";
-import { PetIntake } from "@/components/studio/PetIntake";
+import { MissingChaptersNotice, StoryNotWritten } from "@/components/studio/StoryGaps";
 import { UploadMedia } from "@/components/editor/UploadMedia";
 import { nextBookStep } from "@/lib/book/progress";
 import { filesFromDataTransfer } from "@/lib/photo/process";
-import { bookSpec } from "@/lib/pricing";
+import { BASE_CHAPTERS, MIN_PHOTOS_FOR_BOOK, bookSpec } from "@/lib/pricing";
 import { track } from "@/lib/analytics";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
 import {
   describeWait,
+  photoMapOf,
   secondsRemaining,
+  storyProgress,
   summarizeAlbum,
   useOurTailTalesStore,
   type AlbumVideoPreview,
@@ -30,17 +35,37 @@ import {
 const NO_ALBUM_VIDEOS: AlbumVideoPreview[] = [];
 
 /**
- * Who, then the album, then the wait, then the book.
+ * How long everything has to sit still before the book starts by itself:
+ * long enough to see "36 lovely photos" land, and for a second folder to be
+ * picked if one is coming, short enough not to feel like waiting.
+ */
+const AUTO_START_MS = 1200;
+
+/**
+ * How long "Biscuit's book is ready — 5 chapters, 28 pages" stays on the
+ * screen the book was made on before the reveal takes over: long enough to
+ * read, and no tap needed to move on.
+ */
+const READY_HOLD_MS = 1800;
+
+/**
+ * Who and the album, then the book making itself, then the book.
  *
- * The old flow asked the customer to choose how many chapters they wanted and
- * press a button to start writing. That is gone — the chapter count follows
- * from how many usable photos there are, and there is no decision left to make
- * once the album is in.
+ * The flow used to stop four times before there was anything to look at: a
+ * dog-or-cat screen with its own Confirm, an upload step that asked for the
+ * email address again, a question about how long a book to buy, and a
+ * spinner. Now the name, the animal and the photographs are one card, and the
+ * book starts by itself as soon as it has all three. It is made at the base
+ * length — five chapters, the book the base price covers — and a longer one
+ * is offered where it belongs, when buying it (`BuySheet`), next to the book
+ * it would be a longer version of.
  *
- * What stays is the short intake, because the writer genuinely cannot work
- * without it. A name, what kind of animal, whether they are still here: none
- * of that is in the photographs, and a book written without it is about an
- * anonymous animal in the past tense. Everything the intake collects stays
+ * Then the wait is spent watching the book assemble (`AssemblingBook`), the
+ * finished book is revealed with the way to buy it underneath
+ * (`BookReveal`), and the editor is one tap away from there.
+ *
+ * The intake still asks for the two things the writer cannot get from the
+ * photographs, a name and what kind of animal; everything else stays
  * editable afterwards from the title page.
  */
 export function BookFlow({
@@ -48,6 +73,8 @@ export function BookFlow({
   onStartOver,
   onCreateStory,
   onStopStory,
+  onRetryStory,
+  onKeepBook,
   onRegenerate,
   onUnlock,
   onDownload,
@@ -58,12 +85,23 @@ export function BookFlow({
   unlocked,
   downloading,
   notice,
+  prepareDraft,
+  onExtend,
+  onEmail,
 }: {
   onFiles: (files: File[], target?: { chapterId: string; pageIndex: number }) => void;
   onStartOver: () => void;
   onCreateStory: () => void;
   /** Gives up on the chapters still being written and opens what is done. */
   onStopStory: () => void;
+  /** Writes again whichever chapters are missing, and only those. */
+  onRetryStory: () => void;
+  /**
+   * The customer would rather have the book as it is than wait for the
+   * missing chapters. Only offered while the emailed copy is held back for
+   * them; null otherwise.
+   */
+  onKeepBook: (() => void) | null;
   onRegenerate: (chapterId: string) => void;
   onUnlock: () => void;
   onDownload: () => void;
@@ -75,9 +113,19 @@ export function BookFlow({
   unlocked: boolean;
   downloading: boolean;
   notice?: string | null;
+  /** Makes sure the book has a server draft the PDF can be sold against. */
+  prepareDraft: () => Promise<{ draftId: string; secret: string } | null>;
+  /** The longer book, chosen on the buy sheet. */
+  onExtend: (chapters: number) => void;
+  /** The address to send the book to, given while it is being made. */
+  onEmail: (email: string) => void;
 }) {
   const funnelState = useOurTailTalesStore((state) => state.funnelState);
   const petName = useOurTailTalesStore((state) => state.meta.petName);
+  const species = useOurTailTalesStore((state) => state.meta.species);
+  const revealPending = useOurTailTalesStore((state) => state.revealPending);
+  const dismissReveal = useOurTailTalesStore((state) => state.dismissReveal);
+  const chooseBookSize = useOurTailTalesStore((state) => state.chooseBookSize);
   const photos = useOurTailTalesStore((state) => state.photos);
   const videoMemoriesEnabled = useVideoMemoriesEnabled();
   const storedAlbumVideos = useOurTailTalesStore((state) => state.albumVideos);
@@ -90,7 +138,6 @@ export function BookFlow({
   const chapterCount = useOurTailTalesStore((state) => state.chapterCount);
   const sizeConfirmed = useOurTailTalesStore((state) => state.sizeConfirmed);
   const leadEmail = useOurTailTalesStore((state) => state.leadEmail);
-  const setLeadEmail = useOurTailTalesStore((state) => state.setLeadEmail);
   const confirmBookSize = useOurTailTalesStore((state) => state.confirmBookSize);
   const goToEditing = useOurTailTalesStore((state) => state.goToEditing);
   const removeAlbumPhoto = useOurTailTalesStore((state) => state.removeAlbumPhoto);
@@ -102,14 +149,28 @@ export function BookFlow({
   const [dragOver, setDragOver] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  // A restored draft has already been through this, so it never sees it twice.
-  const [intakeDone, setIntakeDone] = useState(() => Boolean(petName.trim()));
+  /** The name field has the cursor: they are still typing it. */
+  const [nameFocused, setNameFocused] = useState(false);
+  const photoMap = useMemo(() => photoMapOf(photos), [photos]);
 
   const processing = funnelState === "processing" || dropping;
 
   const unwritten = chapters.filter(
     (chapter) => chapter.aiStatus !== "done",
   ).length;
+  const story = useMemo(() => storyProgress(chapters), [chapters]);
+  // No chapter has a word in it. That is not a book to open, however far the
+  // flow got: see `StoryNotWritten`.
+  const nothingWritten =
+    story.total > 0 && story.written === 0 && story.missing === story.total;
+  const gaps =
+    story.missing > 0 && !nothingWritten ? (
+      <MissingChaptersNotice
+        progress={story}
+        onRetry={onRetryStory}
+        onKeep={onKeepBook ?? undefined}
+      />
+    ) : null;
   const step = nextBookStep({
     funnelState,
     chapterCount: chapters.length,
@@ -119,27 +180,16 @@ export function BookFlow({
     sizeConfirmed,
   });
   const shortOfPhotos = step === "needPhotos";
-  // Asked under the album they just dropped, not on a screen of its own: the
-  // photographs are the reason the question makes sense, and they should
-  // still be in front of them while they answer it.
-  const choosingSize = step === "chooseSize";
 
   /**
-   * Still on the album step.
+   * Still on the first card.
    *
    * Nothing to build with yet, whether that is because nothing has arrived,
    * because what arrived wasn't enough, or because it is still being read.
-   * Reading used to take the screen: a full-page spinner replaced the upload
-   * step for as long as it ran, so the album half in, the address half typed
-   * and the question of how long a book to make all vanished and came back
-   * changed. It happens on their own machine and needs nothing from them, so
-   * it is a bar under the drop target instead (`UploadMedia`) and the step
-   * stays put. The waiting screen is kept for the part that really is a wait
-   * with nothing to look at — the chapters being sorted and written — which
-   * only begins once the size is agreed.
-   *
-   * A failed read still goes to the waiting screen, which is the only place
-   * that explains it and offers a way out.
+   * Reading happens on their own machine and needs nothing from them, so it
+   * is shown on the card — the photographs popping into the mosaic as they
+   * are read — and the card stays put. A failed read still goes to the
+   * waiting screen, which is the only place that explains it.
    */
   const building = sizeConfirmed || chapters.length > 0;
   const atStart =
@@ -149,44 +199,61 @@ export function BookFlow({
       funnelState === "idle" ||
       funnelState === "processing" ||
       funnelState === "album_ready");
-  const showIntake = atStart || choosingSize;
 
   /**
-   * Confirming the animal does not replace the screen, it extends it.
+   * The book starts by itself once it has a name, an animal and enough
+   * photographs — and nobody is still typing the name.
    *
-   * The upload step used to be a modal that opened itself over the intake the
-   * moment the intake was answered, which is two screens fighting over the
-   * same moment. Now the album step is simply the next thing down the page
-   * and the page travels to it, so the intake stays where it was and the
-   * motion says where the flow went.
+   * The length is not asked: every book is made at the base length, the
+   * book the base price covers, and a longer one is an add-on at the moment
+   * of buying (`BuySheet`). That is what `chooseBookSize` records here, and
+   * it is what lets the chapters be written without a question in between.
+   * The pause is so the last batch of photographs can be seen landing, and so
+   * a name typed after the photographs is not taken after its first letter.
    */
-  const uploadRef = useRef<HTMLDivElement>(null);
-  const sizeRef = useRef<HTMLDivElement>(null);
-  // A restored draft arrives with the intake already answered. It should find
-  // the page where it left it, not be thrown down it on load.
-  const confirmedOnArrival = useRef(intakeDone);
+  const name = petName.trim();
+  const intakeReady = Boolean(name) && (species === "dog" || species === "cat" || Boolean(species?.trim()));
+  const autoStart = step === "chooseSize" && intakeReady && !nameFocused;
   useEffect(() => {
-    if (!showIntake || !intakeDone || confirmedOnArrival.current) return;
-    const node = uploadRef.current;
-    if (!node) return;
-    const frame = requestAnimationFrame(() => {
-      node.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [showIntake, intakeDone]);
+    if (!autoStart) return;
+    const timer = window.setTimeout(() => {
+      track("book_size_chosen", {
+        chapters: BASE_CHAPTERS,
+        price: bookSpec(BASE_CHAPTERS).price,
+        tier: "keepsake",
+        automatic: true,
+      });
+      chooseBookSize(BASE_CHAPTERS);
+    }, AUTO_START_MS);
+    return () => window.clearTimeout(timer);
+  }, [autoStart, chooseBookSize]);
 
-  // The question about how long a book to make appears below an album that
-  // has just filled the screen, so the page goes to it rather than leaving it
-  // to be scrolled up on.
-  useEffect(() => {
-    if (!choosingSize) return;
-    const node = sizeRef.current;
-    if (!node) return;
-    const frame = requestAnimationFrame(() => {
-      node.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [choosingSize]);
+  const missingPhotos = Math.max(0, MIN_PHOTOS_FOR_BOOK - summary.placeable);
+  const startAction: StartAction | null =
+    summary.placeable === 0 && !processing
+      ? null
+      : {
+          label: name ? `Make ${possessive(name)} book` : "Make the book",
+          hint: processing
+            ? "Still reading your photos\u2026"
+            : !name
+              ? "Add their name above to start."
+              : !intakeReady
+                ? "Tap Dog or Cat to start."
+                : missingPhotos > 0
+                  ? `Add ${missingPhotos} more photo${missingPhotos === 1 ? "" : "s"} to start.`
+                  : null,
+          onClick: () => {
+            if (step !== "chooseSize" || !intakeReady) return;
+            track("book_size_chosen", {
+              chapters: BASE_CHAPTERS,
+              price: bookSpec(BASE_CHAPTERS).price,
+              tier: "keepsake",
+              automatic: false,
+            });
+            chooseBookSize(BASE_CHAPTERS);
+          },
+        };
 
   /**
    * Gets the book from wherever it is to written, in one place.
@@ -276,13 +343,33 @@ export function BookFlow({
     ((funnelState === "processing" || funnelState === "album_ready") &&
       chaptersAlreadyWritten);
 
+  const revealing = reading && funnelState !== "exporting" && (finishing || revealPending !== null);
+
+  // The book has just been written in front of them. Before the reveal, the
+  // screen they watched it on says so — every step ticked, the finished cover
+  // — and then moves on by itself. Only for the first reveal of a book that
+  // was just made: a book made longer goes straight back to its buy sheet.
+  const [readyHeld, setReadyHeld] = useState(false);
+  if (readyHeld && funnelState === "ai_generating") setReadyHeld(false);
+  const holdingReady =
+    revealing && revealPending === "first" && !finishing && !readyHeld && !nothingWritten;
+  useEffect(() => {
+    if (!holdingReady) return;
+    const timer = window.setTimeout(() => setReadyHeld(true), READY_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [holdingReady]);
+  const closeReveal = (): void => {
+    dismissReveal();
+    if (finishing) onKeepEditing();
+  };
+
   return (
     // `book-editor-field` carries the light theme the whole app area runs on.
     // Without it the studio inherits the dark tokens the hero uses, and every
     // `text-ink` inside it turns the wrong colour against white paper.
     <section
-      className={`book-editor-field relative w-full ${
-        dragOver ? "ring-4 ring-inset ring-periwinkle/70" : ""
+      className={`book-editor-field ${styles.warm} relative w-full ${
+        dragOver && !atStart ? "ring-4 ring-inset ring-(--ott-blush)" : ""
       }`}
       onDragEnter={(event) => {
         event.preventDefault();
@@ -300,50 +387,22 @@ export function BookFlow({
       }}
       onDrop={handleDrop}
     >
-      <div className="mx-auto w-full max-w-[90rem] px-5 py-6 sm:px-8 sm:py-8">
-        {showIntake ? (
-          <>
-            {/* Before a book exists this was the one screen with nowhere to
-                say anything, so a sign-in link that failed and videos that
-                were left out both went unmentioned. At the top until the
-                animal is confirmed, then with the album step, which is where
-                the page has travelled to by then. */}
-            {notice && !intakeDone ? <FlowNotice>{notice}</FlowNotice> : null}
-            <PetIntake onDone={() => setIntakeDone(true)} confirmed={intakeDone} />
-            {intakeDone ? (
-              <div
-                ref={uploadRef}
-                className="flex animate-fade-up scroll-mt-6 flex-col justify-center border-t border-page-line/70 py-10"
-              >
-                {notice ? <FlowNotice>{notice}</FlowNotice> : null}
-                <UploadMedia
-                  heading={
-                    petName.trim()
-                      ? `Now ${petName.trim()}\u2019s photos`
-                      : "Now their photos"
-                  }
-                  onFiles={onFiles}
-                  processing={processing}
-                  email={leadEmail}
-                  onEmailChange={setLeadEmail}
-                  photoCount={summary.placeable}
-                  photos={photos}
-                  videos={albumVideos}
-                  onRemovePhoto={removeAlbumPhoto}
-                  onRemoveVideo={removeAlbumVideo}
-                />
-
-                {choosingSize ? (
-                  <div
-                    ref={sizeRef}
-                    className="mt-10 scroll-mt-6 border-t border-page-line/70 pt-10"
-                  >
-                    <AlbumSize />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </>
+      <div className="mx-auto w-full max-w-[90rem] px-4 py-5 sm:px-8 sm:py-8">
+        {atStart ? (
+          <StartCard
+            onFiles={onFiles}
+            processing={processing}
+            pageDragOver={dragOver}
+            photos={photos}
+            videos={albumVideos}
+            placeable={summary.placeable}
+            onRemovePhoto={removeAlbumPhoto}
+            onRemoveVideo={removeAlbumVideo}
+            action={startAction}
+            starting={autoStart}
+            notice={notice}
+            onNameFocusChange={setNameFocused}
+          />
         ) : uploadOpen && !reading ? (
           <div className="flex flex-col justify-center py-10">
             {notice ? <FlowNotice>{notice}</FlowNotice> : null}
@@ -355,7 +414,7 @@ export function BookFlow({
               }}
               processing={processing}
               email={leadEmail}
-              onEmailChange={setLeadEmail}
+              onEmailChange={onEmail}
               onCancel={() => setUploadOpen(false)}
               photoCount={summary.placeable}
               photos={photos}
@@ -364,18 +423,49 @@ export function BookFlow({
               onRemoveVideo={removeAlbumVideo}
             />
           </div>
-        ) : reading && finishing ? (
-          <div className="animate-fade-up py-2">
+        ) : reading && nothingWritten && funnelState !== "exporting" ? (
+          <>
             {notice ? <FlowNotice>{notice}</FlowNotice> : null}
-            <FinishBook
-              onBack={onKeepEditing}
-              onCheckout={onCheckout}
-              onDownload={onDownload}
-              downloading={downloading}
+            <StoryNotWritten progress={story} petName={petName} onRetry={onRetryStory} />
+            <div className="mt-8 flex justify-center">
+              <StartOverButton
+                label="Start over with a different album"
+                onConfirm={onStartOver}
+              />
+            </div>
+          </>
+        ) : holdingReady ? (
+          // Shaped exactly like the branch below, so React keeps the same
+          // screen on and only its words and pages change.
+          <>
+            {notice ? <FlowNotice>{notice}</FlowNotice> : null}
+            <AssemblingBook
+              petName={petName}
+              chapters={chapters}
+              photos={photoMap}
+              writing={false}
+              ready
+              leadEmail={leadEmail}
+              onEmail={onEmail}
+              onStop={onStopStory}
+            />
+          </>
+        ) : revealing || (reading && finishing) ? (
+          <div className="animate-fade-up">
+            {notice ? <FlowNotice>{notice}</FlowNotice> : null}
+            {gaps}
+            <BookReveal
+              mode={revealPending === "first" && !finishing ? "full" : "sheet"}
+              focusSheet={revealPending === "extended"}
+              onBuyHardcover={onCheckout}
+              prepareDraft={prepareDraft}
+              onExtend={onExtend}
+              onMakeChanges={closeReveal}
             />
           </div>
         ) : reading ? (
           <>
+            {gaps}
             <BookStudio
               unlocked={unlocked}
               price={bookSpec(chapterCount).price}
@@ -388,12 +478,25 @@ export function BookFlow({
               downloading={downloading}
               notice={notice}
             />
-            <div className="mt-8 flex justify-center">
+            <div className="mt-8 flex justify-center pb-16 lg:pb-0">
               <StartOverButton
                 label="Start over with a different album"
                 onConfirm={onStartOver}
               />
             </div>
+          </>
+        ) : building && !processingError && funnelState !== "processing" ? (
+          <>
+            {notice ? <FlowNotice>{notice}</FlowNotice> : null}
+            <AssemblingBook
+              petName={petName}
+              chapters={chapters}
+              photos={photoMap}
+              writing={funnelState === "ai_generating"}
+              leadEmail={leadEmail}
+              onEmail={onEmail}
+              onStop={onStopStory}
+            />
           </>
         ) : (
           <>
@@ -419,7 +522,6 @@ export function BookFlow({
     </section>
   );
 }
-
 /**
  * Everything between dropping the album and reading the book.
  *
@@ -577,6 +679,15 @@ function Waiting({
               ? `About ${under} left. This happens on your own device.`
               : "This happens on your own device."}
         </p>
+        {writing ? (
+          // A phone that locks its screen suspends the page, and the
+          // chapters being written at that moment are lost with it. The
+          // screen is asked to stay on where the browser allows it; this is
+          // for the browsers that do not.
+          <p className="mt-1 text-sm font-medium text-page-ink">
+            Keep this screen open while we write.
+          </p>
+        ) : null}
       </div>
 
       {writing ? (

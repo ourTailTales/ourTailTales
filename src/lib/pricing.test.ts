@@ -4,7 +4,7 @@ import {
   BASE_CHAPTERS,
   BASE_PRICE,
   CHAPTER_TIERS,
-  DIGITAL_PRICE_RATE,
+  DIGITAL_PRICE,
   MAX_CHAPTERS,
   FIXED_INTERIOR_PAGES,
   MARGIN_FLOOR,
@@ -15,6 +15,7 @@ import {
   chaptersForSpan,
   chaptersForTier,
   digitalPriceFor,
+  lengthUpgrades,
   photoRangeForTier,
   photosForTier,
   printCost,
@@ -122,26 +123,74 @@ describe("book pricing", () => {
 });
 
 describe("the digital PDF's price", () => {
-  it("is 30% of the hardcover price for the same chapter count", () => {
-    expect(DIGITAL_PRICE_RATE).toBe(0.3);
-    expect(digitalPriceFor(5)).toBe(15);
-    expect(digitalPriceFor(6)).toBe(16.49);
-    expect(digitalPriceFor(12)).toBe(25.48);
-    expect(digitalPriceFor(13)).toBe(26.67);
-    expect(digitalPriceFor(MAX_CHAPTERS)).toBe(70.96);
-  });
-
-  it("grows with the book rather than staying flat", () => {
-    for (let chapters = BASE_CHAPTERS; chapters < MAX_CHAPTERS; chapters += 1) {
-      expect(digitalPriceFor(chapters + 1)).toBeGreaterThan(digitalPriceFor(chapters));
+  it("is one flat price, whatever the book's length", () => {
+    expect(DIGITAL_PRICE).toBe(14.99);
+    for (let chapters = 0; chapters <= MAX_CHAPTERS + 10; chapters += 1) {
+      expect(digitalPriceFor(chapters)).toBe(DIGITAL_PRICE);
     }
   });
 
-  it("tracks bookPrice's own floor and ceiling", () => {
-    expect(digitalPriceFor(1)).toBe(digitalPriceFor(BASE_CHAPTERS));
-    expect(digitalPriceFor(MAX_CHAPTERS + 10)).toBe(digitalPriceFor(MAX_CHAPTERS));
+  it("is a whole number of cents, so Stripe charges exactly it", () => {
+    expect(Math.round(DIGITAL_PRICE * 100) / 100).toBe(DIGITAL_PRICE);
+  });
+
+  it("stays below the cheapest hardcover", () => {
+    expect(DIGITAL_PRICE).toBeLessThan(bookPrice(BASE_CHAPTERS));
   });
 });
+
+describe("the length add-on at purchase", () => {
+  it("offers two more, four more, and the longest the album can fill", () => {
+    const steps = lengthUpgrades(5, 20);
+    expect(steps.map((step) => step.chapters)).toEqual([7, 9, 20]);
+  });
+
+  it("prices every step with the same bands as a book bought that long", () => {
+    for (const step of lengthUpgrades(5, MAX_CHAPTERS)) {
+      expect(step.total).toBe(bookPrice(step.chapters));
+      expect(step.extraPrice).toBe(Math.round((step.total - bookPrice(5)) * 100) / 100);
+    }
+    // Two Chronicle chapters on a Keepsake book.
+    expect(lengthUpgrades(5, 20)[0]).toEqual({ chapters: 7, extraPrice: 9.98, total: 59.97 });
+    // Across the band edge: two Chronicle chapters and two Archive ones.
+    expect(lengthUpgrades(10, 14)).toEqual([
+      { chapters: 12, extraPrice: 9.98, total: bookPrice(12) },
+      { chapters: 14, extraPrice: round(9.98 + 2 * 3.99), total: bookPrice(14) },
+    ]);
+  });
+
+  it("never offers more than the album supports or the printer binds", () => {
+    expect(lengthUpgrades(5, 8).map((step) => step.chapters)).toEqual([7, 8]);
+    expect(lengthUpgrades(5, 6).map((step) => step.chapters)).toEqual([6]);
+    expect(lengthUpgrades(48, 200).map((step) => step.chapters)).toEqual([MAX_CHAPTERS]);
+    for (const step of lengthUpgrades(5, 200)) {
+      expect(step.chapters).toBeLessThanOrEqual(MAX_CHAPTERS);
+    }
+  });
+
+  it("offers nothing to a book already as long as it can be", () => {
+    expect(lengthUpgrades(12, 12)).toEqual([]);
+    expect(lengthUpgrades(12, 9)).toEqual([]);
+    expect(lengthUpgrades(MAX_CHAPTERS, MAX_CHAPTERS + 5)).toEqual([]);
+    expect(lengthUpgrades(Number.NaN, 20)).toEqual([]);
+  });
+
+  it("reads a book shorter than the base as the base book", () => {
+    expect(lengthUpgrades(3, 9).map((step) => step.chapters)).toEqual([7, 9]);
+    expect(lengthUpgrades(3, 9)[0]!.extraPrice).toBe(9.98);
+  });
+
+  it("only ever adds to the price, in the order offered", () => {
+    const steps = lengthUpgrades(6, 40);
+    for (let index = 0; index < steps.length; index += 1) {
+      expect(steps[index]!.extraPrice).toBeGreaterThan(index === 0 ? 0 : steps[index - 1]!.extraPrice);
+    }
+  });
+});
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 describe("how long a book the album wants to be", () => {
   const year = 365.2425 * 24 * 60 * 60 * 1000;

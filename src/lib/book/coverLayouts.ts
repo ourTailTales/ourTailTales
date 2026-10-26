@@ -35,7 +35,7 @@ export const COVER_LAYOUTS: CoverLayoutSpec[] = [
   {
     id: "classic",
     label: "Classic",
-    description: "Full-bleed photo, their name across the foot.",
+    description: "The book's own cover: framed in its theme's flowers, shells or ferns — or full-bleed, for the clean themes.",
     usesPhoto: true,
     free: true,
   },
@@ -110,6 +110,21 @@ export const KEEPSAKE_RULES = [0.085, 0.105] as const;
 export const PLATE_YEARS_Y = 0.71;
 export const PLATE_RULE_Y = 0.645;
 export const PLATE_RULE_HALF_WIDTH = 0.07;
+
+/**
+ * Where a cover's rule and years go. The framed portrait's photograph (with
+ * its mat) reaches 0.702 of the way down, so the shared plate positions —
+ * made for the photo-free covers, where the name sits in the middle — put
+ * its rule across the photograph itself. Its plate sits just under the mat
+ * instead, between the picture and the name below it.
+ */
+export function plateGeometry(layoutId: CoverLayoutId): { ruleY: number; yearsY: number } {
+  if (layoutId === "portrait") {
+    const below = PORTRAIT_WINDOW.y + PORTRAIT_WINDOW.h + PORTRAIT_MAT;
+    return { ruleY: below + 0.024, yearsY: below + 0.04 };
+  }
+  return { ruleY: PLATE_RULE_Y, yearsY: PLATE_YEARS_Y };
+}
 /** The paw stamped at the head of the keepsake cover. */
 export const KEEPSAKE_PAW = { cy: 0.235, size: 0.11 } as const;
 /** The initial set behind a monogram cover. */

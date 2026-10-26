@@ -1,3 +1,4 @@
+import { coverDimensionsFromLulu } from "@/lib/book/coverGeometry";
 import { readEnv, requireEnv } from "@/lib/env";
 import type { ShippingAddress } from "@/types/order";
 
@@ -180,8 +181,10 @@ export async function fetchCoverDimensions(
     }),
   });
 
-  const widthInches = Number(data.width);
-  const heightInches = Number(data.height);
+  // Asked for in inches, but read in whatever unit the answer names, and
+  // checked against the casewrap it should be: every panel on the cover is
+  // placed by subtracting from this total, so a wrong one must stop here.
+  const { widthInches, heightInches } = coverDimensionsFromLulu(data);
 
   return {
     width: widthInches * PT_PER_INCH,
@@ -317,10 +320,54 @@ export type LuluPrintJob = {
   status?: { name: string; message?: string };
   line_items?: {
     status?: { name: string; messages?: Record<string, unknown> };
+    tracking_id?: string | null;
+    tracking_urls?: string[] | string | null;
+    carrier_name?: string | null;
   }[];
+  /** Not part of Lulu's schema. Read as a last resort by `trackingUrlsOf`. */
   tracking_id?: string | null;
-  tracking_urls?: string[];
+  tracking_urls?: string[] | string | null;
 };
+
+/**
+ * Every tracking link a print job carries.
+ *
+ * Lulu puts tracking on each line item, never on the job itself: on the line
+ * item directly in a print job, and under `status.messages` in a status
+ * change (`line_item_statuses[].messages` in a webhook). This used to read a
+ * top-level `tracking_urls` that Lulu never sends, so every shipped order
+ * showed no tracking and the shipped email linked to our own page instead.
+ * A link can arrive as one string or a list, so both are accepted.
+ */
+export function trackingUrlsOf(job: {
+  line_items?: readonly unknown[] | null;
+  line_item_statuses?: readonly unknown[] | null;
+  tracking_urls?: unknown;
+} | null | undefined): string[] {
+  if (!job) return [];
+  const found: string[] = [];
+  const take = (value: unknown): void => {
+    if (typeof value === "string" && value.trim()) found.push(value.trim());
+    else if (Array.isArray(value)) value.forEach(take);
+  };
+  const messagesOf = (entry: Record<string, unknown>): Record<string, unknown> | null => {
+    const fromStatus = (entry.status as { messages?: unknown } | undefined)?.messages;
+    const messages = entry.messages ?? fromStatus;
+    return messages && typeof messages === "object"
+      ? (messages as Record<string, unknown>)
+      : null;
+  };
+  for (const list of [job.line_items, job.line_item_statuses]) {
+    for (const entry of list ?? []) {
+      if (!entry || typeof entry !== "object") continue;
+      const item = entry as Record<string, unknown>;
+      take(item.tracking_urls);
+      take(messagesOf(item)?.tracking_urls);
+    }
+  }
+  if (found.length === 0) take(job.tracking_urls);
+  return [...new Set(found)];
+}
 
 /**
  * Submit one print job. Interior/cover are line-item source URLs (live schema),
@@ -328,6 +375,11 @@ export type LuluPrintJob = {
  */
 export async function createPrintJob(args: {
   orderId: string;
+  /**
+   * What Lulu files the job under. The order id, except for a reprint, which
+   * needs an id of its own: Lulu would otherwise hand back the rejected job.
+   */
+  externalId?: string;
   title: string;
   pageCount: number;
   interiorUrl: string;
@@ -344,10 +396,10 @@ export async function createPrintJob(args: {
     method: "POST",
     body: JSON.stringify({
       contact_email: contactEmail,
-      external_id: args.orderId,
+      external_id: args.externalId ?? args.orderId,
       line_items: [
         {
-          external_id: `${args.orderId}-book`,
+          external_id: `${args.externalId ?? args.orderId}-book`,
           title: args.title,
           quantity: args.quantity ?? 1,
           pod_package_id: luluPodPackageId(),
@@ -367,28 +419,54 @@ export async function fetchPrintJob(printJobId: string): Promise<LuluPrintJob> {
   });
 }
 
-/** Look up by our order UUID when create response was ambiguous. */
 /**
  * The print job we filed under this order id, if Lulu has one.
  *
- * The returned job's `external_id` is checked rather than assumed. Taking
- * `results[0]` on trust means that if Lulu ever stops honouring the query
- * parameter — an unrecognised filter on a DRF list endpoint is ignored, not
- * rejected, and comes back as an unfiltered first page — we would attach a
- * different customer's print job to this order, record their tracking against
- * it, mark it submitted, and never print this book at all. A wrong answer
- * here is worse than no answer, so anything that does not match is no answer.
+ * Asked through `search`, which Lulu documents as matching `external_id`
+ * among other fields. This used to send `?external_id=`, which is not one of
+ * Lulu's list filters at all: an unknown filter is ignored, so the answer was
+ * simply the newest hundred jobs. Fine while the shop had fewer than a
+ * hundred; after that, the job a lost response left behind was not on the
+ * page, the lookup said "none", and the book was printed a second time.
+ *
+ * The returned job's `external_id` is still checked rather than assumed,
+ * because `search` also matches other fields. Taking `results[0]` on trust
+ * could attach a different customer's print job to this order, record their
+ * tracking against it, mark it submitted, and never print this book at all. A
+ * wrong answer here is worse than no answer, so anything that does not match
+ * is no answer.
  */
 export async function findPrintJobByExternalId(
   externalId: string,
 ): Promise<LuluPrintJob | null> {
   const data = await luluFetch<{ results?: LuluPrintJob[] }>(
-    `/print-jobs/?external_id=${encodeURIComponent(externalId)}`,
+    `/print-jobs/?search=${encodeURIComponent(externalId)}&page_size=100`,
     { method: "GET" },
   );
   return (
     (data.results ?? []).find((job) => job.external_id === externalId) ?? null
   );
+}
+
+/**
+ * Asks Lulu to cancel a print job.
+ *
+ * Lulu allows it only while the job is `CREATED`, `UNPAID` or
+ * `PRODUCTION_DELAYED`; past that the book is at the press. Returns whether
+ * Lulu accepted. Never throws: the caller is already handling a refund or a
+ * race, and a failed cancel is something to tell a person, not to crash on.
+ */
+export async function cancelPrintJob(printJobId: string): Promise<boolean> {
+  try {
+    await luluFetch(`${printJobPath(printJobId)}status/`, {
+      method: "PUT",
+      body: JSON.stringify({ name: "CANCELED" }),
+    });
+    return true;
+  } catch (error) {
+    console.error("[ourTailTales] Lulu would not cancel print job", printJobId, error);
+    return false;
+  }
 }
 
 function toLuluAddress(address: ShippingAddress, email: string) {
@@ -407,7 +485,16 @@ function toLuluAddress(address: ShippingAddress, email: string) {
 
 /* ------------------------------ status mapping ------------------------------ */
 
-/** Lulu print-job status -> ourTailTales order status. */
+/**
+ * Lulu print-job status -> ourTailTales order status.
+ *
+ * Every status in Lulu's published list is named here. `ERROR` (a problem at
+ * the press) used to fall through to "unknown" and be ignored, leaving the
+ * order on "submitted" for ever; it is a hold now, like a rejection.
+ * `UNPAID` stays "submitted", but the nightly reconcile alerts when a job sits
+ * in it, because that means Lulu could not charge the card on file and
+ * nothing will be printed until somebody pays.
+ */
 export function mapLuluStatus(
   luluStatus: string,
 ):
@@ -423,6 +510,7 @@ export function mapLuluStatus(
     case "UNPAID":
     case "PAYMENT_IN_PROGRESS":
     case "PRODUCTION_DELAYED":
+    case "PRODUCTION_READY":
       return "submitted";
     case "IN_PRODUCTION":
       return "production";
@@ -431,6 +519,7 @@ export function mapLuluStatus(
     case "DELIVERED":
       return "delivered";
     case "REJECTED":
+    case "ERROR":
       return "rejected";
     case "CANCELED":
       return "canceled";
@@ -438,3 +527,6 @@ export function mapLuluStatus(
       return null;
   }
 }
+
+/** Lulu statuses in which a job can still be cancelled through the API. */
+export const LULU_CANCELLABLE = new Set(["CREATED", "UNPAID", "PRODUCTION_DELAYED"]);

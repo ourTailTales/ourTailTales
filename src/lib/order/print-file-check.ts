@@ -30,13 +30,16 @@ export type PrintFileVerdict =
 
 /**
  * Whether a file of `pages` pages may be printed for an order of
- * `orderedPages`.
+ * `orderedPages`: only a file of exactly that length.
  *
- * Longer than ordered is the case that costs money and is always refused. A
- * file that cannot be read is refused too: it cannot be shown to be within
- * what was paid for. Shorter than ordered is let through, because the printer
- * is told the ordered count and rejects a file that does not match it, which
- * holds the order on its own.
+ * Longer than ordered is the case that costs money. Shorter used to be let
+ * through on the belief that the printer is told the ordered count and
+ * rejects a file that does not match it. It is not: the print job carries
+ * only the files (`createPrintJob` sends no page count), and Lulu prices and
+ * binds whatever it is given. A short file would be printed as a thinner
+ * book than the one paid for, on a cover whose spine was sized for the
+ * ordered count. A file that cannot be read is refused too: it cannot be
+ * shown to be what was paid for.
  */
 export function printFileVerdict(
   pages: number | null,
@@ -49,7 +52,7 @@ export function printFileVerdict(
   if (!Number.isFinite(ordered) || ordered <= 0) {
     return { ok: false, pages, detail: "The order has no page count to check against." };
   }
-  if (pages > ordered) {
+  if (pages !== ordered) {
     return {
       ok: false,
       pages,

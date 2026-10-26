@@ -3,8 +3,9 @@
 import { FolderOpen, FolderUp } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
+import { isLikelyEmail } from "@/components/editor/email-shape";
 import { MediaLibraryModal } from "@/components/editor/MediaLibraryModal";
-import { isLikelyMedia } from "@/lib/photo/process";
+import { isCustomerFile } from "@/lib/photo/process";
 import { MIN_PHOTOS_FOR_BOOK } from "@/lib/pricing";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
 import {
@@ -89,8 +90,11 @@ export function UploadMedia({
   // something typed and not a real address, is worth flagging.
   const emailValid = draftEmail.trim() === "" || isLikelyEmail(draftEmail.trim());
 
+  // Everything chosen goes through, photographs or not. Filtering here meant
+  // a pick of nothing usable was an empty list, which did nothing and said
+  // nothing; the flow sorts them and says what it had to leave out.
   const emit = (list: FileList | null): void => {
-    const files = Array.from(list ?? []).filter(isLikelyMedia);
+    const files = Array.from(list ?? []).filter(isCustomerFile);
     if (files.length > 0) onFiles(files);
   };
 
@@ -291,9 +295,4 @@ function ReadingProgress({
       </p>
     </div>
   );
-}
-
-/** Loose on purpose — this only guards against a typo, never rejects a real address. */
-function isLikelyEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }

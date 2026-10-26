@@ -4,7 +4,11 @@ import {
   shippingNotificationEmailHtml,
   teaserEmailHtml,
 } from "@/lib/email/templates";
-import { emailFrom, resendClient } from "@/lib/email/resend";
+import {
+  emailFrom,
+  resendClient,
+  warnIfSandboxSenderInProduction,
+} from "@/lib/email/resend";
 import { SITE_URL } from "@/lib/env";
 import { mintOrderToken } from "@/lib/order/token";
 
@@ -22,7 +26,7 @@ import { mintOrderToken } from "@/lib/order/token";
  * showing the current copy after a purchase removes the watermark.
  */
 
-type SendResult = { sent: boolean; reason?: string };
+export type SendResult = { sent: boolean; reason?: string };
 
 /**
  * The welcome mail, with the free ten pages attached.
@@ -169,6 +173,7 @@ async function send(args: {
     console.info("[ourTailTales] Skipping email — RESEND_API_KEY not set.");
     return { sent: false, reason: "not_configured" };
   }
+  warnIfSandboxSenderInProduction();
 
   try {
     const { error } = await withTimeout(

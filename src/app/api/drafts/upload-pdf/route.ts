@@ -197,7 +197,7 @@ export async function PUT(request: Request): Promise<Response> {
     // The browser is told to start a new draft for it.
     const { data: owned, error: ownedError } = await supabase
       .from("book_drafts")
-      .select("digital_purchased_at, pet_name, chapter_count")
+      .select("digital_purchased_at, pet_name, chapter_count, clean_pdf_storage_path, updated_at")
       .eq("id", draft.id)
       .maybeSingle();
     if (ownedError) throw new Error(ownedError.message);
@@ -236,10 +236,47 @@ export async function PUT(request: Request): Promise<Response> {
         .upload(draftPdfPath(draft.id, kind), body, {
           upsert: true,
           contentType: "application/pdf",
-          cacheControl: "3600",
+          // Re-saved under the same name, so never cached for long: an hour
+          // of cache showed a corrected book as the old one.
+          cacheControl: "60",
         });
       if (error) throw new Error(error.message);
     };
+
+    const purchased = Boolean(owned?.digital_purchased_at);
+    const bankedChapters = teaser ? null : chaptersForBankedBook(pages, parsed.data.chapterCount);
+
+    /**
+     * Records what is about to be written, before the file is replaced, and
+     * only if the draft is exactly as it was read at the top.
+     *
+     * The other order was a race with a purchase. The file was written first
+     * and its length recorded seconds later, after watermarking; a payment
+     * landing in between was checked against the old, shorter length and
+     * released the new, longer book for the shorter book's price. Written
+     * first and conditionally, a purchase landing before this makes it miss
+     * (the grant moves `updated_at`), nothing is written, and the browser
+     * tries again against the purchased draft. A purchase landing after it
+     * is checked against the length of the file about to be written.
+     */
+    const recordFirst = async (patch: Record<string, unknown>): Promise<boolean> => {
+      let query = supabase
+        .from("book_drafts")
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq("id", draft.id);
+      query = owned?.updated_at ? query.eq("updated_at", owned.updated_at) : query;
+      const { data, error } = await query.select("id");
+      if (error) throw new Error(error.message);
+      return Boolean(data && data.length > 0);
+    };
+    const changedMeanwhile = (): Response =>
+      Response.json(
+        {
+          error: "Your book changed while it was being saved. Please try again.",
+          code: "draft_changed",
+        },
+        { status: 409 },
+      );
 
     let readablePath: DraftPdfKind;
     if (teaser) {
@@ -273,36 +310,18 @@ export async function PUT(request: Request): Promise<Response> {
       );
     } else if (forOrder) {
       // The clean file only. Nothing a reader of the draft's link can see is
-      // written, and the bookkeeping below is kept just as narrow.
+      // written, and the bookkeeping is kept just as narrow.
+      const recorded = await recordFirst({
+        clean_pdf_storage_path: draftPdfPath(draft.id, "clean"),
+        // What the clean file is priced and unlocked by, so it follows the
+        // file. Left alone on a draft already paid for, which is held to the
+        // length that was paid for.
+        ...(purchased ? {} : { chapter_count: bankedChapters }),
+        // `pdf_storage_path`, `pdf_stored_at`, `expires_at` and
+        // `watermarked` are deliberately not here.
+      });
+      if (!recorded) return changedMeanwhile();
       await write("clean", bytes);
-
-      const { data: existing, error: existingError } = await supabase
-        .from("book_drafts")
-        .select("digital_purchased_at")
-        .eq("id", draft.id)
-        .maybeSingle();
-      if (existingError) throw new Error(existingError.message);
-
-      const { error: updateError } = await supabase
-        .from("book_drafts")
-        .update({
-          clean_pdf_storage_path: draftPdfPath(draft.id, "clean"),
-          // What the clean file is priced and unlocked by, so it follows the
-          // file. Left alone on a draft already paid for.
-          ...(existing?.digital_purchased_at
-            ? {}
-            : {
-                chapter_count: chaptersForBankedBook(
-                  pages,
-                  parsed.data.chapterCount,
-                ),
-              }),
-          // `pdf_storage_path`, `pdf_stored_at`, `expires_at` and
-          // `watermarked` are deliberately not here.
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", draft.id);
-      if (updateError) throw new Error(updateError.message);
 
       await supabase.storage
         .from(PREVIEW_BUCKET)
@@ -314,50 +333,51 @@ export async function PUT(request: Request): Promise<Response> {
 
       return Response.json({ draftId: draft.id, expiresAt: null });
     } else {
-      await write("preview", await watermarkPdf(bytes));
-      // The buyer's copy is written here too, so the file a purchase unlocks
-      // is one the server put there rather than one the browser left behind.
-      await write("clean", bytes);
       readablePath = "preview";
     }
+
+    // The slow part, done before anything is recorded, so the moment between
+    // recording the book and writing its files is as short as it can be.
+    const previewBytes = teaser ? null : await watermarkPdf(bytes);
 
     const now = new Date();
     const expiresAt = previewExpiryFrom(now);
 
     // A draft that has already been paid for keeps whatever it has: re-running
-    // this must never re-watermark a bought book or revive its expiry.
-    const { data: existing } = await supabase
-      .from("book_drafts")
-      .select("digital_purchased_at, clean_pdf_storage_path")
-      .eq("id", draft.id)
-      .maybeSingle();
-    const purchased = Boolean(existing?.digital_purchased_at);
-
-    const { error: updateError } = await supabase
-      .from("book_drafts")
-      .update({
-        pdf_storage_path: draftPdfPath(draft.id, readablePath),
-        // Only set once the whole book is here. Pointing a buyer's download at
-        // a ten-page teaser would be the worst bug in the product.
-        ...(teaser
-          ? {}
-          : { clean_pdf_storage_path: draftPdfPath(draft.id, "clean") }),
-        pdf_stored_at: now.toISOString(),
-        expires_at: purchased ? null : expiresAt.toISOString(),
-        watermarked: !purchased && !teaser,
-        pet_name: parsed.data.petName.trim(),
-        // The digital price is read from this, so it is not taken on trust.
-        // A whole book is at least as many chapters as its pages need; a
-        // teaser re-banked after the whole book leaves the count alone.
-        ...(teaser
-          ? existing?.clean_pdf_storage_path
+    // this must never re-watermark a bought book or revive its expiry, and
+    // never lower the length it was bought at. Saving a shorter version of a
+    // bought book used to lower it, and the full-length version the customer
+    // had paid for was then refused as "longer than the one bought".
+    const recorded = await recordFirst({
+      pdf_storage_path: draftPdfPath(draft.id, readablePath),
+      // Only set once the whole book is here. Pointing a buyer's download at
+      // a ten-page teaser would be the worst bug in the product.
+      ...(teaser
+        ? {}
+        : { clean_pdf_storage_path: draftPdfPath(draft.id, "clean") }),
+      pdf_stored_at: now.toISOString(),
+      expires_at: purchased ? null : expiresAt.toISOString(),
+      watermarked: !purchased && !teaser,
+      pet_name: parsed.data.petName.trim(),
+      // The digital price is read from this, so it is not taken on trust.
+      // A whole book is at least as many chapters as its pages need; a
+      // teaser re-banked after the whole book leaves the count alone.
+      ...(purchased
+        ? {}
+        : teaser
+          ? owned?.clean_pdf_storage_path
             ? {}
             : { chapter_count: parsed.data.chapterCount ?? null }
-          : { chapter_count: chaptersForBankedBook(pages, parsed.data.chapterCount) }),
-        updated_at: now.toISOString(),
-      })
-      .eq("id", draft.id);
-    if (updateError) throw new Error(updateError.message);
+          : { chapter_count: bankedChapters }),
+    });
+    if (!recorded) return changedMeanwhile();
+
+    if (previewBytes) {
+      await write("preview", previewBytes);
+      // The buyer's copy is written here too, so the file a purchase unlocks
+      // is one the server put there rather than one the browser left behind.
+      await write("clean", bytes);
+    }
 
     // Staging has done its job and is now a spare copy of the book sitting at
     // a path a client can write. Best effort: the nightly sweep removes it

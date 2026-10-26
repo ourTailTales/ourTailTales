@@ -14,7 +14,16 @@ export type CheckoutRefusal =
   | "unknown_order"
   | "already_ordered"
   | "memories_preparing"
-  | "print_files_uploading";
+  | "print_files_uploading"
+  | "expired";
+
+/**
+ * Written on an unpaid order when its checkout is closed by the nightly
+ * cleanup. Read back here to tell its customer why, rather than calling it an
+ * order that is "on its way".
+ */
+export const EXPIRED_CHECKOUT_REASON =
+  "This checkout expired before it was paid. Nothing was charged.";
 
 /**
  * Whether this link may see this checkout, asked once for every step.
@@ -38,6 +47,9 @@ export async function checkoutAccess(
 
   const order = await readOrder(orderId);
   if (!order) return { ok: false, reason: "unknown_order" };
+  if (order.status === "canceled" && order.reviewReason === EXPIRED_CHECKOUT_REASON) {
+    return { ok: false, reason: "expired" };
+  }
   if (order.status !== "pending_payment") {
     return {
       ok: false,

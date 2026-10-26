@@ -43,6 +43,17 @@ function book(pagesInFirst: number): StudioSlide[] {
   return buildSlides(pages, [chapter("one", 0), chapter("two", 1)], { unlocked: true });
 }
 
+describe("the slides", () => {
+  it("close with the back cover, editable like any page, and locked like the rest for a reader with no account", () => {
+    const slides = book(2);
+    const back = slides.at(-1)!;
+    expect(back).toMatchObject({ key: "back-cover", page: null, surface: "back", editable: true, locked: false });
+    expect(slides[0]).toMatchObject({ key: "cover", surface: "front" });
+    const signedOut = buildSlides([page("page-title", null, 1)], [], { unlocked: false });
+    expect(signedOut.at(-1)).toMatchObject({ key: "back-cover", locked: true });
+  });
+});
+
 describe("following the selection through a repagination", () => {
   it("stays on the same page when nothing moved", () => {
     const before = book(3);

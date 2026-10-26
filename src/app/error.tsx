@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 
-import { BrandMark } from "@/components/BrandMark";
+import { PaperCard, PaperFrame } from "@/components/landing/PaperFrame";
 
 /**
  * Route-segment error boundary.
@@ -26,36 +26,28 @@ export default function ErrorBoundary({
   }, [error]);
 
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 px-5 pb-16 pt-6 sm:px-8">
-      <BrandMark href="/" size="md" />
-      <section className="mt-10 rounded-[1.75rem] border border-page-line bg-white/95 p-8 text-center shadow-[0_24px_70px_-30px_rgb(25_32_58/0.55)]">
-        <h1 className="font-display text-3xl font-bold text-page-ink">
+    <PaperFrame width="medium">
+      <PaperCard className="mt-10 p-8 text-center sm:p-10" tape="var(--color-lilac)">
+        <h1 className="text-balance font-display text-3xl font-bold text-ink">
           Something went wrong on our side
         </h1>
-        <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-page-ink-soft">
+        <p className="mx-auto mt-3 max-w-md text-base leading-7 text-ink-soft">
           Not your fault. Trying again usually works.
         </p>
         <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <button
-            type="button"
-            onClick={reset}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-periwinkle px-6 py-3 text-sm font-semibold text-white shadow-lift hover:bg-periwinkle-deep"
-          >
+          <button type="button" onClick={reset} className="ott-btn">
             Try again
           </button>
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-page-line bg-white px-6 py-3 text-sm font-semibold text-page-ink hover:border-periwinkle"
-          >
+          <Link href="/" className="ott-btn-soft min-h-12 px-6">
             Back to the start
           </Link>
         </div>
         {error.digest && (
-          <p className="mt-6 text-xs text-page-ink-faint">
+          <p className="mt-6 text-sm text-ink-faint">
             If you write to us, this code helps us find it: {error.digest}
           </p>
         )}
-      </section>
-    </main>
+      </PaperCard>
+    </PaperFrame>
   );
 }

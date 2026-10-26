@@ -65,13 +65,13 @@ export function ResetPasswordForm() {
   if (done) {
     return (
       <div className="mt-6 space-y-4">
-        <p role="status" className="text-sm leading-6 text-page-ink-soft">
+        <p role="status" className="text-sm leading-6 text-ink-soft">
           Your password is updated. You are still signed in.
         </p>
         <button
           type="button"
           onClick={() => router.push(createPathForEmail(sessionEmail))}
-          className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-periwinkle px-6 text-base font-semibold text-white shadow-lift hover:bg-periwinkle-deep"
+          className="ott-btn w-full"
         >
           Continue to my book
         </button>
@@ -88,7 +88,7 @@ export function ResetPasswordForm() {
       }}
     >
       <div>
-        <label htmlFor="newPassword" className="block text-sm font-medium text-page-ink">
+        <label htmlFor="newPassword" className="block text-sm font-semibold text-ink">
           New password
         </label>
         <input
@@ -99,13 +99,13 @@ export function ResetPasswordForm() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           disabled={working}
-          className="mt-1 min-h-11 w-full rounded-xl border border-page-line px-3 text-base text-page-ink outline-none focus:border-periwinkle disabled:opacity-60"
+          className="ott-field"
         />
-        <p className="mt-1.5 text-xs text-page-ink-faint">{PASSWORD_HINT}</p>
+        <p className="mt-1.5 text-sm text-ink-faint">{PASSWORD_HINT}</p>
       </div>
 
       <div>
-        <label htmlFor="confirmPassword" className="block text-sm font-medium text-page-ink">
+        <label htmlFor="confirmPassword" className="block text-sm font-semibold text-ink">
           Confirm password
         </label>
         <input
@@ -115,12 +115,12 @@ export function ResetPasswordForm() {
           value={confirm}
           onChange={(event) => setConfirm(event.target.value)}
           disabled={working}
-          className="mt-1 min-h-11 w-full rounded-xl border border-page-line px-3 text-base text-page-ink outline-none focus:border-periwinkle disabled:opacity-60"
+          className="ott-field"
         />
       </div>
 
       {error ? (
-        <p role="alert" className="text-sm leading-6 text-red-600">
+        <p role="alert" className="text-sm leading-6 text-pink-deep">
           {error}
         </p>
       ) : null}
@@ -128,7 +128,7 @@ export function ResetPasswordForm() {
       <button
         type="submit"
         disabled={working}
-        className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-periwinkle px-6 text-base font-semibold text-white shadow-lift hover:bg-periwinkle-deep disabled:cursor-not-allowed disabled:opacity-60"
+        className="ott-btn w-full"
       >
         {working ? "One moment…" : "Update password"}
       </button>

@@ -40,18 +40,92 @@ type Mode = "signIn" | "signUp" | "forgotPassword";
  * caller that is not the editor: a saved book's own page, say. Left out, the
  * link returns to the editor on the book for this address.
  */
-export function AuthGate({
-  initialEmail,
-  initialMode = "signup",
-  returnPath,
-  onClose,
-  onAuthenticated,
-}: {
+type AuthProps = {
   initialEmail?: string | null;
   initialMode?: "signup" | "signin";
   returnPath?: string | null;
   onClose: () => void;
   onAuthenticated: () => void;
+  /** Overrides the sign-up heading, for a caller asking at a different moment. */
+  title?: string;
+  /** Overrides the sign-up explanation under the heading. */
+  blurb?: string;
+  /** Overrides the sign-up button's words. */
+  submitLabel?: string;
+};
+
+export function AuthGate(props: AuthProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  // With the address already known, the only thing left to type is the
+  // password — so that is where the cursor goes.
+  useDialogA11y(dialogRef, {
+    onClose: props.onClose,
+    initialFocusRef: props.initialEmail?.trim() ? passwordRef : emailRef,
+  });
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="authGateTitle"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
+      {/* Pointer-only dismissal — the form's own controls and Escape cover
+          the rest, so this is not also announced as "Close". */}
+      <div
+        aria-hidden="true"
+        onClick={props.onClose}
+        className="absolute inset-0 cursor-default bg-ink/40 backdrop-blur-sm"
+      />
+      <AuthCard {...props} emailRef={emailRef} passwordRef={passwordRef} />
+    </div>
+  );
+}
+
+/**
+ * The same account form, laid in the page rather than over it.
+ *
+ * For the moment a purchase needs an account: the buy sheet is already the
+ * thing the customer is looking at, and a dialog thrown over it hides the very
+ * book and price they were deciding on. Here the form opens in place, under
+ * the option that asked for it, and closing it leaves everything where it was.
+ */
+export function AuthInline(props: AuthProps) {
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  // Brought to the field that is left to type, without the dialog's trap: the
+  // rest of the sheet stays reachable.
+  useEffect(() => {
+    (props.initialEmail?.trim() ? passwordRef : emailRef).current?.focus({ preventScroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening
+  }, []);
+  return (
+    <section aria-labelledby="authGateTitle" className="relative">
+      <AuthCard {...props} emailRef={emailRef} passwordRef={passwordRef} inline />
+    </section>
+  );
+}
+
+function AuthCard({
+  initialEmail,
+  initialMode = "signup",
+  returnPath,
+  onClose,
+  onAuthenticated,
+  title,
+  blurb,
+  submitLabel,
+  emailRef,
+  passwordRef,
+  inline = false,
+}: AuthProps & {
+  emailRef: React.RefObject<HTMLInputElement | null>;
+  passwordRef: React.RefObject<HTMLInputElement | null>;
+  inline?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>(initialMode === "signin" ? "signIn" : "signUp");
   const [email, setEmail] = useState(initialEmail?.trim() ?? "");
@@ -60,17 +134,7 @@ export function AuthGate({
   const [message, setMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
   const [resetSent, setResetSent] = useState(false);
-  const emailRef = useRef<HTMLInputElement>(null);
-  const passwordRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const backToSignInRef = useRef<HTMLButtonElement>(null);
-
-  // With the address already known, the only thing left to type is the
-  // password — so that is where the cursor goes.
-  useDialogA11y(dialogRef, {
-    onClose,
-    initialFocusRef: initialEmail?.trim() ? passwordRef : emailRef,
-  });
 
   // The form, and the button that had focus, are gone once the link is sent.
   // Focus goes to the one control left rather than falling back to the page.
@@ -229,22 +293,13 @@ export function AuthGate({
   const working = status === "working";
 
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="authGateTitle"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-    >
-      {/* Pointer-only dismissal — the form's own controls and Escape cover
-          the rest, so this is not also announced as "Close". */}
       <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="absolute inset-0 cursor-default bg-ink/40 backdrop-blur-sm"
-      />
-
-      <div className="relative w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-book">
+        className={
+          inline
+            ? "relative w-full rounded-3xl border border-line bg-white p-5 shadow-[0_16px_40px_-28px_rgb(138_52_73/0.5)]"
+            : "relative w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-book"
+        }
+      >
         <button
           type="button"
           onClick={onClose}
@@ -255,7 +310,7 @@ export function AuthGate({
         </button>
         <h2 id="authGateTitle" className="pr-10 font-display text-2xl text-ink">
           {mode === "signUp"
-            ? "Open the whole book"
+            ? (title ?? "Open the whole book")
             : mode === "forgotPassword"
               ? "Reset your password"
               : "Welcome back"}
@@ -271,7 +326,11 @@ export function AuthGate({
         ) : (
           <p className="mt-2 text-sm leading-6 text-ink-soft">
             {mode === "signUp"
-              ? "Pick a password and every page opens. Your book is saved to your library, where you can change any of it."
+              ? // Editing happens where the photographs are, which is this
+              // browser: the library keeps a copy to read and order from,
+              // not one that can be edited from another phone.
+              (blurb ??
+                "Pick a password and every page opens. A copy is kept in your library, and you can change any of it here, on this device.")
               : mode === "forgotPassword"
                 ? "We'll email you a link to pick a new one."
                 : "Sign in and your book opens where you left it."}
@@ -361,7 +420,7 @@ export function AuthGate({
               {working
                 ? "One moment…"
                 : mode === "signUp"
-                  ? "Open my book"
+                  ? (submitLabel ?? "Open my book")
                   : mode === "forgotPassword"
                     ? "Send reset link"
                     : "Sign in"}
@@ -391,6 +450,5 @@ export function AuthGate({
           </button>
         )}
       </div>
-    </div>
   );
 }

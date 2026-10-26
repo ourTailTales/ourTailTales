@@ -7,6 +7,7 @@ import posthog from "posthog-js";
 
 export type FunnelEvent =
   | "landing_view"
+  | "landing_cta_clicked"
   | "create_page_viewed"
   | "album_selected"
   | "album_processing_started"
@@ -21,6 +22,9 @@ export type FunnelEvent =
   | "book_size_chosen"
   | "book_size_confirmed"
   | "story_generated"
+  // The screen the book is made on: seen, and how long it took to be ready.
+  | "book_build_viewed"
+  | "book_build_ready"
   | "book_created"
   | "sample_email_submitted"
   | "teaser_email_sent"
@@ -36,7 +40,28 @@ export type FunnelEvent =
   | "book_finished"
   | "video_memories_offer_viewed"
   | "checkout_started"
-  | "payment_succeeded";
+  | "payment_succeeded"
+  // The book reveal and the buy sheet beneath it.
+  | "book_reveal_viewed"
+  | "buy_option_chosen"
+  | "book_length_upgraded"
+  | "theme_changed"
+  // The look the chapters offered once the book was written, turned down.
+  | "theme_offer_declined"
+  | "chapter_scene_changed"
+  // Editing on the page itself.
+  | "photo_swapped"
+  | "photo_removed_from_page"
+  | "inline_text_edited"
+  | "element_edited"
+  | "sticker_added"
+  | "page_edits_reset"
+  | "edit_undone"
+  | "chapter_reordered"
+  | "chapter_deleted"
+  | "photo_page_moved"
+  | "photo_page_added"
+  | "photo_page_deleted";
 
 type Props = Record<string, string | number | boolean>;
 

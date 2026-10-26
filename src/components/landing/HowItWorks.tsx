@@ -1,156 +1,140 @@
 import Image from "next/image";
-import type { ReactElement } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
-import { EmailCaptureCta } from "@/components/landing/EmailCaptureCta";
-import { TEASER_PAGE_COUNT } from "@/lib/book/teaser";
+import { CtaButton } from "@/components/landing/CtaButton";
+import { Orn } from "@/components/landing/Orn";
 
-const steps = [
-  {
-    title: "Send your pet's photos & videos",
-    // Shown while Video Memories are off (`VIDEO_MEMORIES_ENABLED`).
-    titleWithoutVideos: "Send your pet's photos",
-    description: "Pick them from your phone or computer. Any album, any order.",
-    icon: "upload",
-  },
-  {
-    title: "We write their story",
-    description: "Organized into chapters, written with love. Ready in minutes.",
-    icon: "logo",
-  },
-  {
-    title: `Get the first ${TEASER_PAGE_COUNT} pages free`,
-    description: `The first ${TEASER_PAGE_COUNT} pages arrive free by email. No cost, no card.`,
-    icon: "pdf",
-  },
-] as const;
-
-function StepIcon({ icon }: { icon: (typeof steps)[number]["icon"] }) {
-  if (icon === "logo") {
-    return (
-      <Image
-        src="/branding/logo-512.png"
-        alt=""
-        width={36}
-        height={36}
-        className="h-9 w-9 object-contain"
-      />
-    );
-  }
-
-  const paths: Record<string, ReactElement> = {
-    upload: (
-      <>
-        <path d="M12 16V4" />
-        <path d="M7 9l5-5 5 5" />
-        <path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
-      </>
-    ),
-    pdf: (
-      <>
-        <path d="M14 2H7a2 2 0 00-2 2v16a2 2 0 002 2h10a2 2 0 002-2V8z" />
-        <path d="M14 2v6h6" />
-        <path d="M9.5 15.5h1a1.5 1.5 0 000-3h-1v4.5" />
-        <path d="M13.5 12.5v4.5" />
-        <path d="M13.5 14.5H15.5" />
-      </>
-    ),
-  };
-
-  return (
-    <svg
-      aria-hidden
-      className="h-9 w-9 text-periwinkle"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {paths[icon]}
-    </svg>
-  );
-}
-
+/**
+ * How it works, in three steps a visitor can picture: their photos going in,
+ * the book sorting itself by the places they have been, and the hardcover in
+ * their hands. Each step shows a thing rather than an icon, because the
+ * second step ("we sort them by place") is the part nobody else does and it
+ * only lands when you can see the map it makes.
+ */
 export function HowItWorks({
   videoMemoriesEnabled = false,
 }: {
   /** The server-side flag, read by the server component that renders this. */
   videoMemoriesEnabled?: boolean;
 }) {
+  const steps: { title: string; body: string; art: ReactNode; badge: string }[] = [
+    {
+      title: videoMemoriesEnabled ? "Drop in their photos & videos" : "Drop in their photos",
+      body: "Straight from your phone or computer. Any album, any order, blurry favourites welcome.",
+      art: <PhotoPile />,
+      badge: "var(--color-blush)",
+    },
+    {
+      title: "We sort them by the places they’ve been and write their story",
+      body: "The backyard, the beach trips, that one trail they loved: each place becomes a chapter, and we write it warm, funny and a little bit them.",
+      art: <MapPage />,
+      badge: "var(--color-butter)",
+    },
+    {
+      title: "Hold it in your hands",
+      body: "Read every page for free. When you love it, we print it as an 8.5-inch square hardcover and send it to your door.",
+      art: <Hardcover />,
+      badge: "var(--color-sage)",
+    },
+  ];
+
   return (
-    <section aria-labelledby="how-heading" className="w-full" style={{ backgroundColor: "#faf7f2" }}>
-      <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-        <div className="text-center">
-          <h2
-            id="how-heading"
-            className="font-display text-3xl font-bold text-page-ink sm:text-4xl"
-          >
-            How it works
+    <section aria-labelledby="how-heading" className="relative w-full bg-blush-wash/60">
+      <div aria-hidden className="ott-scallop-edge text-[rgb(251_234_230/0.6)]" />
+      <div className="mx-auto max-w-7xl px-4 py-16 sm:px-8 sm:py-24">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="ott-eyebrow">How it works</p>
+          <h2 id="how-heading" className="mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
+            Three little steps to their book
           </h2>
         </div>
 
-        {/* Flow graphic */}
-        <div className="relative mt-16">
-          {/* Connecting line (desktop) - spans only between node centers */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute top-9 hidden h-px bg-[repeating-linear-gradient(90deg,var(--color-periwinkle)_0,var(--color-periwinkle)_8px,transparent_8px,transparent_16px)] opacity-60 sm:block"
-            style={{
-              left: "calc(100% / 6)",
-              right: "calc(100% / 6)",
-            }}
-          />
+        <ol className="mt-14 grid gap-14 md:grid-cols-3 md:gap-8 lg:gap-12">
+          {steps.map((step, i) => (
+            <li key={step.title} className="flex flex-col items-center text-center">
+              <div className="relative aspect-[1/0.82] w-full max-w-[20rem]">{step.art}</div>
+              <span
+                aria-hidden
+                className="mt-6 flex size-11 items-center justify-center rounded-full border-[3px] border-white font-display text-lg font-bold text-ink shadow-lift"
+                style={{ backgroundColor: step.badge }}
+              >
+                {i + 1}
+              </span>
+              <h3 className="mt-4 max-w-[19rem] text-balance font-display text-xl font-bold leading-snug text-ink">
+                <span className="sr-only">Step {i + 1}: </span>
+                {step.title}
+              </h3>
+              <p className="mt-2.5 max-w-[20rem] text-pretty text-base leading-7 text-ink-soft">{step.body}</p>
+            </li>
+          ))}
+        </ol>
 
-          <ol className="relative grid grid-cols-1 gap-y-12 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-0">
-            {steps.map((step, i) => (
-              <li key={step.title} className="relative flex flex-col items-center text-center">
-                {/* Node */}
-                <div className="relative z-10 flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full border-2 border-periwinkle/50 bg-periwinkle/5 shadow-sm">
-                  <StepIcon icon={step.icon} />
-                </div>
-
-                {/* Arrow to next step (mobile only) */}
-                {i < steps.length - 1 && (
-                  <svg
-                    aria-hidden
-                    className="my-3 h-6 w-6 text-periwinkle/40 sm:hidden"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={1.75}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M12 5v14" />
-                    <path d="M6 13l6 6 6-6" />
-                  </svg>
-                )}
-
-                <h3 className="mt-4 font-display text-lg font-bold text-page-ink">
-                  {!videoMemoriesEnabled && "titleWithoutVideos" in step
-                    ? step.titleWithoutVideos
-                    : step.title}
-                </h3>
-                <p className="mt-2 max-w-[15rem] text-sm leading-6 text-page-ink-soft">
-                  {step.description}
-                </p>
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        {/* Email capture CTA */}
-        <div className="mt-14 flex flex-col items-center gap-2">
-          <EmailCaptureCta
-            source="how_it_works"
-            inputId="how-it-works-email"
-            buttonLabel="Get their Free Story"
-            inputWidthClassName="flex-[4]"
-            theme="light"
-          />
+        <div className="mt-14 flex justify-center">
+          <CtaButton className="w-full sm:w-auto" />
         </div>
       </div>
     </section>
+  );
+}
+
+const PILE = [
+  { src: "/marketing/photos/beach-doodle.webp", alt: "A curly golden doodle on a sandy beach", cls: "left-[2%] top-[10%] w-[44%] -rotate-[9deg]", caption: "beach!", align: "text-left pl-3" },
+  { src: "/marketing/photos/trail-ferns.webp", alt: "A golden retriever among green ferns", cls: "right-[2%] top-[4%] w-[44%] rotate-[8deg]", caption: "boss", align: "text-right pr-3" },
+  { src: "/marketing/photos/puppy-flowers.webp", alt: "A golden puppy sitting in purple flowers", cls: "left-[27%] top-[18%] z-10 w-[46%] -rotate-1", caption: "so tiny!", align: "text-center" },
+] as const;
+
+/** Step one: a little pile of snapshots. */
+function PhotoPile() {
+  return (
+    <>
+      {PILE.map((photo) => (
+        <figure key={photo.src} className={`ott-print absolute ${photo.cls}`}>
+          <Image src={photo.src} alt={photo.alt} width={520} height={600} sizes="160px" className="aspect-[13/15] h-auto w-full rounded-[2px] object-cover" />
+          <figcaption className={`ott-hand absolute inset-x-0 bottom-0.5 text-lg text-ink-soft ${photo.align}`}>{photo.caption}</figcaption>
+        </figure>
+      ))}
+      <Orn name="heart" className="absolute bottom-[2%] right-[8%] z-20 w-[15%] rotate-12" />
+      <Orn name="sparkle" className="absolute left-[4%] top-[-2%] w-[9%]" />
+    </>
+  );
+}
+
+/** Step two: the map page the book makes from where the photos were taken. */
+function MapPage() {
+  return (
+    <>
+      <div className="absolute inset-x-[8%] top-0 rotate-2 overflow-hidden rounded-[4px] bg-card shadow-book">
+        <Image
+          src="/marketing/book/sea-map.webp"
+          alt="A map page titled Places Biscuit has sniffed, with pins for Cannon Beach, Hood River, Mount Hood and home, joined by dotted car routes."
+          width={880}
+          height={880}
+          sizes="(min-width: 768px) 260px, 80vw"
+          className="aspect-[1/0.9] h-auto w-full object-cover object-top"
+        />
+      </div>
+      <span aria-hidden className="ott-tape ott-tape--stripes left-[2%] top-[4%] -rotate-[30deg]" style={{ "--tape": "var(--color-peach)" } as CSSProperties} />
+      <Orn name="starfish" className="absolute -bottom-[4%] right-[2%] w-[16%] rotate-12" />
+      <Orn name="scallop" className="absolute -bottom-[2%] left-[4%] w-[14%] -rotate-12" />
+    </>
+  );
+}
+
+/** Step three: the printed book. */
+function Hardcover() {
+  return (
+    <>
+      <div className="absolute inset-x-[8%] top-0 -rotate-2 overflow-hidden rounded-xl border-[6px] border-card shadow-book">
+        <Image
+          src="/marketing/hardcover-on-dresser.webp"
+          alt="A printed hardcover pet book standing on a bedside table, with a small dog named Gracie on the cover."
+          width={900}
+          height={900}
+          sizes="(min-width: 768px) 260px, 80vw"
+          className="aspect-[1/0.9] h-auto w-full object-cover object-[center_60%]"
+        />
+      </div>
+      <Orn name="posy-wide" className="absolute -bottom-[6%] -right-[12%] w-[40%] -rotate-[20deg]" />
+    </>
   );
 }

@@ -9,6 +9,7 @@ import {
   maxPhotosOnPage,
 } from "@/lib/book/layouts";
 import {
+  MAX_PHOTO_NOTE_LENGTH,
   MAX_PHOTO_PAGES,
   fitPlanToPages,
   planPages,
@@ -22,9 +23,12 @@ import type {
   Chapter,
   LayoutId,
   PhotoLayoutId,
+  PageEdits,
+  PhotoNote,
   PlannedPage,
 } from "@/types/book";
 import type { Orientation } from "@/types/photo";
+import { keepWordsOnly, withPageEditsList } from "@/lib/book/page-edits";
 
 /**
  * The most photo pages a chapter can run to. The opener is the first of its
@@ -83,7 +87,8 @@ export function paginateBook(
   // Carried across chapters, not reset with each one: a book whose every
   // chapter opens with the same three layouts is the same template twice.
   const recent: LayoutId[] = [];
-  let photoPages = 0;
+  /** Pages so far that had a line written for them: the alternation counts these. */
+  let wordPages = 0;
 
   for (const chapter of chapters) {
     const hero = chapter.heroPhotoId ?? chapter.photoIds[0] ?? null;
@@ -104,6 +109,11 @@ export function paginateBook(
     // regroups them: a page prints the group it was given, which is why the
     // line on it can only ever be the one written about those photographs.
     const { pages: planned } = layOutChapter(chapter, body, chosen, photos);
+    // Whether this chapter's pages were written for at all. One that was not
+    // (written before captions existed, or by a writer that failed) keeps the
+    // old rhythm, where a page with no line prints its date in the room kept
+    // for words.
+    const chapterHasLines = planned.some((page) => Boolean(page.caption));
 
     for (let index = 0; index < planned.length; index += 1) {
       const slice = planned[index]!.photos;
@@ -121,16 +131,21 @@ export function paginateBook(
               {
                 recent,
                 seed: pageId,
-                // A page holding one of the photographs the writer actually
-                // saw carries a line about the animal rather than about the
-                // month, and asks for room to print it wherever it falls.
-                wantsWords: wantsWords(photoPages) || planned[index]!.spotlight === true,
+                // Every other page keeps room for words, and a page holding
+                // one of the chapter's best photographs keeps it wherever it
+                // falls — counted among the pages that have words to print.
+                // Counted among all of them, the room was as often kept on a
+                // page with no line, which prints its date large, while the
+                // page beside it, which had a line, got none.
+                wantsWords:
+                  wordEligible(planned[index]!, chapterHasLines) &&
+                  (wantsWords(wordPages) || planned[index]!.spotlight === true),
               },
             );
 
       recent.push(layoutId);
       if (recent.length > RECENT_MEMORY) recent.shift();
-      photoPages += 1;
+      if (wordEligible(planned[index]!, chapterHasLines)) wordPages += 1;
 
       const ordered =
         slice.length > 1
@@ -143,12 +158,18 @@ export function paginateBook(
             )
           : slice;
 
-      const pageNotes = notesForPage(notes[index], layoutNoteCount(layoutId));
       // The line written about exactly these photographs when the chapter was
       // written — it came off the same planned page they did. Printed only
       // where the page's layout keeps room for words, and only where the owner
       // has not written something of their own.
       const caption = planned[index]!.caption;
+      const { notes: pageNotes, written } = notesForPage(
+        notes[index],
+        layoutNoteCount(layoutId),
+        ordered,
+        planned[index]!.notes,
+        caption,
+      );
 
       push({
         id: pageId,
@@ -159,13 +180,21 @@ export function paginateBook(
         chapterIndex: chapter.index,
         chapterPageIndex: index,
         ...(pageNotes ? { notes: pageNotes } : {}),
+        ...(written ? { aiNotes: written } : {}),
         ...(caption ? { caption } : {}),
       });
     }
   }
 
+  // The owner's choice, while the book still has that photograph to give it;
+  // otherwise the last photograph of the last chapter.
+  const chosenClosing =
+    meta.closingPhotoId &&
+    (photos.size === 0 || photos.has(meta.closingPhotoId))
+      ? meta.closingPhotoId
+      : null;
   const closingPhoto =
-    chapters.at(-1)?.photoIds.at(-1) ?? chapters.at(-1)?.heroPhotoId ?? null;
+    chosenClosing ?? chapters.at(-1)?.photoIds.at(-1) ?? chapters.at(-1)?.heroPhotoId ?? null;
 
   push({
     id: "page-closing",
@@ -185,23 +214,28 @@ export function paginateBook(
 }
 
 /**
- * Pages the book means to give room for words: every other one, plus any
- * page the chapter marked (see `PlannedPage.spotlight`).
+ * Pages the book means to give room for words: every other one of the pages
+ * that have words to print, plus any page the chapter marked (see
+ * `PlannedPage.spotlight`).
  *
- * Every page has a line written for it when the chapter is written, so the
- * question is only how often a page's layout makes room to print it. Every
- * other page reads like an album somebody wrote in; every page reads like a
- * diary, and none like a catalogue.
+ * The question is only how often a page's layout makes room to print the
+ * line written for it. Every other page reads like an album somebody wrote
+ * in; every page reads like a diary, and none like a catalogue.
  */
-function wantsWords(photoPagesSoFar: number): boolean {
-  return photoPagesSoFar % 2 === 1;
+function wantsWords(wordPagesSoFar: number): boolean {
+  return wordPagesSoFar % 2 === 1;
+}
+
+/** A page that counts towards the every-other-page rhythm of words. */
+function wordEligible(page: PlannedPage, chapterHasLines: boolean): boolean {
+  return Boolean(page.caption) || !chapterHasLines;
 }
 
 /** How many layout choices back the book remembers when reaching for variety. */
 const RECENT_MEMORY = 8;
 
 /** The most a note can run to. Longer than this stops being a caption. */
-export const MAX_NOTE_LENGTH = 220;
+export const MAX_NOTE_LENGTH = MAX_PHOTO_NOTE_LENGTH;
 
 /** A chapter's chosen layouts, one entry per photo page, unknown ids dropped. */
 export function chapterPageLayouts(chapter: Pick<Chapter, "pageLayouts">): (PhotoLayoutId | null)[] {
@@ -222,20 +256,67 @@ export function chapterPageNotes(
 }
 
 /**
- * The notes a page carries, trimmed to what its layout has room for. Returns
- * null when the owner has written nothing — the design then falls back to
- * what the book already knows about the page rather than printing a blank.
+ * The notes a page carries, one per slot its layout has room for.
+ *
+ * The owner's own words first, always. Where they wrote nothing, a slot that
+ * belongs to one photograph — on a page of two, each photograph has its own —
+ * takes the line written about that photograph when the chapter was written
+ * (`PlannedPage.notes`), so the second photograph of a pair is no longer left
+ * with only its month. The first slot is left to the page's caption, which
+ * the design prints there already, unless that slot's photograph has a line
+ * of its own and the caption is printed nowhere else.
+ *
+ * `written` marks the slots holding a written-for-you line rather than the
+ * owner's. Both are null when there is nothing to say: the design then falls
+ * back to what the book already knows about the page rather than a blank.
  */
 function notesForPage(
-  written: (string | null)[] | null,
+  owners: (string | null)[] | null,
   slots: number,
-): (string | null)[] | null {
-  if (slots === 0 || !written) return null;
-  const notes = Array.from({ length: slots }, (_, index) => {
-    const text = written[index];
+  photoIds: readonly string[],
+  lines: readonly PhotoNote[] | undefined,
+  caption: string | undefined,
+): { notes: (string | null)[] | null; written: boolean[] | null } {
+  if (slots === 0) return { notes: null, written: null };
+  const own = (index: number): string | null => {
+    const text = owners?.[index];
     return typeof text === "string" && text.trim() ? text.trim() : null;
+  };
+  // A slot speaks for one photograph only when the layout gives each its own.
+  const lineFor = (index: number): string | null => {
+    const photo = slots === photoIds.length ? photoIds[index] : undefined;
+    const text = photo ? lines?.find((entry) => entry.photo === photo)?.text.trim() : undefined;
+    return text ? text.slice(0, MAX_NOTE_LENGTH) : null;
+  };
+  // The layout may seat the pair the other way round from how they were
+  // planned. Then the photograph with its own line sits in the first slot,
+  // and the caption, written about the other one, goes to the other slot
+  // with it rather than staying beside the wrong picture.
+  const swapped = Boolean(caption) && slots === 2 && lineFor(0) !== null && !own(0);
+
+  const written: boolean[] = [];
+  const notes = Array.from({ length: slots }, (_, index) => {
+    const mine = own(index);
+    if (mine) {
+      written.push(false);
+      return mine;
+    }
+    const line = lineFor(index);
+    // The first slot already prints the caption; a photograph's own line goes
+    // there only on a page with no caption, or with the caption moved over.
+    if (line && (index > 0 || !caption || swapped)) {
+      written.push(true);
+      return line;
+    }
+    if (swapped && index === 1 && caption) {
+      written.push(true);
+      return caption;
+    }
+    written.push(false);
+    return null;
   });
-  return notes.some((note) => note !== null) ? notes : null;
+  if (!notes.some((note) => note !== null)) return { notes: null, written: null };
+  return { notes, written: written.some(Boolean) ? written : null };
 }
 
 /** One of a chapter's pages gains, changes or loses a written note. */
@@ -489,7 +570,13 @@ export function applyPageLayout(
     }
   }
 
-  return settleChapter(chapter, plan, body, chosen, chapterPageNotes(chapter), hero);
+  // A page laid out anew starts from its new design: where things had been
+  // moved to belonged to the old one. What the owner wrote on it stays.
+  const edits = [...(chapter.pageEdits ?? [])];
+  if (before[pageIndex] !== layoutId && edits[pageIndex]) {
+    edits[pageIndex] = keepWordsOnly(edits[pageIndex] ?? undefined) ?? null;
+  }
+  return settleChapter(chapter, plan, body, chosen, chapterPageNotes(chapter), hero, edits);
 }
 
 /**
@@ -515,6 +602,7 @@ function settleChapter(
   chosen: readonly (PhotoLayoutId | null)[],
   notes: readonly ((string | null)[] | null)[],
   hero: string | null,
+  edits: readonly (PageEdits | null | undefined)[] = chapter.pageEdits ?? [],
 ): Chapter {
   const laid = fitPlanToPages(plan, capacitiesOf(chosen));
   const kept = laid.pages
@@ -522,6 +610,7 @@ function settleChapter(
       page,
       layout: chosen[index] ?? null,
       note: notes[index] ?? null,
+      edit: edits[index] ?? null,
     }))
     .filter((entry) => entry.page.photos.length > 0);
 
@@ -530,13 +619,16 @@ function settleChapter(
   const heroAt = hero ? chapter.photoIds.indexOf(hero) : -1;
   if (hero && heroAt !== -1) photoIds.splice(Math.min(heroAt, photoIds.length), 0, hero);
 
-  return {
-    ...chapter,
-    photoIds,
-    pagePlan: kept.map((entry) => entry.page),
-    pageLayouts: withoutTrailingDefaults(kept.map((entry) => entry.layout)),
-    pageNotes: withoutTrailingNotes(kept.map((entry) => entry.note)),
-  };
+  return withPageEditsList(
+    {
+      ...chapter,
+      photoIds,
+      pagePlan: kept.map((entry) => entry.page),
+      pageLayouts: withoutTrailingDefaults(kept.map((entry) => entry.layout)),
+      pageNotes: withoutTrailingNotes(kept.map((entry) => entry.note)),
+    },
+    kept.map((entry) => entry.edit),
+  );
 }
 
 /** Trailing "let the book decide" entries carry no information. */
@@ -586,4 +678,136 @@ export function withoutDedicationPages(pages: BookPage[]): BookPage[] {
 export function titlePageHeading(petName: string): string {
   const name = petName.trim();
   return name ? `For ${name}` : "Their Story";
+}
+
+/* ------------------------------ whole pages ------------------------------ */
+
+/**
+ * A chapter's photo pages as the book prints them, for moving whole pages
+ * about: each page's photographs, and the layout, words and edits that go
+ * with it.
+ */
+function chapterPages(chapter: Chapter): {
+  hero: string | null;
+  body: string[];
+  pages: PlannedPage[];
+  chosen: (PhotoLayoutId | null)[];
+  notes: ((string | null)[] | null)[];
+  edits: (PageEdits | null)[];
+} {
+  const hero = chapter.heroPhotoId ?? chapter.photoIds[0] ?? null;
+  const body = chapter.photoIds.filter((id) => id !== hero);
+  const chosen = chapterPageLayouts(chapter);
+  const laid = fitPlanToPages(chapterPlan(chapter, body, new Map()), capacitiesOf(chosen));
+  const pages = laid.pages.filter((page) => page.photos.length > 0);
+  const count = pages.length;
+  return {
+    hero,
+    body,
+    pages,
+    chosen: chosen.slice(0, count),
+    notes: chapterPageNotes(chapter).slice(0, count),
+    edits: Array.from({ length: count }, (_, index) => chapter.pageEdits?.[index] ?? null),
+  };
+}
+
+/** How many photo pages a chapter prints. */
+export function photoPageCount(chapter: Chapter): number {
+  return chapterPages(chapter).pages.length;
+}
+
+/** The fewest photo pages a chapter keeps: below this a page cannot be taken out. */
+export const MIN_PHOTO_PAGES_KEPT = 2;
+
+/** The chapter's photographs, put back in the order its pages now run. */
+function bodyInPageOrder(pages: readonly PlannedPage[], body: readonly string[]): string[] {
+  const placed = pages.flatMap((page) => page.photos);
+  const seen = new Set(placed);
+  return [...placed, ...body.filter((id) => !seen.has(id))];
+}
+
+function move<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item as T);
+  return next;
+}
+
+/**
+ * One of a chapter's photo pages moved to another place in the chapter, with
+ * its photographs, layout, words and edits. Pages follow the order of their
+ * photographs in the chapter, so the photographs are reordered to match.
+ */
+export function movePhotoPage(chapter: Chapter, from: number, to: number): Chapter {
+  const { hero, body, pages, chosen, notes, edits } = chapterPages(chapter);
+  if (from < 0 || from >= pages.length) return chapter;
+  const target = Math.max(0, Math.min(to, pages.length - 1));
+  if (target === from) return chapter;
+  const nextPages = move(pages, from, target);
+  return settleChapter(
+    chapter,
+    nextPages,
+    bodyInPageOrder(nextPages, body),
+    move(chosen, from, target),
+    move(notes, from, target),
+    hero,
+    move(edits, from, target),
+  );
+}
+
+/**
+ * One of a chapter's photo pages taken out of the book. Its photographs go
+ * back to the chapter's unused ones, where any page can take them again, and
+ * the chapter keeps at least `MIN_PHOTO_PAGES_KEPT` pages.
+ */
+export function removePhotoPage(chapter: Chapter, index: number): Chapter {
+  const { hero, body, pages, chosen, notes, edits } = chapterPages(chapter);
+  if (index < 0 || index >= pages.length || pages.length <= MIN_PHOTO_PAGES_KEPT) return chapter;
+  const leaving = new Set(pages[index]!.photos);
+  const without = <T,>(list: readonly T[]) => list.filter((_, at) => at !== index);
+  const nextPages = without(pages);
+  // Still the chapter's to swap back in, whatever happens to the page.
+  const candidateIds = [...chapter.candidateIds, ...[...leaving].filter((id) => !chapter.candidateIds.includes(id))];
+  return settleChapter(
+    { ...chapter, candidateIds },
+    nextPages,
+    bodyInPageOrder(nextPages, body.filter((id) => !leaving.has(id))),
+    without(chosen),
+    without(notes),
+    hero,
+    without(edits),
+  );
+}
+
+/** Whether a page can be added after this one: room in the chapter, and an unused photograph to put on it. */
+export function canAddPhotoPage(chapter: Chapter): boolean {
+  return photoPageCount(chapter) < PHOTO_PAGES_PER_CHAPTER && sparePhotos(chapter).length > 0;
+}
+
+/**
+ * A new photo page after one of a chapter's pages, holding up to `count` of
+ * the chapter's unused photographs taken nearest to that page. Nothing
+ * happens when the chapter has all the pages it may have or nothing spare
+ * to put on one — the price is per chapter, and a chapter's pages never run
+ * past what its chapter was priced at.
+ */
+export function addPhotoPage(chapter: Chapter, after: number, count = 1): Chapter {
+  const { hero, body, pages, chosen, notes, edits } = chapterPages(chapter);
+  if (pages.length >= PHOTO_PAGES_PER_CHAPTER) return chapter;
+  const at = Math.max(-1, Math.min(after, pages.length - 1));
+  const spares = nearestSpares(chapter, pages[at]?.photos ?? [], Math.max(0, at), Math.max(1, Math.min(count, 4))).filter(
+    (id) => id !== hero,
+  );
+  if (spares.length === 0) return chapter;
+  const insert = <T,>(list: readonly T[], item: T) => [...list.slice(0, at + 1), item, ...list.slice(at + 1)];
+  const nextPages = insert(pages, { photos: spares });
+  return settleChapter(
+    chapter,
+    nextPages,
+    bodyInPageOrder(nextPages, body),
+    insert(chosen, null),
+    insert(notes, null),
+    hero,
+    insert(edits, null),
+  );
 }

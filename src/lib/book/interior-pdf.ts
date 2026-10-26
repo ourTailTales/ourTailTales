@@ -10,15 +10,16 @@ import {
 
 import { drawFrontCoverPage, drawPreviewKeptNote } from "@/lib/book/cover-pdf";
 import { designContext, designPage } from "@/lib/book/design";
-import { photoWindow, type Print } from "@/lib/book/design/primitives";
+import { photoPlacement } from "@/lib/book/design/geometry";
+import { type Print } from "@/lib/book/design/primitives";
 import { drawDesign, hex } from "@/lib/book/design-pdf";
 import { BLEED_INCHES, PAGE_INCHES, TRIM_INCHES } from "@/lib/book/layouts";
 import { resolvePalette, type BookPalette } from "@/lib/book/palette";
-import { loadBookFonts, type BookFonts } from "@/lib/book/pdf-fonts";
+import { drawable, loadBookFonts, type BookFonts } from "@/lib/book/pdf-fonts";
 import { possessivePetName } from "@/lib/book/pagination";
+import { rasterizeForPrint, releasePrintCanvas } from "@/lib/book/print-raster";
 import { brand, hexToRgb01 } from "@/lib/brand";
 import * as assetStore from "@/lib/photo/assetStore";
-import { rasterizeForPlacement } from "@/lib/photo/pipeline";
 import type { BookMeta, BookPage, Chapter, Slot } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 import type { VideoMemoryPlacement } from "@/types/video-memory";
@@ -46,6 +47,17 @@ export type LowResWarning = {
   photoId: string;
   fileName: string;
   ppi: number;
+};
+
+/**
+ * A photo the page asks for that is not in the file: its original is no
+ * longer in this browser, or it could not be decoded. The page carries a flat
+ * placeholder in its place, which a preview can show and a print must not.
+ */
+export type FailedPhoto = {
+  pageNumber: number;
+  photoId: string;
+  fileName: string | null;
 };
 
 export type InteriorRenderOptions = {
@@ -104,6 +116,13 @@ export type InteriorRenderResult = {
   bytes: Uint8Array;
   pageCount: number;
   lowResWarnings: LowResWarning[];
+  /** Every photo that printed as a placeholder, page by page. */
+  failedPhotos: FailedPhoto[];
+  /**
+   * False when the book's typefaces could not be loaded and the file is set
+   * in standard fonts it names but does not carry (see `pdf-fonts.ts`).
+   */
+  fontsEmbedded: boolean;
 };
 
 /**
@@ -112,10 +131,23 @@ export type InteriorRenderResult = {
  * Each placed photo is downsampled for its own slot, embedded, and released
  * before the next one is touched, so a 124-page book never holds more than a
  * single decoded image at a time.
+ *
+ * A photo that cannot be placed does not stop the render: the page gets a
+ * placeholder and the photo is listed in `failedPhotos`, so a preview still
+ * opens and checkout can refuse to send the print file.
  */
 export async function renderInteriorPdf(
   options: InteriorRenderOptions,
 ): Promise<InteriorRenderResult> {
+  try {
+    return await renderPages(options);
+  } finally {
+    // The one canvas every photo was drawn through.
+    releasePrintCanvas();
+  }
+}
+
+async function renderPages(options: InteriorRenderOptions): Promise<InteriorRenderResult> {
   const {
     pages,
     chapters,
@@ -154,6 +186,7 @@ export async function renderInteriorPdf(
     selected.push(...Array(padToPageCount - selected.length).fill(null));
   }
   const lowResWarnings: LowResWarning[] = [];
+  const failedPhotos: FailedPhoto[] = [];
 
   /** Every page is laid out on the full bleed page; cropping only changes what a reader sees. */
   const addPage = (): PDFPage => {
@@ -164,7 +197,7 @@ export async function renderInteriorPdf(
 
   if (frontCover) {
     const page = addPage();
-    await drawFrontCoverPage(pdf, page, { meta, targetPpi });
+    await drawFrontCoverPage(pdf, page, { meta, targetPpi, photos, chapters });
     if (expiresAt) {
       await drawPreviewKeptNote(pdf, page, {
         expiresAt,
@@ -183,6 +216,7 @@ export async function renderInteriorPdf(
 
     if (bookPage) {
       await drawPage({
+        chapters,
         pdf,
         page,
         bookPage,
@@ -195,16 +229,20 @@ export async function renderInteriorPdf(
         targetPpi,
         jpegQuality,
         lowResWarnings,
+        failedPhotos,
       });
 
-      drawVideoMemoryPlaceholders(
-        page,
-        fonts.sans,
-        placements.filter((placement) => placement.pageId === bookPage.id),
-      );
+      const onPage = placements.filter((placement) => placement.pageId === bookPage.id);
+      if (onPage.length > 0) {
+        await fonts.load(["sans"]);
+        drawVideoMemoryPlaceholders(page, fonts.sans, onPage);
+      }
     }
 
-    if (watermark) drawWatermark(page, fonts.sans, watermark);
+    if (watermark) {
+      await fonts.load(["sans"]);
+      drawWatermark(page, fonts.sans, watermark);
+    }
     onProgress?.(index + 1, selected.length);
 
     // Give the browser a frame between pages so the UI keeps painting.
@@ -212,6 +250,7 @@ export async function renderInteriorPdf(
   }
 
   if (lockedNotice) {
+    await fonts.load(["serifBold", "serifItalic", "sans"]);
     const page = addPage();
     page.drawRectangle({ x: 0, y: 0, width: PAGE_PT, height: PAGE_PT, color: hex(palette.paper) });
     drawLockedPage(page, fonts, colors, meta, lockedNotice);
@@ -221,6 +260,8 @@ export async function renderInteriorPdf(
     bytes: await pdf.save(),
     pageCount: pdf.getPageCount(),
     lowResWarnings,
+    failedPhotos,
+    fontsEmbedded: fonts.embedded,
   };
 }
 
@@ -293,6 +334,7 @@ type Fonts = BookFonts;
 
 type DrawContext = {
   pdf: PDFDocument;
+  chapters: Chapter[];
   page: PDFPage;
   bookPage: BookPage;
   chapter?: Chapter;
@@ -302,6 +344,7 @@ type DrawContext = {
   targetPpi: number;
   jpegQuality: number;
   lowResWarnings: LowResWarning[];
+  failedPhotos: FailedPhoto[];
 };
 
 /** The palette's text colors, as pdf-lib colors. */
@@ -323,7 +366,7 @@ function pageColors(palette: BookPalette): PageColors {
 async function drawPage(context: DrawContext): Promise<void> {
   const design = designPage(
     context.bookPage,
-    designContext({ meta: context.meta, chapter: context.chapter, photos: context.photos }),
+    designContext({ meta: context.meta, chapter: context.chapter, chapters: context.chapters, photos: context.photos }),
   );
   await drawDesign({ page: context.page, pagePt: PAGE_PT }, design, {
     fonts: context.fonts,
@@ -334,6 +377,10 @@ async function drawPage(context: DrawContext): Promise<void> {
 /**
  * Embeds exactly one photo, sized for exactly one print's window. The
  * rasterized JPEG is dropped as soon as pdf-lib has copied it.
+ *
+ * A photo that cannot be placed is recorded against its page rather than
+ * silently left as a placeholder: an original that is no longer in this
+ * browser (a reload drops them) or one that will not decode.
  */
 async function embedPrintPhoto(
   context: DrawContext,
@@ -344,20 +391,31 @@ async function embedPrintPhoto(
 
   const photo = context.photos.get(photoId);
   const file = assetStore.getFile(photoId);
-  if (!photo || !file) return null;
+  const failed = (): null => {
+    context.failedPhotos.push({
+      pageNumber: context.bookPage.pageNumber,
+      photoId,
+      fileName: photo?.fileName ?? null,
+    });
+    return null;
+  };
+  if (!photo || !file) return failed();
 
-  const window = photoWindow(print);
+  // The window — or, when the print is cropped round its subject, the whole
+  // photograph at the size it is drawn (`photoPlacement`).
+  const window = photoPlacement(print);
   const widthInches = (window.w * PAGE_PT) / PT_PER_INCH;
   const heightInches = (window.h * PAGE_PT) / PT_PER_INCH;
 
   try {
-    const placement = await rasterizeForPlacement(
-      file,
+    const placement = await rasterizeForPrint(file, {
       widthInches,
       heightInches,
-      context.targetPpi,
-      context.jpegQuality,
-    );
+      targetPpi: context.targetPpi,
+      quality: context.jpegQuality,
+      // Decoded straight at the size this window needs.
+      sourceSize: { width: photo.width, height: photo.height },
+    });
 
     const embedded = await context.pdf.embedJpg(
       new Uint8Array(await placement.blob.arrayBuffer()),
@@ -374,7 +432,7 @@ async function embedPrintPhoto(
     return embedded;
   } catch {
     // A single unreadable original must not abandon the whole book.
-    return null;
+    return failed();
   }
 }
 
@@ -402,7 +460,7 @@ function drawVideoMemoryPlaceholders(
       borderColor: INK_SOFT,
       borderWidth: 1,
     });
-    const label = "Watch this memory";
+    const label = drawable(font, "Watch this memory");
     const size = 7;
     const width = font.widthOfTextAtSize(label, size);
     page.drawText(label, {
@@ -431,11 +489,17 @@ function slotRect(slot: Slot): {
 
 /* --------------------------------- typography -------------------------------- */
 
+/**
+ * One centred line. Through `drawable`, like every line the book prints: the
+ * locked page sets the pet's name, and an emoji in it used to throw under
+ * the standard-font fallback and print as a box in the real faces.
+ */
 function drawCentered(
   page: PDFPage,
   text: string,
   options: { font: PDFFont; size: number; color: ReturnType<typeof rgb>; baseline: number },
 ): void {
+  text = drawable(options.font, text).trim();
   if (!text) return;
   const width = options.font.widthOfTextAtSize(text, options.size);
   page.drawText(text, {
@@ -448,7 +512,7 @@ function drawCentered(
 }
 
 function drawWatermark(page: PDFPage, font: PDFFont, text: string): void {
-  page.drawText(text, {
+  page.drawText(drawable(font, text), {
     x: PAGE_PT * 0.12,
     y: PAGE_PT * 0.28,
     font,

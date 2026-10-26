@@ -3,13 +3,17 @@ import { postHogHeaders } from "@/lib/posthog-client";
 import type { VideoAsset, VideoMemoryPlacement } from "@/types/video-memory";
 
 /**
- * Server-side draft credentials, kept per email address.
+ * Server-side draft credentials, kept per book.
  *
  * This used to be one key for the whole browser, which meant two people
  * sharing a laptop — or one person trying a second address — banked into the
  * same `book_drafts` row, the same storage folder, and the same emailed link.
- * The second book quietly replaced the first. Bucketed the same way the local
- * album is, so an address only ever reaches its own book.
+ * The second book quietly replaced the first. Bucketing by address fixed two
+ * people and not one person with two books: "Create another book" under the
+ * same address banked the new book over the old one, and the old book's
+ * emailed link opened the new pet. So the credentials now follow the book on
+ * screen, by its local id (`setDraftBook`), and the address is only used
+ * where there is no book yet.
  */
 const DRAFT_STORAGE_PREFIX = "ourtailtales.draft";
 
@@ -21,11 +25,74 @@ export type StoredDraft = {
   secret: string;
 };
 
-function draftStorageKey(email: string | null | undefined): string {
+/** The book whose credentials every call below reads and writes, once it has an id. */
+let draftBook: string | null = null;
+
+/**
+ * Says which book is on screen. Set by the local draft module whenever the
+ * book changes — restored, given its id at its first save, or started over.
+ */
+export function setDraftBook(localDraftId: string | null): void {
+  draftBook = localDraftId;
+}
+
+function addressDraftKey(email: string | null | undefined): string {
   const normalized = email?.trim().toLowerCase();
   return normalized
     ? `${DRAFT_STORAGE_PREFIX}:email:${normalized}`
     : `${DRAFT_STORAGE_PREFIX}:anon`;
+}
+
+function bookDraftKey(localDraftId: string): string {
+  return `${DRAFT_STORAGE_PREFIX}:book:${localDraftId}`;
+}
+
+function draftStorageKey(email: string | null | undefined): string {
+  return draftBook ? bookDraftKey(draftBook) : addressDraftKey(email);
+}
+
+/**
+ * Hands the credentials this browser kept for an address to the book they
+ * belong to.
+ *
+ * Run once per book, when its local record moves from being filed under the
+ * address to being filed under its own id. Before that there was one book per
+ * address on a device, so the address's draft is that book's draft. Never
+ * replaces credentials the book already has, and leaves the address with
+ * none: the next book made under it starts a draft of its own.
+ */
+export function adoptLegacyDraft(
+  email: string | null | undefined,
+  localDraftId: string,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    migrateLegacyDraft();
+    const from = addressDraftKey(email);
+    const held = readDraft(from);
+    if (!held) return;
+    const to = bookDraftKey(localDraftId);
+    if (!readDraft(to)) window.localStorage.setItem(to, JSON.stringify(held));
+    window.localStorage.removeItem(from);
+  } catch {
+    // Left where it was. A book without its old credentials gets a new draft
+    // the next time it is banked, which costs its old link, never the book.
+  }
+}
+
+/**
+ * Credentials this browser still holds for an address, from before they were
+ * kept per book.
+ *
+ * Only ever left behind by a book whose local copy is gone — every book that
+ * is still here took its credentials with it when it moved to its own id —
+ * so finding one with no book on screen means this browser made a book for
+ * this address and no longer has its photographs.
+ */
+export function loadAddressDraft(email: string | null | undefined): StoredDraft | null {
+  if (typeof window === "undefined" || !email?.trim()) return null;
+  migrateLegacyDraft();
+  return readDraft(addressDraftKey(email));
 }
 
 export type VideoMemoryPublicConfig = {
@@ -96,7 +163,7 @@ function migrateLegacyDraft(): void {
   try {
     const legacy = readDraft(LEGACY_DRAFT_KEY);
     if (!legacy) return;
-    const anonKey = draftStorageKey(null);
+    const anonKey = addressDraftKey(null);
     if (!readDraft(anonKey)) {
       window.localStorage.setItem(anonKey, JSON.stringify(legacy));
     }

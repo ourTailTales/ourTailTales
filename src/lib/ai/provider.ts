@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { mentionsTheCamera } from "@/lib/ai/prompt";
+import { SUGGESTED_THEMES } from "@/lib/ai/themes";
 import { readEnv } from "@/lib/env";
 import type {
   PetProfile,
@@ -8,6 +9,13 @@ import type {
   StoryDraft,
   StoryRequest,
 } from "@/types/story";
+import {
+  PERSONALITIES,
+  SCENE_IDS,
+  type PetVibe,
+  type SceneId,
+  type ThemeId,
+} from "@/types/theme";
 
 /**
  * The seam between ourTailTales and whichever model writes the chapters.
@@ -57,6 +65,14 @@ export type GenerateOptions = {
    * said which, so the second attempt is told so in as many words.
    */
   guessedSex?: boolean;
+  /** The refused draft spoke of an ending in a book whose pet is alive or may be. */
+  wroteAnEnding?: boolean;
+  /** Worn phrases the refused draft leaned on, named for the second attempt. */
+  stale?: readonly string[];
+  /** The refused draft saw another animal in the pictures and did not say so. */
+  missedOtherAnimal?: boolean;
+  /** The refused draft's title or introduction was longer than a page holds whole. */
+  tooLong?: boolean;
   /**
    * This call is already a second attempt, so the provider should not spend
    * a retry of its own on top of it.
@@ -84,11 +100,42 @@ export const ChapterStorySchema = z.object({
       z.object({
         photos: z.array(z.number().int().nonnegative().max(500)).max(50),
         caption: z.string().max(300).optional(),
+        note: z.string().max(600).optional(),
       }),
     )
     .max(50)
     .optional(),
+  /** The closing page's line, asked for with the last chapter only. */
+  closingLine: z.string().max(300).optional(),
+  /**
+   * What the chapter is about, whether another animal is in it, and which
+   * photograph should open it. Read as anything and kept only when they are
+   * what was asked for: none of them is worth losing the chapter's words.
+   */
+  angle: z.unknown().optional(),
+  otherAnimal: z.unknown().optional(),
+  opener: z.unknown().optional(),
+  /**
+   * Where the chapter mostly happened. Read as anything here and checked
+   * against `SCENE_IDS` afterwards (`sceneFrom`), so a model that answers
+   * "Beach" or "seaside" costs the chapter its scene, never its words: the
+   * book works the scene out from the place names when there is none.
+   */
+  scene: z.unknown().optional(),
 });
+
+/**
+ * One of the scenes the designs know, or undefined.
+ *
+ * Forgiving about case and stray spaces, because that is a model being
+ * sloppy rather than wrong; strict about the word itself, because a scene
+ * the designs have no ornaments for is worse than none.
+ */
+export function sceneFrom(value: unknown): SceneId | undefined {
+  if (typeof value !== "string") return undefined;
+  const scene = value.trim().toLowerCase();
+  return (SCENE_IDS as readonly string[]).includes(scene) ? (scene as SceneId) : undefined;
+}
 
 /**
  * Validates a model's JSON before it reaches the book.
@@ -115,13 +162,48 @@ export function parseStoryDraft(raw: string, providerId: string): StoryDraft {
   // close to the lens" — is dropped here, and the page keeps the month its
   // photographs were taken instead. The blurb gets another attempt because a
   // paragraph is worth one; a single line is not.
-  const pages = parsed.data.pages?.map((page) =>
-    page.caption && mentionsTheCamera(page.caption)
-      ? { photos: page.photos }
-      : page,
-  );
+  // A page's note is held to the same rule, and so is the closing line. Empty
+  // strings — which is how a model says "nothing here" in a required field —
+  // are dropped too, so an absent line is always absent rather than "".
+  const pages = parsed.data.pages?.map((page) => {
+    const caption = keptLine(page.caption);
+    const note = keptLine(page.note);
+    return {
+      photos: page.photos,
+      ...(caption ? { caption } : {}),
+      ...(note ? { note } : {}),
+    };
+  });
+  const closingLine = keptLine(parsed.data.closingLine);
 
-  return pages ? { ...parsed.data, pages } : parsed.data;
+  const {
+    scene: rawScene,
+    closingLine: _closing,
+    angle: rawAngle,
+    otherAnimal: rawOther,
+    opener: rawOpener,
+    ...rest
+  } = parsed.data;
+  void _closing;
+  const scene = sceneFrom(rawScene);
+  const angle = typeof rawAngle === "string" ? rawAngle.trim().slice(0, 80) : "";
+  const opener = typeof rawOpener === "number" && Number.isInteger(rawOpener) && rawOpener > 0 ? rawOpener : undefined;
+  return {
+    ...rest,
+    ...(pages ? { pages } : {}),
+    ...(scene ? { scene } : {}),
+    ...(closingLine ? { closingLine } : {}),
+    ...(angle ? { angle } : {}),
+    ...(typeof rawOther === "boolean" ? { otherAnimal: rawOther } : {}),
+    ...(opener ? { opener } : {}),
+  };
+}
+
+/** A written line, trimmed, or nothing when it is empty or about the camera. */
+function keptLine(line: string | undefined): string | undefined {
+  const text = line?.trim();
+  if (!text || mentionsTheCamera(text)) return undefined;
+  return text;
 }
 
 const HEX = z.string().regex(/^#?[0-9a-fA-F]{6}$/).transform((value) =>
@@ -143,6 +225,12 @@ const PaletteSchema = z.object({
  * The profile, validated. Palettes that fail are dropped rather than failing
  * the whole profile: one good palette and the pet's description are still
  * worth having, and the book falls back to its classic colors without any.
+ *
+ * The vibe and the cover pick are treated the same way. Both are new, both
+ * only decorate a book that is already complete without them, and an older
+ * model or a sloppy answer must never cost the customer the description and
+ * colors that came back beside them — so they are read as anything here and
+ * checked on their own (`vibeFrom`, `coverIndexFrom`).
  */
 export const PetProfileSchema = z.object({
   appearance: z.string().max(300).default(""),
@@ -152,9 +240,84 @@ export const PetProfileSchema = z.object({
     .default([]),
   motifs: z.array(z.string().max(80)).max(8).default([]),
   palettes: z.array(z.unknown()).max(5).default([]),
+  vibe: z.unknown().optional(),
+  /**
+   * The model's pick for the cover, counting from 1 as the photographs are
+   * labelled in the request. Converted to the 0-based `coverIndex` the rest
+   * of the app reads; 0, null or a number past the last photograph means
+   * there was no good one.
+   */
+  coverPhoto: z.unknown().optional(),
 });
 
-export function parsePetProfile(raw: string, providerId: string): PetProfile {
+/**
+ * The themes the model may suggest, derived from `THEME_IDS` (`lib/ai/themes`).
+ * A model that names any other — a plain look, the memorial look, or a theme
+ * that does not exist — is treated as having suggested nothing.
+ */
+export { SUGGESTED_THEMES };
+
+const lowerWord = z
+  .string()
+  .transform((value) => value.trim().toLowerCase());
+
+const VibeSchema = z.object({
+  personality: lowerWord.pipe(z.enum(PERSONALITIES as [string, ...string[]])),
+  energy: lowerWord.pipe(z.enum(["calm", "lively"])),
+  suggestedTheme: z.unknown().optional(),
+});
+
+/**
+ * The model's read of the pet, or undefined.
+ *
+ * Personality and energy are the vibe — without either there is nothing for
+ * the designs to go on, so the whole vibe goes. A theme outside the three the
+ * model may suggest goes on its own and the rest is kept: the book picks a
+ * theme from the chapters' scenes when the model gave none.
+ */
+export function vibeFrom(value: unknown): PetVibe | undefined {
+  const parsed = VibeSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  const theme =
+    typeof parsed.data.suggestedTheme === "string"
+      ? parsed.data.suggestedTheme.trim().toLowerCase()
+      : undefined;
+  return {
+    personality: parsed.data.personality as PetVibe["personality"],
+    energy: parsed.data.energy as PetVibe["energy"],
+    ...(theme && (SUGGESTED_THEMES as readonly string[]).includes(theme)
+      ? { suggestedTheme: theme as ThemeId }
+      : {}),
+  };
+}
+
+/**
+ * The model's 1-based cover pick as a 0-based index into the photographs it
+ * was shown, or undefined when it picked none or picked one it was not shown.
+ *
+ * `imageCount` is how many photographs actually reached the model. Without
+ * it nothing can be checked, and an index that might name a photograph that
+ * was never sent would put the wrong picture on somebody's cover — so no
+ * count, no cover.
+ */
+export function coverIndexFrom(value: unknown, imageCount: number | undefined): number | undefined {
+  if (imageCount === undefined || imageCount < 1) return undefined;
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isInteger(number)) return undefined;
+  if (number < 1 || number > imageCount) return undefined;
+  return number - 1;
+}
+
+export type ParseProfileOptions = {
+  /** How many photographs the model was shown, to check its cover pick against. */
+  imageCount?: number;
+};
+
+export function parsePetProfile(
+  raw: string,
+  providerId: string,
+  options: ParseProfileOptions = {},
+): PetProfile {
   let json: unknown;
   try {
     json = JSON.parse(raw);
@@ -165,6 +328,8 @@ export function parsePetProfile(raw: string, providerId: string): PetProfile {
   if (!parsed.success) {
     throw new Error(`The ${providerId} model returned an unexpected profile shape.`);
   }
+  const vibe = vibeFrom(parsed.data.vibe);
+  const coverIndex = coverIndexFrom(parsed.data.coverPhoto, options.imageCount);
   return {
     appearance: parsed.data.appearance.trim(),
     accessories: parsed.data.accessories.slice(0, 5),
@@ -173,6 +338,8 @@ export function parsePetProfile(raw: string, providerId: string): PetProfile {
       const result = PaletteSchema.safeParse(palette);
       return result.success ? [result.data] : [];
     }).slice(0, 3),
+    ...(vibe ? { vibe } : {}),
+    ...(coverIndex !== undefined ? { coverIndex } : {}),
   };
 }
 

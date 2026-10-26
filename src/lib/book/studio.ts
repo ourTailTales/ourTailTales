@@ -16,8 +16,10 @@ export type StudioSlide = {
   position: number;
   /** What to call this page in the filmstrip and the header. */
   label: string;
-  /** Null on the cover, which is not an interior page. */
+  /** Null on the cover's two boards, which are not interior pages. */
   page: BookPage | null;
+  /** Which board of the cover, when `page` is null: the front, or the back. */
+  surface?: "front" | "back";
   chapterId: string | null;
   /** First slide of a chapter — the filmstrip marks these. */
   chapterStart: boolean;
@@ -50,6 +52,7 @@ export function buildSlides(
     position: 0,
     label: "Cover",
     page: null,
+    surface: "front",
     chapterId: null,
     chapterStart: false,
     locked: false,
@@ -73,7 +76,21 @@ export function buildSlides(
     };
   });
 
-  return [cover, ...interior];
+  // The back of the cover, last, as the book closes: the places they've been
+  // and the closing line, theirs to change like any page.
+  const back: StudioSlide = {
+    key: "back-cover",
+    position: interior.length + 1,
+    label: "Back cover",
+    page: null,
+    surface: "back",
+    chapterId: null,
+    chapterStart: false,
+    locked: !options.unlocked,
+    editable: true,
+  };
+
+  return pages.length > 0 ? [cover, ...interior, back] : [cover, ...interior];
 }
 
 function labelFor(page: BookPage, chapterNumber: number | undefined): string {

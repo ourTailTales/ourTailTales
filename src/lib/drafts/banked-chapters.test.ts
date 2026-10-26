@@ -60,8 +60,8 @@ describe("saving onto a draft that has been paid for", () => {
     expect(mayRebankPurchasedDraft({ ...bought, petName: "Luna", chapters: 5 })).toBe(false);
   });
 
-  it("refuses a longer book than the one paid for", () => {
-    expect(mayRebankPurchasedDraft({ ...bought, petName: "Rocket", chapters: 12 })).toBe(false);
+  it("allows a longer version of the same book, since the PDF is one flat price", () => {
+    expect(mayRebankPurchasedDraft({ ...bought, petName: "Rocket", chapters: 12 })).toBe(true);
   });
 
   it("allows a shorter one", () => {

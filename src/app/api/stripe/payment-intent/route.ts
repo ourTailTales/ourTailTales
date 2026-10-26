@@ -11,6 +11,11 @@ import {
   calculatePrintJobCost,
   isOfferedShippingLevel,
 } from "@/lib/lulu/client";
+import {
+  customerShippingPrice,
+  deliveryProblem,
+  usAddressSchema,
+} from "@/lib/order/address-rules";
 import { expectedOrderAmount } from "@/lib/order/amount";
 import { shippingFingerprint } from "@/lib/order/shipping-fingerprint";
 import { calculateSalesTax } from "@/lib/order/tax";
@@ -40,17 +45,6 @@ import type { FrozenBookRevision } from "@/types/video-memory";
  * somebody else's book to a different doorstep.
  */
 
-const addressSchema = z.object({
-  name: z.string().min(1).max(120),
-  phone: z.string().min(7).max(20),
-  street1: z.string().min(1).max(200),
-  street2: z.string().max(200).optional().default(""),
-  city: z.string().min(1).max(120),
-  state: z.string().min(2).max(3),
-  postcode: z.string().min(3).max(12),
-  country: z.literal("US"),
-});
-
 const requestSchema = z.object({
   orderId: z.string().uuid(),
   email: z.string().email().max(200),
@@ -59,7 +53,7 @@ const requestSchema = z.object({
     .min(2)
     .max(32)
     .refine(isOfferedShippingLevel, "Unsupported shipping level."),
-  address: addressSchema,
+  address: usAddressSchema,
   /** Required when Lulu returned an address warning or suggested correction. */
   acceptedAddressWarning: z.boolean().optional(),
   archivalConsent: z.boolean().optional(),
@@ -78,12 +72,15 @@ export async function POST(request: Request): Promise<Response> {
     const unauthorized = requireOrderToken(request, parsed.data.orderId);
     if (unauthorized) return unauthorized;
 
-    const limited = await enforceRateLimit(
-      request,
-      LIMITS.payment,
-      `order:${parsed.data.orderId}`,
-    );
+    const limited =
+      (await enforceRateLimit(request, LIMITS.paymentCaller)) ??
+      (await enforceRateLimit(request, LIMITS.payment, `order:${parsed.data.orderId}`));
     if (limited) return limited;
+
+    const undeliverable = deliveryProblem(parsed.data.address, parsed.data.shippingLevel);
+    if (undeliverable) {
+      return Response.json({ error: undeliverable }, { status: 422 });
+    }
 
     // Asked before anybody is charged. The same check used to run only after
     // the payment had been taken, which left a real customer with a receipt
@@ -145,6 +142,12 @@ export async function POST(request: Request): Promise<Response> {
     // change that then fails left an honest paid order with no price, which
     // the webhook holds as a mismatch. This happens to a customer who pays and
     // then presses Back, or has checkout open in a second tab.
+    //
+    // A payment that was cancelled (in the dashboard, or by the cleanup of
+    // an abandoned checkout) cannot be changed or paid. It used to be passed
+    // straight to the update below, which Stripe refuses, so the customer saw
+    // "Payment could not be set up" on every try for good. It is replaced.
+    let replacing: string | null = null;
     if (order.stripe_payment_intent_id) {
       const existing = await stripeClient().paymentIntents.retrieve(
         order.stripe_payment_intent_id,
@@ -159,6 +162,7 @@ export async function POST(request: Request): Promise<Response> {
           { status: 409 },
         );
       }
+      if (existing.status === "canceled") replacing = existing.id;
     }
 
     const revision = order.book_snapshot as FrozenBookRevision | null;
@@ -207,14 +211,14 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const shippingPrice =
-      Math.round(
-        Number(
-          cost.shipping_cost?.total_cost_incl_tax ??
-            cost.shipping_cost?.total_cost_excl_tax ??
-            0,
-        ) * 100,
-      ) / 100;
+    const shippingPrice = customerShippingPrice(cost);
+    if (shippingPrice === null) {
+      console.error("[ourTailTales] Lulu returned no shipping cost", orderId, shippingLevel);
+      return Response.json(
+        { error: "We couldn't price delivery to this address just now. Please try again." },
+        { status: 502 },
+      );
+    }
 
     const quantity = clampCopies(order.quantity);
     // The price stored when the order was opened, not one worked out again
@@ -279,7 +283,7 @@ export async function POST(request: Request): Promise<Response> {
     if (amount === null) throw new Error(`Order ${orderId} could not be priced.`);
 
     const stripe = stripeClient();
-    let intentId = order.stripe_payment_intent_id;
+    let intentId = replacing ? null : order.stripe_payment_intent_id;
     if (!intentId) {
       // Created from what can never change on this order, under a key that is
       // the order and nothing else. A double submit of the delivery step, or a
@@ -300,7 +304,13 @@ export async function POST(request: Request): Promise<Response> {
           payment_method_types: ["card"],
           metadata: { orderId },
         },
-        { idempotencyKey: `order-intent-${orderId}` },
+        {
+          // A replacement gets a key of its own, tied to the payment it
+          // replaces, or Stripe would hand back the cancelled one.
+          idempotencyKey: replacing
+            ? `order-intent-${orderId}-after-${replacing}`
+            : `order-intent-${orderId}`,
+        },
       );
       intentId = created.id;
     }

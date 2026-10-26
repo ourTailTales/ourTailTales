@@ -7,7 +7,9 @@ import {
   PROMPT_EXAMPLE_LINES,
 } from "@/lib/ai/examples";
 import {
+  MIN_TRIMMED_WORDS,
   RETRY_BUDGET_MS,
+  anglesShare,
   checkDraft,
   generateCheckedStory,
   matchedExample,
@@ -16,7 +18,14 @@ import {
   normalizeLine,
   sameLine,
   supportedDateLabel,
+  tidyDateLabel,
+  tidyTitle,
+  trimWorn,
+  withinLength,
+  withoutWornSentences,
 } from "@/lib/story/guard";
+import { MAX_CAPTION_LENGTH } from "@/lib/book/page-plan";
+import { MAX_BLURB_LENGTH, MAX_TITLE_LENGTH } from "@/lib/story/limits";
 import * as lines from "@/lib/story/lines";
 import { withoutUsedCaptions } from "@/lib/story/lines";
 import type { StoryDraft, StoryRequest } from "@/types/story";
@@ -34,7 +43,7 @@ const chapter: StoryRequest = {
 
 function draftOf(overrides: Partial<StoryDraft> = {}, captions: string[] = []): StoryDraft {
   return {
-    title: "Mud Up To The Elbows",
+    title: "Mud Up to the Elbows",
     dateLabel: "Spring 2019",
     blurb: "March was mostly rain. Biscuit took that as an invitation and spent it outdoors anyway.",
     ...(captions.length > 0
@@ -378,7 +387,7 @@ describe("generateCheckedStory", () => {
     const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
     const draft = await generateCheckedStory({ generateStory }, chapter);
 
-    expect(draft.title).toBe("Mud Up To The Elbows");
+    expect(draft.title).toBe("Mud Up to the Elbows");
     expect(generateStory).toHaveBeenCalledTimes(2);
     const retry = generateStory.mock.calls[1]![2];
     expect(retry.isRetry).toBe(true);
@@ -428,16 +437,17 @@ describe("generateCheckedStory", () => {
       const draft = await generateCheckedStory({ generateStory }, later);
       expect(draft.title).toBe("Rain, Mostly");
       expect(generateStory).toHaveBeenCalledTimes(2);
-      expect(generateStory.mock.calls[1]![2].rejected).toContain("Mud Up To The Elbows");
+      expect(generateStory.mock.calls[1]![2].rejected).toContain("Mud Up to the Elbows");
     });
 
-    it("keeps the second title even when that is a repeat too — never the chapter default", async () => {
+    it("keeps the second title when that is a repeat too, made distinct — never the chapter default", async () => {
       const generateStory = vi
         .fn()
         .mockResolvedValueOnce(draftOf())
         .mockResolvedValueOnce(draftOf({ title: "The long way round" }));
       const draft = await generateCheckedStory({ generateStory }, later);
-      expect(draft.title).toBe("The long way round");
+      // A book never prints one title twice: the newcomer owns up to it.
+      expect(draft.title).toBe("The long way round, Again");
       expect(generateStory).toHaveBeenCalledTimes(2);
     });
 
@@ -447,7 +457,7 @@ describe("generateCheckedStory", () => {
         .mockResolvedValueOnce(draftOf())
         .mockRejectedValueOnce(new Error("503 overloaded"));
       expect((await generateCheckedStory({ generateStory: failed }, later)).title).toBe(
-        "Mud Up To The Elbows",
+        "Mud Up to the Elbows, Again",
       );
 
       const copiedSecond = vi
@@ -455,14 +465,14 @@ describe("generateCheckedStory", () => {
         .mockResolvedValueOnce(draftOf())
         .mockResolvedValueOnce(draftOf({ title: EXAMPLE_TITLES.tooHot }));
       expect((await generateCheckedStory({ generateStory: copiedSecond }, later)).title).toBe(
-        "Mud Up To The Elbows",
+        "Mud Up to the Elbows, Again",
       );
     });
 
     it("does not ask again for a title that only resembles an earlier one", async () => {
-      const generateStory = vi.fn().mockResolvedValue(draftOf({ title: "Mud Up To The Knees" }));
+      const generateStory = vi.fn().mockResolvedValue(draftOf({ title: "Mud Up to the Knees" }));
       const draft = await generateCheckedStory({ generateStory }, later);
-      expect(draft.title).toBe("Mud Up To The Knees");
+      expect(draft.title).toBe("Mud Up to the Knees");
       expect(generateStory).toHaveBeenCalledTimes(1);
     });
   });
@@ -487,7 +497,7 @@ describe("generateCheckedStory", () => {
       const draft = await generateCheckedStory({ generateStory }, chapter);
       expect(generateStory).toHaveBeenCalledTimes(2);
       expect(draft.blurb).toBe("");
-      expect(draft.title).toBe("Mud Up To The Elbows");
+      expect(draft.title).toBe("Mud Up to the Elbows");
     });
 
     it("blanks a title that still guesses, and keeps the introduction", async () => {
@@ -546,7 +556,7 @@ describe("generateCheckedStory", () => {
       expect(draft.dateLabel).toBe("Spring 2019");
     });
 
-    it("keeps a repeated title rather than blank it when there is no time to ask again", async () => {
+    it("keeps a repeated title, made distinct, rather than blank it when there is no time to ask again", async () => {
       const generateStory = vi.fn().mockResolvedValue(draftOf());
       const draft = await generateCheckedStory(
         { generateStory },
@@ -556,7 +566,7 @@ describe("generateCheckedStory", () => {
         { now: clock(40_000) },
       );
       expect(generateStory).toHaveBeenCalledTimes(1);
-      expect(draft.title).toBe("Mud Up To The Elbows");
+      expect(draft.title).toBe("Mud Up to the Elbows, Again");
     });
 
     it("still asks again at exactly the budget and under it", async () => {
@@ -567,7 +577,7 @@ describe("generateCheckedStory", () => {
           now: clock(elapsed),
         });
         expect(generateStory).toHaveBeenCalledTimes(2);
-        expect(draft.title).toBe("Mud Up To The Elbows");
+        expect(draft.title).toBe("Mud Up to the Elbows");
       }
     });
 
@@ -584,5 +594,553 @@ describe("generateCheckedStory", () => {
   it("still fails when the first attempt fails", async () => {
     const generateStory = vi.fn().mockRejectedValue(new Error("503 overloaded"));
     await expect(generateCheckedStory({ generateStory }, chapter)).rejects.toThrow("503");
+  });
+});
+
+describe("the chapter's scene through the guard", () => {
+  const copied = draftOf({
+    title: EXAMPLE_TITLES.tooHot,
+    blurb: EXAMPLE_GOOD_OPENINGS.tooHot,
+  });
+
+  it("is kept on a draft the checks change", () => {
+    const check = checkDraft(
+      draftOf({ scene: "forest", dateLabel: "Spring 2016" }, [EXAMPLE_CAPTIONS.lens]),
+      chapter,
+    );
+    expect(check.draft.scene).toBe("forest");
+    expect(check.draft.dateLabel).toBe("");
+  });
+
+  it("is returned with a clean first draft", async () => {
+    const generateStory = vi.fn().mockResolvedValue(draftOf({ scene: "beach" }));
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("beach");
+  });
+
+  it("comes from the retry when the retry wins", async () => {
+    const generateStory = vi
+      .fn()
+      .mockResolvedValueOnce({ ...copied, scene: "beach" })
+      .mockResolvedValueOnce(draftOf({ scene: "lake" }));
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("lake");
+  });
+
+  it("is taken from the other draft when the winning one has none", async () => {
+    const generateStory = vi
+      .fn()
+      .mockResolvedValueOnce({ ...copied, scene: "snow" })
+      .mockResolvedValueOnce(draftOf());
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("snow");
+  });
+
+  it("is kept when the retry fails and the first draft is returned", async () => {
+    const generateStory = vi
+      .fn()
+      .mockResolvedValueOnce({ ...copied, scene: "city" })
+      .mockRejectedValueOnce(new Error("503"));
+    expect((await generateCheckedStory({ generateStory }, chapter)).scene).toBe("city");
+  });
+
+  it("is never invented when neither draft has one", async () => {
+    const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
+    expect(await generateCheckedStory({ generateStory }, chapter)).not.toHaveProperty("scene");
+  });
+});
+
+describe("a page's note, for the second photograph of a pair", () => {
+  const withNote = (note: string, photos = [1, 2]): StoryDraft =>
+    draftOf({ pages: [{ photos, caption: "Hat on, eyes on the treats", note }] });
+
+  it("is kept when it is the page's own true sentence", () => {
+    const { draft, droppedNotes } = checkDraft(
+      withNote("Biscuit has found the one dry spot on the lawn and is not sharing it."),
+      chapter,
+    );
+    expect(draft.pages![0]!.note).toBe("Biscuit has found the one dry spot on the lawn and is not sharing it.");
+    expect(droppedNotes).toBe(0);
+  });
+
+  it("is held to every rule a caption is", () => {
+    for (const note of [
+      EXAMPLE_CAPTIONS.noseFirst,
+      "She has found the one dry spot on the lawn.",
+      "Right up against the lens again.",
+      "A last goodbye to the garden.",
+      // The page's own caption again is not a second line.
+      "Hat on, eyes on the treats",
+    ]) {
+      const { draft, droppedNotes } = checkDraft(withNote(note), chapter);
+      expect(draft.pages![0]!.note, note).toBeUndefined();
+      expect(droppedNotes, note).toBe(1);
+      // The caption is not taken down with it.
+      expect(draft.pages![0]!.caption).toBe("Hat on, eyes on the treats");
+    }
+  });
+
+  it("is dropped on a page that is not a pair, and when it runs past a note's length", () => {
+    expect(checkDraft(withNote("Ears up.", [1, 2, 3]), chapter).draft.pages![0]!.note).toBeUndefined();
+    expect(checkDraft(withNote("word ".repeat(60)), chapter).draft.pages![0]!.note).toBeUndefined();
+  });
+
+  it("is not a line another chapter already printed", () => {
+    const used = { ...chapter, alreadyUsed: { titles: [], captions: ["Ears up, nose in the wind."] } };
+    expect(checkDraft(withNote("Ears up, nose in the wind."), used).draft.pages![0]!.note).toBeUndefined();
+  });
+});
+
+describe("the closing page's line", () => {
+  it("is kept when it passes, and dropped when it guesses, says goodbye or copies an example", () => {
+    expect(checkDraft(draftOf({ closingLine: "Biscuit, first through every door" }), chapter).draft.closingLine).toBe(
+      "Biscuit, first through every door",
+    );
+    for (const line of [
+      "His spot by the door, always",
+      "Goodbye, sweet Biscuit",
+      EXAMPLE_TITLES.bigHouse,
+      "x".repeat(120),
+    ]) {
+      expect(checkDraft(draftOf({ closingLine: line }), chapter).draft, line).not.toHaveProperty("closingLine");
+    }
+  });
+
+  it("survives a retry from whichever draft wrote one", async () => {
+    const copied = draftOf({ title: EXAMPLE_TITLES.bigHouse, closingLine: "Biscuit, first through every door" });
+    const generateStory = vi.fn().mockResolvedValueOnce(copied).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(draft.closingLine).toBe("Biscuit, first through every door");
+  });
+});
+
+describe("an ending in a book whose pet is alive or may be", () => {
+  it("costs the title and is asked for again, saying why", async () => {
+    const ending = draftOf({ title: "Years Here Ending" });
+    const generateStory = vi.fn().mockResolvedValueOnce(ending).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2]).toMatchObject({ wroteAnEnding: true, isRetry: true });
+    expect(generateStory.mock.calls[1]![2].rejected).toContain("Years Here Ending");
+    expect(draft.title).toBe("Mud Up to the Elbows");
+  });
+
+  it("is caught in the introduction too, and never printed if the retry repeats it", async () => {
+    const ending = draftOf({ blurb: "These final years moved steadily through the city, and the paths grew familiar." });
+    const generateStory = vi.fn().mockResolvedValue(ending);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(draft.blurb).toBe("");
+  });
+
+  it("is allowed in a memorial, where only a goodbye is refused", () => {
+    const memorial = { ...chapter, stillHere: false };
+    const final = checkDraft(draftOf({ title: "The Final Years" }), memorial);
+    expect(final.titleEnding).toBe(false);
+    expect(checkDraft(draftOf({ title: "Goodbye, Old Friend" }), memorial).titleEnding).toBe(true);
+  });
+
+  it("leaves a true line about a season or a walk alone", () => {
+    for (const line of [
+      "The last week of June, mostly in the shade",
+      "At the end of a long walk, still pulling",
+      "A never-ending supply of sticks",
+    ]) {
+      expect(checkDraft(draftOf({ title: line }), chapter).titleEnding, line).toBe(false);
+    }
+  });
+
+  it("drops a caption that speaks of one", () => {
+    const { draft, droppedCaptions } = checkDraft(
+      draftOf({}, ["Pepper keeping watch through the final days"]),
+      chapter,
+    );
+    expect(draft.pages![0]).not.toHaveProperty("caption");
+    expect(droppedCaptions).toBe(1);
+  });
+});
+
+describe("a date label in the book's one style", () => {
+  it("writes every range the same way", () => {
+    expect(tidyDateLabel("March to August 2009")).toBe("March – August 2009");
+    expect(tidyDateLabel("October - December 2009")).toBe("October – December 2009");
+    expect(tidyDateLabel("March — August 2009")).toBe("March – August 2009");
+    expect(tidyDateLabel("2014 to 2017")).toBe("2014–2017");
+    expect(tidyDateLabel("2014-2017")).toBe("2014–2017");
+    expect(tidyDateLabel("September 2011 to September 2012")).toBe("September 2011 – September 2012");
+  });
+
+  it("keeps the dates and drops a place copied in from the book's outline", () => {
+    expect(tidyDateLabel("Sep 2011 – Sep 2012 · Washington")).toBe("September 2011 – September 2012");
+    expect(tidyDateLabel("2014–2017 | Washington")).toBe("2014–2017");
+  });
+
+  it("names the month in full", () => {
+    expect(tidyDateLabel("Nov 2014 – Jan 2017")).toBe("November 2014 – January 2017");
+    expect(tidyDateLabel("Sept. 2012")).toBe("September 2012");
+    expect(tidyDateLabel("May 2013")).toBe("May 2013");
+    // Never inside a word.
+    expect(tidyDateLabel("Decorations, 2012")).toBe("Decorations, 2012");
+  });
+
+  it("leaves a single season or month, and a hyphenated word, alone", () => {
+    expect(tidyDateLabel("Winter 2010")).toBe("Winter 2010");
+    expect(tidyDateLabel("Mid-August 2013")).toBe("Mid-August 2013");
+  });
+
+  it("is applied to the label a draft comes back with", () => {
+    const label = checkDraft(draftOf({ dateLabel: "March to August 2019" }), {
+      ...chapter,
+      dateLabel: "2019",
+    }).draft.dateLabel;
+    expect(label).toBe("March – August 2019");
+  });
+});
+
+
+describe("an introduction that opens the way another chapter's does", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "March 2019", photos: 5, title: "Mud", opening: "Between heavy snowfalls and busy rooms, Biscuit kept going." },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+
+  it("is caught by its first word, and printed rather than asked for again", async () => {
+    const echo = draftOf({ blurb: "Between two moves, Biscuit made a habit of the long hallways." });
+    expect(checkDraft(echo, second).blurbEcho).toBe(book.chapters[0]!.opening);
+
+    // The prompt's to prevent: a second call for it took books to two calls a chapter.
+    const generateStory = vi.fn().mockResolvedValue(echo);
+    const draft = await generateCheckedStory({ generateStory }, second);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb).toBe(echo.blurb);
+  });
+
+  it("is asked for again when it opens on the same filler, \"Between this and that,\"", async () => {
+    const echo = draftOf({ blurb: "Between the lawn and the long hallways, Biscuit made a habit of it." });
+    const check = checkDraft(echo, second);
+    expect(check.stale).toContain("Between the lawn and the long hallways,");
+    expect(check.trimmed).toBeNull();
+    const generateStory = vi.fn().mockResolvedValueOnce(echo).mockResolvedValueOnce(draftOf());
+    await generateCheckedStory({ generateStory }, second);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].stale).toContain("Between the lawn and the long hallways,");
+  });
+
+  it("is not an echo of its own chapter, or of a chapter not yet written", () => {
+    expect(checkDraft(draftOf(), second).blurbEcho).toBeNull();
+    const own = { ...chapter, chapterNumber: 1, book };
+    expect(checkDraft(draftOf({ blurb: "Between the lawn and the hall." }), own).blurbEcho).toBeNull();
+  });
+});
+
+
+describe("a title in the book's one case style", () => {
+  it("puts the small joining words in lower case, except at the start", () => {
+    expect(tidyTitle("Steps And Visitors")).toBe("Steps and Visitors");
+    expect(tidyTitle("Through Winter And Bloom")).toBe("Through Winter and Bloom");
+    expect(tidyTitle("The Lawn Was His")).toBe("The Lawn Was His");
+    expect(tidyTitle("A Desk and a Garden")).toBe("A Desk and a Garden");
+  });
+
+  it("is applied to the title a draft comes back with", () => {
+    expect(checkDraft(draftOf({ title: "Corridors And Crowds" }), chapter).draft.title).toBe(
+      "Corridors and Crowds",
+    );
+  });
+});
+
+describe("a title in the same this-and-that shape as one already written", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "March 2019", photos: 5, title: "Snow and Visitors" },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+
+  it("is noticed, and printed rather than asked for again", async () => {
+    const pair = draftOf({ title: "Steps and Visitors" });
+    expect(checkDraft(pair, second).titleShapeEcho).toBe("Snow and Visitors");
+    const generateStory = vi.fn().mockResolvedValue(pair);
+    const draft = await generateCheckedStory({ generateStory }, second);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.title).toBe("Steps and Visitors");
+  });
+
+  it("leaves a title of another shape alone", () => {
+    expect(checkDraft(draftOf({ title: "Parties in the Snow" }), second).titleShapeEcho).toBeNull();
+  });
+});
+
+
+describe("worn phrases in an introduction", () => {
+  const seasons = draftOf({
+    blurb: "Heavy snow drifts gave way to open grass as the months went on. Biscuit spent the stretch bouncing through deep banks and keeping close to visitors on the lawn.",
+  });
+
+  it("are named on the retry", async () => {
+    const generateStory = vi.fn().mockResolvedValueOnce(seasons).mockResolvedValueOnce(draftOf());
+    await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].stale).toContain("gave way to");
+  });
+
+  it("are trimmed away when the retry is no better and the rest stands on its own", async () => {
+    const generateStory = vi.fn().mockResolvedValue(seasons);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(draft.blurb).toBe(
+      "Biscuit spent the stretch bouncing through deep banks and keeping close to visitors on the lawn.",
+    );
+  });
+
+  it("give way to the other draft's introduction when trimming would leave too little", async () => {
+    const short = draftOf({ blurb: "Winter gave way to spring. Snow, then grass." });
+    const clean = draftOf({
+      title: EXAMPLE_TITLES.bigHouse,
+      blurb: "Party hats in October, a police car in December, and the deepest snow the lawn had seen.",
+    });
+    const generateStory = vi.fn().mockResolvedValueOnce(short).mockResolvedValueOnce(clean);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(draft.blurb).toBe(clean.blurb);
+  });
+
+  it("are trimmed without another call when the rest stands on its own", async () => {
+    const long = draftOf({
+      blurb:
+        "Heavy snow gave way to open grass by April. Biscuit claimed the front step every morning and barked at the mail van. " +
+        "Afternoons went to the long hallway, where a tennis ball rolled further than anywhere else.",
+    });
+    expect(checkDraft(long, chapter).trimmed).not.toBeNull();
+    const generateStory = vi.fn().mockResolvedValue(long);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb).not.toContain("gave way to");
+    expect(draft.blurb).toContain("mail van");
+  });
+
+  it("let filler every book has stand when taking it out would leave too little, without a second call", async () => {
+    const filler = draftOf({
+      blurb: "Visitors came and went all spring. Biscuit kept the front step and barked at the mail van.",
+    });
+    const check = checkDraft(filler, chapter);
+    expect(check.stale).toEqual([]);
+    expect(check.stock).toEqual(["came and went"]);
+    expect(check.trimmed).toBe(filler.blurb);
+    const generateStory = vi.fn().mockResolvedValue(filler);
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb).toBe(filler.blurb);
+  });
+
+  it("take out only the season sentence when taking the filler too would leave too little", () => {
+    const blurb =
+      "Winter gave way to spring. Visitors came and went at the door all through March and April. " +
+      "Biscuit kept the front step every single morning and barked at the mail van until it left.";
+    expect(trimWorn(blurb, ["gave way to"], ["came and went"])).toBe(
+      "Visitors came and went at the door all through March and April. " +
+        "Biscuit kept the front step every single morning and barked at the mail van until it left.",
+    );
+  });
+
+  it("are not trimmed to a single short sentence", () => {
+    const blurb = "Winter gave way to spring. Familiar corridors brought a steady mix of visitors and quiet hallway stops.";
+    expect(MIN_TRIMMED_WORDS).toBeGreaterThanOrEqual(20);
+    expect(trimWorn(blurb, ["gave way to"], [])).toBeNull();
+  });
+
+  it("can be trimmed only to something that still reads as an introduction", () => {
+    expect(withoutWornSentences("Winter gave way to spring. Snow, then grass.", ["gave way to"])).toBeNull();
+    expect(withoutWornSentences("Nothing worn here at all, just a lawn.", [])).toBe(
+      "Nothing worn here at all, just a lawn.",
+    );
+  });
+});
+
+describe("an introduction that repeats another chapter's words", () => {
+  const book = {
+    chapters: [
+      {
+        n: 1,
+        dates: "March 2019",
+        photos: 5,
+        title: "Rooms and Lawns",
+        opening: "Biscuit had the run of the house. Visitors came and went, but the routine stayed the same.",
+      },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+
+  it("names the shared run of four or more words and asks once more", async () => {
+    const echo = draftOf({
+      blurb: "Snow piled up by the door. People came and went, but the routine stayed the same all spring.",
+    });
+    const check = checkDraft(echo, second);
+    expect(check.stale).toContain("came and went, but the routine stayed the same");
+    const generateStory = vi.fn().mockResolvedValueOnce(echo).mockResolvedValueOnce(draftOf());
+    await generateCheckedStory({ generateStory }, second);
+    expect(generateStory.mock.calls[1]![2].stale).toContain("came and went, but the routine stayed the same");
+  });
+
+  it("leaves an introduction with only a few words in common alone", () => {
+    expect(checkDraft(draftOf({ blurb: "Biscuit had a long spring on the lawn." }), second).stale).toEqual([]);
+  });
+
+  it("asks again when the angle is another chapter's", () => {
+    const angled = { ...second, book: { chapters: [{ ...book.chapters[0]!, angle: "visitors" }, book.chapters[1]!] } };
+    expect(checkDraft(draftOf({ angle: "Visitors" }), angled).angleRepeat).toBe("visitors");
+    expect(checkDraft(draftOf({ angle: "deep snow" }), angled).angleRepeat).toBeNull();
+  });
+
+  it("counts an angle sharing its main word as the same angle", () => {
+    const angled = { ...second, book: { chapters: [{ ...book.chapters[0]!, angle: "visitors and snow" }, book.chapters[1]!] } };
+    expect(checkDraft(draftOf({ angle: "guests at the door" }), angled).angleRepeat).toBe("visitors and snow");
+    expect(checkDraft(draftOf({ angle: "deep snow" }), angled).angleRepeat).toBe("visitors and snow");
+    expect(checkDraft(draftOf({ angle: "the long hallway" }), angled).angleRepeat).toBeNull();
+  });
+});
+
+describe("filler another chapter already has", () => {
+  const book = {
+    chapters: [
+      { n: 1, dates: "March 2019", photos: 5, opening: "Biscuit spent these months on the lawn, nose to the grass." },
+      { n: 2, dates: "May 2019", photos: 5 },
+    ],
+  };
+  const second = { ...chapter, chapterNumber: 2, book };
+  const again = draftOf({ blurb: "Biscuit spent these months in the hallways. The mail van came every day at noon." });
+
+  it("is a repeat the book would print, and goes as the seasons do", () => {
+    const check = checkDraft(again, second);
+    expect(check.stale).toContain("spent these months");
+    expect(check.stock).toEqual([]);
+  });
+
+  it("is tolerated when no other chapter has it", () => {
+    const check = checkDraft(again, chapter);
+    expect(check.stale).toEqual([]);
+    expect(check.stock).toEqual(["spent these months"]);
+  });
+});
+
+describe("a closing line", () => {
+  it("is never filler: the design prints its own instead", () => {
+    const last = { ...chapter, chapterNumber: 5, chapterCount: 5 };
+    expect(
+      checkDraft(draftOf({ closingLine: "Always right beside whoever happened to be there." }), last).draft,
+    ).not.toHaveProperty("closingLine");
+    expect(checkDraft(draftOf({ closingLine: "Still first to the door." }), last).draft.closingLine).toBe(
+      "Still first to the door.",
+    );
+  });
+});
+
+describe("two angles that are one", () => {
+  it("share a main word, the words for people taken as one", () => {
+    expect(anglesShare("visitors", "company in the kitchen")).toBe(true);
+    expect(anglesShare("crowds", "friends")).toBe(true);
+    expect(anglesShare("snow", "deep snow")).toBe(true);
+    expect(anglesShare("hallways", "the long hallway")).toBe(true);
+  });
+
+  it("do not share a word as small as days or first", () => {
+    expect(anglesShare("first days", "the hallway")).toBe(false);
+    expect(anglesShare("snow days", "lawn days")).toBe(false);
+  });
+});
+
+describe("another animal the writer saw", () => {
+  it("is asked about again when the introduction does not say so", async () => {
+    const missed = draftOf({ otherAnimal: true });
+    expect(checkDraft(missed, chapter).missedOtherAnimal).toBe(true);
+    const generateStory = vi.fn().mockResolvedValueOnce(missed).mockResolvedValueOnce(
+      draftOf({ otherAnimal: true, blurb: "A second dog turned up in March, and the lawn was never quiet again." }),
+    );
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory.mock.calls[1]![2].missedOtherAnimal).toBe(true);
+    expect(draft.blurb).toContain("second dog");
+  });
+
+  it("is not asked about when the introduction says so, or when there is none", () => {
+    expect(checkDraft(draftOf({ otherAnimal: true, blurb: "The two of them shared the rug." }), chapter).missedOtherAnimal).toBe(false);
+    expect(checkDraft(draftOf({ otherAnimal: false }), chapter).missedOtherAnimal).toBe(false);
+  });
+});
+
+describe("a caption that would fit any page of any book", () => {
+  it("is dropped", () => {
+    for (const line of ["Another look right by the lawn", "Sitting pretty on the grass", "Taking a quick break"]) {
+      const { draft } = checkDraft(draftOf({}, [line]), chapter);
+      expect(draft.pages![0], line).not.toHaveProperty("caption");
+    }
+  });
+});
+
+
+describe("titles that start on the same word", () => {
+  it("are asked for once more", () => {
+    const book = { chapters: [{ n: 1, dates: "x", photos: 5, title: "Always in the Middle" }, { n: 2, dates: "y", photos: 5 }] };
+    const second = { ...chapter, chapterNumber: 2, book };
+    expect(checkDraft(draftOf({ title: "Always Down the Hall" }), second).titleShapeEcho).toBe("Always in the Middle");
+    expect(checkDraft(draftOf({ title: "The Middle of Things" }), second).titleShapeEcho).toBeNull();
+  });
+});
+
+describe("words longer than a page holds", () => {
+  // Three sentences, 46 words, past what every theme's opener holds whole.
+  const LONG =
+    "Thunderstorms rattled the windows through midsummer, so Biscuit supervised every delivery and patrolled the hedges twice daily. Afternoons belonged to riverbanks and picnics, and evenings ended with muddy paws and enormous yawns beside everybody. The sprinklers, the neighbours and the delivery vans were all inspected again before bed.";
+  const ONE_SENTENCE =
+    "Thunderstorms rattled the windows through midsummer while Biscuit supervised every delivery, inspected the sprinklers, patrolled the hedges twice daily, investigated the riverbanks, approved the picnics, and ended every single evening with muddy paws, enormous yawns and extremely important naps beside absolutely everybody in the whole household.";
+
+  it("keeps an introduction within the limit as written", () => {
+    expect(withinLength(draftOf().blurb)).toBe(draftOf().blurb);
+  });
+
+  it("takes the last sentence off an introduction too long for the page, without asking again", async () => {
+    expect(LONG.length).toBeGreaterThan(MAX_BLURB_LENGTH);
+    const generateStory = vi.fn().mockResolvedValue(draftOf({ blurb: LONG }));
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb.length).toBeLessThanOrEqual(MAX_BLURB_LENGTH);
+    expect(LONG.startsWith(draft.blurb)).toBe(true);
+    expect(draft.blurb.endsWith("beside everybody.")).toBe(true);
+  });
+
+  it("asks once more, saying why, when no sentence can go", async () => {
+    expect(ONE_SENTENCE.length).toBeGreaterThan(MAX_BLURB_LENGTH);
+    expect(withinLength(ONE_SENTENCE)).toBeNull();
+    const generateStory = vi.fn().mockResolvedValueOnce(draftOf({ blurb: ONE_SENTENCE })).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].tooLong).toBe(true);
+    expect(draft.blurb).toBe(draftOf().blurb);
+  });
+
+  it("keeps the longer one rather than nothing when asked twice", async () => {
+    const generateStory = vi.fn().mockResolvedValue(draftOf({ blurb: ONE_SENTENCE }));
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(draft.blurb).toBe(ONE_SENTENCE);
+  });
+
+  it("asks once more for a title longer than the openers hold", async () => {
+    const title = "Thunderstorms, Sprinklers and Extraordinarily Muddy Footpaths";
+    expect(title.length).toBeGreaterThan(MAX_TITLE_LENGTH);
+    expect(checkDraft(draftOf({ title }), chapter).tooLong).toBe(true);
+    expect(checkDraft(draftOf(), chapter).tooLong).toBe(false);
+    const generateStory = vi.fn().mockResolvedValueOnce(draftOf({ title })).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(draft.title).toBe("Mud Up to the Elbows");
+  });
+});
+
+describe("a caption longer than a caption holds", () => {
+  it("is dropped whole, never printed cut short", () => {
+    const long = "Investigating the neighbourhood sprinklers before breakfast, thoroughly soaked and extraordinarily pleased about it all, again";
+    expect(long.length).toBeGreaterThan(MAX_CAPTION_LENGTH);
+    const check = checkDraft(draftOf({}, [long, "Asleep by the door"]), chapter);
+    expect(check.droppedCaptions).toBe(1);
+    expect(check.draft.pages?.map((page) => page.caption)).toEqual([undefined, "Asleep by the door"]);
   });
 });

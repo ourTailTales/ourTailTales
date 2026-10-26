@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { readEnv, routeError } from "@/lib/env";
 import { sendShippingNotificationEmail } from "@/lib/email/send";
-import { mapLuluStatus } from "@/lib/lulu/client";
+import { mapLuluStatus, trackingUrlsOf } from "@/lib/lulu/client";
 import { allowedFrom } from "@/lib/lulu/transitions";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
@@ -42,8 +42,9 @@ export async function POST(request: Request): Promise<Response> {
         id?: number | string;
         external_id?: string;
         status?: { name?: string; message?: string };
-        tracking_id?: string | null;
-        tracking_urls?: string[];
+        line_items?: unknown[];
+        line_item_statuses?: unknown[];
+        tracking_urls?: unknown;
       };
     };
 
@@ -60,22 +61,30 @@ export async function POST(request: Request): Promise<Response> {
     const status = mapLuluStatus(luluStatus);
     if (!status) return Response.json({ received: true });
 
+    // A rejection, an error at the press, or a cancellation from Lulu's side
+    // all stop a book somebody has paid for. None of them refunds anybody, so
+    // none of them is "canceled" on our side: that status tells the customer
+    // nothing more will be charged and lets the nightly cleanup delete the
+    // print files after ninety days. They are held for a person instead.
+    const stopped = status === "rejected" || status === "canceled";
     const update: Record<string, unknown> = {
-      status: status === "rejected" ? "needs_review" : status,
+      status: stopped ? "needs_review" : status,
       lulu_status: luluStatus,
       lulu_status_message: payload.data?.status?.message ?? null,
     };
 
-    if (payload.data?.tracking_urls?.length) {
-      update.tracking_urls = payload.data.tracking_urls;
+    const trackingUrls = trackingUrlsOf(payload.data);
+    if (trackingUrls.length > 0) {
+      update.tracking_urls = trackingUrls;
     }
 
-    if (status === "rejected") {
-      update.review_reason = `Lulu rejected the job: ${
-        payload.data?.status?.message ?? "no reason given"
-      }`;
+    if (stopped) {
+      update.review_reason =
+        status === "rejected"
+          ? "The printer found a problem with this book. We are looking at it and will be in touch."
+          : "The printer cancelled this book. We are looking at it and will be in touch.";
       console.error(
-        "[ourTailTales] Lulu rejected print job",
+        `[ourTailTales] Lulu ${luluStatus} print job`,
         printJobId,
         payload.data?.status?.message,
       );
@@ -97,25 +106,30 @@ export async function POST(request: Request): Promise<Response> {
 
     // A rejection or a cancellation at the printer stops a paid book, and
     // nothing else looks at these orders again.
-    if (updated && (status === "rejected" || status === "canceled")) {
-      await alertOps(`The printer ${status} an order`, {
+    if (updated && stopped) {
+      await alertOps(`The printer reported ${luluStatus} on a paid order`, {
         order: updated.id,
         printJob: String(printJobId),
         reason: payload.data?.status?.message ?? "no reason given",
+        note: "The order is held. Fix the cause and reprint with POST /api/admin/orders/<id>/reprint, or refund it.",
       });
     }
 
     if (status === "shipped" && updated?.email) {
       // Awaited: a function that has answered may be frozen before an
       // unawaited send leaves.
-      await sendShippingNotificationEmail({
+      const sent = await sendShippingNotificationEmail({
         to: updated.email,
         petName: updated.pet_name ?? "",
         orderId: updated.id,
-        trackingUrl: payload.data?.tracking_urls?.[0] ?? null,
-      }).catch((sendError: unknown) => {
-        console.error("[ourTailTales] Shipping email failed", updated.id, sendError);
+        trackingUrl: trackingUrls[0] ?? null,
       });
+      if (!sent.sent) {
+        await alertOps("A shipped email was not delivered", {
+          order: updated.id,
+          reason: sent.reason,
+        });
+      }
     }
 
     return Response.json({ received: true });

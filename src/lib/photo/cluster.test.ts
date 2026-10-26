@@ -4,6 +4,8 @@ import {
   SEAM_DAYS,
   albumChapterRange,
   chaptersForAlbum,
+  pickCover,
+  pickHero,
   proposeChapters,
   selectRepresentatives,
 } from "@/lib/photo/cluster";
@@ -236,5 +238,44 @@ describe("the chapters that count then produces", () => {
       const span = (chapter.endAt ?? 0) - (chapter.startAt ?? 0);
       expect(span / DAY).toBeLessThan(SEAM_DAYS);
     }
+  });
+});
+
+
+describe("the photograph a chapter opens on", () => {
+  const scored = (id: string, quality: number, dHash = id.padStart(16, "0")): PhotoAsset => ({
+    ...photoAt(START),
+    id,
+    qualityScore: quality,
+    dHash,
+  });
+
+  it("is the sharpest, but never the cover", () => {
+    const photos = [scored("a1", 0.5), scored("b2", 0.9), scored("c3", 0.7)];
+    expect(pickHero(photos)?.id).toBe("b2");
+    expect(pickHero(photos, { avoid: new Set(["b2"]) })?.id).toBe("c3");
+  });
+
+  it("is never the previous chapter's opener or a near copy of it", () => {
+    const previous = scored("prev", 0.9, "ffffffffffffffff");
+    const copy = scored("copy", 0.95, "fffffffffffffffe");
+    const other = scored("other", 0.6, "0000000000000000");
+    expect(pickHero([copy, other], { previous })?.id).toBe("other");
+  });
+
+  it("is still chosen when the chapter holds nothing else", () => {
+    const only = scored("only", 0.5);
+    expect(pickHero([only], { avoid: new Set(["only"]) })?.id).toBe("only");
+  });
+
+  it("is never the book's cover, and the cover the book starts with opens no chapter", () => {
+    const photos = albumOf([8, 8, 8, 8, 8]);
+    const chapters = proposeChapters(photos, 5);
+    const cover = pickCover(photos, chapters);
+    expect(cover).not.toBeNull();
+    expect(chapters.map((chapter) => chapter.heroPhotoId)).not.toContain(cover);
+
+    const avoiding = proposeChapters(photos, 5, { avoid: [chapters[0]!.heroPhotoId] });
+    expect(avoiding[0]!.heroPhotoId).not.toBe(chapters[0]!.heroPhotoId);
   });
 });

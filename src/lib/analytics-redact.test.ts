@@ -76,3 +76,31 @@ describe("redactProperties", () => {
     expect(json).toContain("utm_source=ig");
   });
 });
+
+describe("secrets in arrays and inside text", () => {
+  it("redacts an autocaptured element's href", () => {
+    const properties = {
+      $elements: [{ tag_name: "a", attr__href: "/claim/abc?k=s3cret" }],
+    };
+    redactProperties(properties);
+    expect(properties.$elements[0]?.attr__href).toBe("/claim/abc?k=redacted");
+  });
+
+  it("redacts a link inside a longer string", () => {
+    const properties = {
+      $elements_chain: 'a:attr__href="/book/x?k=s3cret&purchased=true"nth-child="1"',
+    };
+    redactProperties(properties);
+    expect(properties.$elements_chain).not.toContain("s3cret");
+    expect(properties.$elements_chain).toContain("purchased=true");
+  });
+
+  it("redacts the token on a signed file link", () => {
+    const properties = {
+      $external_click_url:
+        "https://x.supabase.co/storage/v1/object/sign/book-previews/drafts/a/clean.pdf?token=eyJabc",
+    };
+    redactProperties(properties);
+    expect(properties.$external_click_url).toContain("token=redacted");
+  });
+});

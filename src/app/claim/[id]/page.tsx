@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { BrandMark } from "@/components/BrandMark";
+import { PaperCard, PaperPage } from "@/components/landing/PaperPage";
 import { ClaimForm } from "@/app/claim/[id]/ClaimForm";
 import { createPathForEmail } from "@/components/auth/auth-flow";
 import { loadDraftPreview } from "@/lib/drafts/preview";
@@ -43,33 +43,31 @@ export default async function ClaimPage({
   const name = draft.petName.trim();
 
   return (
-    <main className="mx-auto w-full max-w-lg flex-1 px-5 pb-16 pt-6 sm:px-8">
-      <BrandMark href="/" size="md" />
-
-      <section className="mt-8 rounded-[1.75rem] border border-page-line bg-white/95 p-6 shadow-[0_24px_70px_-30px_rgb(25_32_58/0.55)] sm:p-8">
-        <p className="text-xs font-semibold tracking-[0.16em] text-periwinkle uppercase">
+    <PaperPage>
+      <PaperCard className="mt-8 p-6 sm:p-8">
+        <p className="ott-eyebrow">
           Your book
         </p>
-        <h1 className="mt-1.5 font-display text-3xl font-bold text-page-ink">
+        <h1 className="mt-1.5 text-balance font-display text-3xl font-bold text-ink">
           {name ? `${possessive(name)} whole story` : "Your pet’s whole story"}
         </h1>
-        <p className="mt-2.5 text-sm leading-6 text-page-ink-soft">
+        <p className="mt-2.5 text-pretty text-base leading-7 text-ink-soft">
           {draft.chapterCount
             ? `All ${draft.chapterCount} chapters, and every page between them.`
             : "Every chapter, and every page between them."}{" "}
-          Pick a password and it opens. Then you can change any of it.
+          Pick a password and every page opens. To change it, open it on the device you made it on.
         </p>
 
         {signedIn ? (
           <div className="mt-6 space-y-3">
-            <p className="text-sm text-page-ink-soft">
+            <p className="text-sm text-ink-soft">
               You are signed in.
             </p>
             <Link
               // The album in this browser is filed under the address the book
               // was made with. Without it the editor opens an empty book.
               href={createPathForEmail(knownEmail)}
-              className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-periwinkle px-6 text-base font-semibold text-white shadow-lift hover:bg-periwinkle-deep"
+              className="ott-btn w-full"
             >
               Open your book
             </Link>
@@ -82,20 +80,20 @@ export default async function ClaimPage({
         )}
 
         {draft.pdfUrl ? (
-          <p className="mt-6 border-t border-page-line pt-5 text-xs text-page-ink-faint">
+          <p className="mt-6 border-t border-dashed border-line pt-5 text-sm text-ink-faint">
             <a
               href={draft.pdfUrl}
               target="_blank"
               rel="noreferrer"
-              className="underline underline-offset-4 hover:text-periwinkle-deep"
+              className="underline underline-offset-4 hover:text-rose-deep"
             >
               Read the free pages again
             </a>{" "}
             without making an account.
           </p>
         ) : null}
-      </section>
-    </main>
+      </PaperCard>
+    </PaperPage>
   );
 }
 

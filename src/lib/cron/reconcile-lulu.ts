@@ -1,19 +1,35 @@
+import type Stripe from "stripe";
+
+import { grantDigitalAccess } from "@/lib/drafts/grant-digital";
+import { fulfillPaidIntent } from "@/lib/order/fulfill-payment";
 import { markNeedsReview } from "@/lib/order/submit-print";
 import {
   fetchPrintJob,
   findPrintJobByExternalId,
   isMissingPrintJobError,
   mapLuluStatus,
+  trackingUrlsOf,
 } from "@/lib/lulu/client";
 import { sendShippingNotificationEmail } from "@/lib/email/send";
 import { alertOps } from "@/lib/ops/alert";
+import { stripeClient } from "@/lib/stripe";
+import { isMissingColumnError } from "@/lib/supabase/missing-column";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
- * Reconcile open print jobs when Lulu webhooks are missed or disabled.
+ * Reconcile payments and print jobs whose webhooks were missed.
  *
- * Polls Lulu for orders still in submitted/production (or paid without a job
- * id — looks up by external_id first, never auto-resubmits).
+ * Two kinds of thing are put right here, in this order:
+ *
+ * 1. Payments Stripe took that we never heard about. Both products were
+ *    fulfilled only by Stripe's webhook, so a missed one (a wrong signing
+ *    secret, an endpoint missing the event, Deployment Protection in front of
+ *    it, every retry failing) left a customer charged with nothing delivered,
+ *    and the nightly cleanup later deleted the files the book was made from.
+ *    These run first, before any cleanup, for that reason.
+ * 2. Print jobs: orders still paid, submitted or in production are asked
+ *    about at Lulu (a paid order without a job id is looked up by its
+ *    external id first, and never resubmitted automatically).
  */
 
 const OPEN_STATUSES = ["paid", "submitted", "production"] as const;
@@ -33,19 +49,67 @@ const ARCHIVE_STALL_DAYS = 10;
 const SIDE_PASS_LIMIT = 5;
 
 /**
+ * A paid order with no print job is only stuck once its own webhook has had
+ * time to finish. Without this, an order paid seconds before the run was
+ * flagged and alerted on while it was being submitted.
+ */
+const PAID_GRACE_MS = 15 * 60 * 1000;
+
+/** A job Lulu could not charge for sits in UNPAID. Longer than this is a problem. */
+const UNPAID_ALERT_MS = 12 * 60 * 60 * 1000;
+
+/** How far back unconfirmed payments are looked for. Stripe retries for three days. */
+const PAYMENT_LOOKBACK_MS = 4 * 24 * 60 * 60 * 1000;
+
+/** The same, for paid Checkout sessions: digital purchases. */
+const SESSION_LOOKBACK_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** Default time budget when no deadline is given (a manual run). */
+const DEFAULT_BUDGET_MS = 40_000;
+
+/**
  * Extracted from the route handler so the daily dispatcher can call it
  * directly, without a second HTTP hop or a second cold start.
+ *
+ * Runs to `deadline` (epoch ms) and stops starting new work after it. The
+ * daily dispatcher only checked its budget between jobs, so a reconcile that
+ * ran long was killed mid-way at the function's limit and took every job
+ * after it down too.
  */
-export async function reconcileLulu(): Promise<Record<string, unknown>> {
+export async function reconcileLulu(
+  options: { deadline?: number } = {},
+): Promise<Record<string, unknown>> {
+  const deadline = options.deadline ?? Date.now() + DEFAULT_BUDGET_MS;
+  const outOfTime = (): boolean => Date.now() > deadline;
   const supabase = supabaseAdmin();
-  const { data: orders, error } = await supabase
+
+  const recoveredHardcover = await sweepUnconfirmedHardcoverPayments(supabase, outOfTime);
+  const recoveredDigital = outOfTime() ? 0 : await sweepUnconfirmedDigitalPayments(outOfTime);
+
+  // Oldest check first, so every open order gets its turn across nights.
+  let rotation = true;
+  let { data: orders, error } = await supabase
     .from("orders")
     .select(
-      "id, status, email, pet_name, lulu_print_job_id, review_reason, fulfillment_stage, selected_video_count",
+      "id, status, email, pet_name, lulu_print_job_id, lulu_status, review_reason, fulfillment_stage, selected_video_count, paid_at, submitted_at",
     )
     .in("status", [...OPEN_STATUSES])
-    .order("created_at", { ascending: true })
+    .order("lulu_checked_at", { ascending: true, nullsFirst: true })
     .limit(50);
+  if (isMissingColumnError(error, "lulu_checked_at")) {
+    console.error(
+      "[ourTailTales] orders.lulu_checked_at is missing; apply supabase/migrations/20261026090000_order_reconcile_rotation.sql",
+    );
+    rotation = false;
+    ({ data: orders, error } = await supabase
+      .from("orders")
+      .select(
+        "id, status, email, pet_name, lulu_print_job_id, lulu_status, review_reason, fulfillment_stage, selected_video_count, paid_at, submitted_at",
+      )
+      .in("status", [...OPEN_STATUSES])
+      .order("created_at", { ascending: true })
+      .limit(50));
+  }
 
   if (error) throw new Error(error.message);
 
@@ -53,8 +117,23 @@ export async function reconcileLulu(): Promise<Record<string, unknown>> {
   let updated = 0;
   let needsReview = 0;
 
+  let unpaidAtPrinter = 0;
+
   for (const order of orders ?? []) {
+    if (outOfTime()) break;
     checked += 1;
+    if (rotation) {
+      // Before the work, so an order that fails every night still moves to
+      // the back of the queue instead of being first again tomorrow.
+      await supabase
+        .from("orders")
+        .update({ lulu_checked_at: new Date().toISOString() })
+        .eq("id", order.id)
+        .then(
+          () => undefined,
+          () => undefined,
+        );
+    }
 
     try {
       // What the row said when it was read, kept in step with the one write
@@ -87,6 +166,10 @@ export async function reconcileLulu(): Promise<Record<string, unknown>> {
           knownStatus = "submitted";
           updated += 1;
         } else if (order.status === "paid") {
+          // Still within its own webhook's reach: leave it to finish.
+          const paidAt = order.paid_at ? Date.parse(order.paid_at) : 0;
+          if (Date.now() - paidAt < PAID_GRACE_MS) continue;
+
           const awaitingArchive =
             Number(order.selected_video_count ?? 0) > 0 &&
             ["pending_archive", "archiving", "preparing_print"].includes(
@@ -129,21 +212,42 @@ export async function reconcileLulu(): Promise<Record<string, unknown>> {
       const mapped = mapLuluStatus(luluStatus);
       if (!mapped) continue;
 
-      const nextStatus = mapped === "rejected" ? "needs_review" : mapped;
+      // Lulu could not take payment for the job (the card on file failed or
+      // there is none). Nothing prints until somebody pays, and nothing else
+      // says so.
+      if (luluStatus === "UNPAID") {
+        const since = order.submitted_at ? Date.parse(order.submitted_at) : 0;
+        if (Date.now() - since > UNPAID_ALERT_MS) {
+          unpaidAtPrinter += 1;
+          await alertOps("A print job is waiting for payment at Lulu", {
+            order: order.id,
+            printJob: String(printJob.id),
+            note: "Lulu could not charge the card on file. Pay the job in the Lulu developer portal, or fix the card.",
+          });
+        }
+      }
+
+      // As in the printer's webhook: a rejection, an error at the press or a
+      // cancellation from Lulu's side all stop a book that has been paid for,
+      // and none of them refunds anybody, so each is a hold for a person.
+      const stopped = mapped === "rejected" || mapped === "canceled";
+      const nextStatus = stopped ? "needs_review" : mapped;
       const update: Record<string, unknown> = {
         status: nextStatus,
         lulu_status: luluStatus,
         lulu_status_message: printJob.status?.message ?? null,
       };
 
-      if (printJob.tracking_urls?.length) {
-        update.tracking_urls = printJob.tracking_urls;
+      const trackingUrls = trackingUrlsOf(printJob);
+      if (trackingUrls.length > 0) {
+        update.tracking_urls = trackingUrls;
       }
 
-      if (mapped === "rejected") {
-        update.review_reason = `Lulu rejected the job: ${
-          printJob.status?.message ?? "no reason given"
-        }`;
+      if (stopped) {
+        update.review_reason =
+          mapped === "rejected"
+            ? "The printer found a problem with this book. We are looking at it and will be in touch."
+            : "The printer cancelled this book. We are looking at it and will be in touch.";
       }
 
       // Conditional on the status read above. The printer's webhook may have
@@ -161,16 +265,17 @@ export async function reconcileLulu(): Promise<Record<string, unknown>> {
       if (!applied || applied.length === 0) continue;
       if (nextStatus !== order.status) updated += 1;
 
-      if (mapped === "rejected") {
+      if (stopped) {
         console.error(
-          "[ourTailTales] Reconcile: Lulu rejected",
+          `[ourTailTales] Reconcile: Lulu ${luluStatus}`,
           order.id,
           printJob.status?.message,
         );
         needsReview += 1;
-        await alertOps("The printer rejected an order", {
+        await alertOps(`The printer reported ${luluStatus} on a paid order`, {
           order: order.id,
           reason: printJob.status?.message ?? "no reason given",
+          note: "The order is held. Fix the cause and reprint with POST /api/admin/orders/<id>/reprint, or refund it.",
         });
       }
 
@@ -180,14 +285,18 @@ export async function reconcileLulu(): Promise<Record<string, unknown>> {
       // moved the row, which is what makes it fire once: the webhook's own
       // update is conditional the same way, so only one of the two can win.
       if (nextStatus === "shipped" && order.email) {
-        await sendShippingNotificationEmail({
+        const sent = await sendShippingNotificationEmail({
           to: order.email,
           petName: order.pet_name ?? "",
           orderId: order.id,
-          trackingUrl: printJob.tracking_urls?.[0] ?? null,
-        }).catch((sendError: unknown) => {
-          console.error("[ourTailTales] Shipping email failed", order.id, sendError);
+          trackingUrl: trackingUrls[0] ?? null,
         });
+        if (!sent.sent) {
+          await alertOps("A shipped email was not delivered", {
+            order: order.id,
+            reason: sent.reason,
+          });
+        }
       }
     } catch (jobError) {
       console.error(
@@ -218,10 +327,107 @@ export async function reconcileLulu(): Promise<Record<string, unknown>> {
     }
   }
 
-  const adopted = await adoptLostJobs(supabase);
-  const stalled = await flagStalledArchives(supabase);
+  const adopted = outOfTime() ? 0 : await adoptLostJobs(supabase);
+  const stalled = outOfTime() ? 0 : await flagStalledArchives(supabase);
 
-  return { checked, updated, needsReview, adopted, stalled };
+  return {
+    recoveredHardcover,
+    recoveredDigital,
+    checked,
+    updated,
+    needsReview,
+    unpaidAtPrinter,
+    adopted,
+    stalled,
+    outOfTime: outOfTime(),
+  };
+}
+
+/**
+ * Hardcover payments Stripe took that never reached us.
+ *
+ * An order moves out of `pending_payment` only when its payment's webhook
+ * arrives. Each unpaid order that has a PaymentIntent is asked about at
+ * Stripe, and one that has succeeded is fulfilled exactly as the webhook
+ * would have done it: the claim on `pending_payment` means a webhook landing
+ * at the same moment cannot fulfil it twice.
+ */
+async function sweepUnconfirmedHardcoverPayments(
+  supabase: ReturnType<typeof supabaseAdmin>,
+  outOfTime: () => boolean,
+): Promise<number> {
+  const since = new Date(Date.now() - PAYMENT_LOOKBACK_MS).toISOString();
+  const { data: unpaid, error } = await supabase
+    .from("orders")
+    .select("id, stripe_payment_intent_id")
+    .eq("status", "pending_payment")
+    .not("stripe_payment_intent_id", "is", null)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(25);
+  if (error) {
+    console.error("[ourTailTales] Could not look for unconfirmed payments", error);
+    return 0;
+  }
+
+  let recovered = 0;
+  for (const order of unpaid ?? []) {
+    if (outOfTime()) break;
+    try {
+      const intent = await stripeClient().paymentIntents.retrieve(
+        order.stripe_payment_intent_id as string,
+      );
+      if (intent.status !== "succeeded") continue;
+      await fulfillPaidIntent(intent);
+      recovered += 1;
+      await alertOps("Fulfilled a paid order whose payment webhook never arrived", {
+        order: order.id,
+        paymentIntent: intent.id,
+        note: "Check the Stripe webhook endpoint: its secret, its events, and that nothing blocks it.",
+      });
+    } catch (sweepError) {
+      console.error("[ourTailTales] Could not recover a payment", order.id, sweepError);
+    }
+  }
+  return recovered;
+}
+
+/**
+ * Paid PDF checkouts that never released the PDF.
+ *
+ * Every Checkout session this shop opens is a PDF purchase. Each paid one
+ * from the last couple of days is handed to `grantDigitalAccess`, which is a
+ * no-op for one already released, so only a purchase whose webhook was missed
+ * (and whose buyer never came back to the book page) is changed here.
+ */
+async function sweepUnconfirmedDigitalPayments(outOfTime: () => boolean): Promise<number> {
+  let recovered = 0;
+  try {
+    const created = { gte: Math.floor((Date.now() - SESSION_LOOKBACK_MS) / 1000) };
+    for await (const session of stripeClient().checkout.sessions.list({
+      created,
+      status: "complete",
+      limit: 100,
+    }) as AsyncIterable<Stripe.Checkout.Session>) {
+      if (outOfTime()) break;
+      if (session.payment_status !== "paid" || !session.metadata?.draftId) continue;
+      try {
+        if ((await grantDigitalAccess(session)) === "granted") {
+          recovered += 1;
+          await alertOps("Released a paid PDF whose webhook never arrived", {
+            draft: session.metadata.draftId,
+            session: session.id,
+            note: "Check the Stripe webhook endpoint: its secret, its events, and that nothing blocks it.",
+          });
+        }
+      } catch (grantError) {
+        console.error("[ourTailTales] Could not recover a PDF purchase", session.id, grantError);
+      }
+    }
+  } catch (listError) {
+    console.error("[ourTailTales] Could not list recent PDF checkouts", listError);
+  }
+  return recovered;
 }
 
 /**

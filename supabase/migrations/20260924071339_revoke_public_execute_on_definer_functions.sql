@@ -23,5 +23,21 @@
 revoke execute on function public.rate_limit_hit(text, integer, integer)
   from public;
 
-revoke execute on function public.rls_auto_enable()
-  from public, anon, authenticated;
+-- rls_auto_enable is created by the Supabase platform on the live project,
+-- not by any migration here, so on a fresh database (`supabase db reset`, a
+-- branch, a new environment) it does not exist and an unconditional revoke
+-- stopped every migration after this one from running. Revoked only where it
+-- exists; on the live project, where this has already run, the effect is
+-- the same.
+do $$
+begin
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'rls_auto_enable'
+  ) then
+    execute 'revoke execute on function public.rls_auto_enable() from public, anon, authenticated';
+  end if;
+end
+$$;
