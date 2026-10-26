@@ -908,3 +908,17 @@ describe("a line for each photograph of a pair", () => {
     }
   });
 });
+
+describe("word wrap", () => {
+  it("never leaves one word alone on a paragraph's last line", async () => {
+    const { wrap } = await import("./text");
+    const text =
+      "Midsummer meant endless miles from the passenger seat and long walks through tall grass. Biscuit claimed every dashboard view and open field across the county, turning ordinary drives into the main event of the season.";
+    for (const width of [200, 240, 280, 320, 360]) {
+      const lines = wrap(text, "serif", 9, width);
+      expect(lines.length).toBeGreaterThan(1);
+      expect(lines.at(-1)).toContain(" ");
+      expect(lines.join(" ")).toBe(text);
+    }
+  });
+});

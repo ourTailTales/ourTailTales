@@ -95,7 +95,31 @@ export function wrap(
     }
   }
   if (current) lines.push(current);
-  return lines;
+  return withoutWidow(lines, font, size, maxWidth, tracking);
+}
+
+/**
+ * A paragraph never ends on one word alone ("…the main event of the /
+ * season."): the line above gives it a companion when it can spare one and
+ * the pair still fits. The number of lines never changes.
+ */
+function withoutWidow(
+  lines: string[],
+  font: FontRole,
+  size: number,
+  maxWidth: number,
+  tracking: number,
+): string[] {
+  if (lines.length < 2) return lines;
+  const last = lines[lines.length - 1]!;
+  const above = lines[lines.length - 2]!;
+  if (last.includes(" ")) return lines;
+  const words = above.split(" ");
+  if (words.length < 3) return lines;
+  const moved = words.pop()!;
+  const joined = `${moved} ${last}`;
+  if (measure(joined, font, size, tracking) > maxWidth) return lines;
+  return [...lines.slice(0, -2), words.join(" "), joined];
 }
 
 /** The same words with the spaces taken out: what two layouts of one text must agree on. */
