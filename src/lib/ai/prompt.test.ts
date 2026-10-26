@@ -950,3 +950,21 @@ describe("isFillerCaption", () => {
     expect(isFillerCaption("Ready for a ride in the cruiser")).toBe(false);
   });
 });
+
+
+describe("the phrases one book kept reaching for", () => {
+  it("are named, wherever in the introduction they are", () => {
+    expect(wornPhrases("Pepper spent these months on the lawn.")).toEqual(["spent these months"]);
+    expect(wornPhrases("Snow, then more snow, kept close to whoever happened to be outside.")).toEqual([
+      "whoever happened to be",
+    ]);
+    expect(wornPhrases("Snow fell. Between visitors and snowstorms, there was always someone.")).toEqual([
+      ". Between visitors and snowstorms,",
+    ]);
+    expect(wornPhrases("The months moved from cold weather to green lawns.")).toEqual(["The months moved from"]);
+  });
+
+  it("leave an introduction that has none of them alone", () => {
+    expect(wornPhrases("Party hats in October, a police car in December, and snow to the ears.")).toEqual([]);
+  });
+});

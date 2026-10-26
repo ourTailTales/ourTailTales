@@ -1409,13 +1409,29 @@ export function withOpener(
   const picked = opener ? body[opener - 1] : undefined;
   if (!picked || picked === chapter.heroPhotoId || picked === context.cover) return keep;
   if (context.others.some((other) => other.id !== chapter.id && other.heroPhotoId === picked)) return keep;
+  // Out of the pages, and out of the set its page's line was written about,
+  // or that line would no longer hold most of its page and be dropped.
   const without = (plan ?? [])
-    .map((page) => ({ ...page, photos: page.photos.filter((id) => id !== picked) }))
+    .map((page) => ({
+      ...page,
+      photos: page.photos.filter((id) => id !== picked),
+      ...(page.captionFor ? { captionFor: page.captionFor.filter((id) => id !== picked) } : {}),
+    }))
     .filter((page) => page.photos.length > 0);
   const newBody = chapter.photoIds.filter((id) => id !== picked);
+  const reconciled = reconcilePlan(without, newBody, context.facts);
+  if (!reconciled) return keep;
+  // The old opener joins the page it falls beside, and that page keeps its
+  // line: anchored to the photographs it was written about alone, it would
+  // no longer hold most of a page of two and was dropped.
+  const old = chapter.heroPhotoId;
   return {
     heroPhotoId: picked,
-    pagePlan: reconcilePlan(without, newBody, context.facts) ?? plan,
+    pagePlan: reconciled.map((page) =>
+      old && page.caption && page.photos.includes(old) && !page.captionFor?.includes(old)
+        ? { ...page, captionFor: [...(page.captionFor ?? page.photos.filter((id) => id !== old)), old] }
+        : page,
+    ),
   };
 }
 
@@ -1462,7 +1478,11 @@ function reopenAround(chapters: Chapter[], coverId: string, photos: PhotoAsset[]
     );
     if (!hero || hero.id === coverId) return chapter;
     const plan = (chapter.pagePlan ?? [])
-      .map((page) => ({ ...page, photos: page.photos.filter((id) => id !== hero.id) }))
+      .map((page) => ({
+        ...page,
+        photos: page.photos.filter((id) => id !== hero.id),
+        ...(page.captionFor ? { captionFor: page.captionFor.filter((id) => id !== hero.id) } : {}),
+      }))
       .filter((page) => page.photos.length > 0);
     return {
       ...chapter,

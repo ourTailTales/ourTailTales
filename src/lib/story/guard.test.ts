@@ -959,3 +959,13 @@ describe("a caption that would fit any page of any book", () => {
     }
   });
 });
+
+
+describe("titles that start on the same word", () => {
+  it("are asked for once more", () => {
+    const book = { chapters: [{ n: 1, dates: "x", photos: 5, title: "Always in the Middle" }, { n: 2, dates: "y", photos: 5 }] };
+    const second = { ...chapter, chapterNumber: 2, book };
+    expect(checkDraft(draftOf({ title: "Always Down the Hall" }), second).titleShapeEcho).toBe("Always in the Middle");
+    expect(checkDraft(draftOf({ title: "The Middle of Things" }), second).titleShapeEcho).toBeNull();
+  });
+});

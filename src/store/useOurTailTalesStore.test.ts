@@ -601,3 +601,23 @@ describe("the photograph a chapter opens on", () => {
     expect(state.chapters.map((chapter) => chapter.heroPhotoId)).not.toContain(state.meta.coverPhotoId);
   });
 });
+
+
+describe("a new opener", () => {
+  it("costs no page its line: not the page it leaves, nor the page the old opener joins", () => {
+    const photos = outings();
+    const chapters = proposeChapters(photos, 5);
+    const chapter = chapters[0]!;
+    const body = chapterBodyIds(chapter);
+    useOurTailTalesStore.setState({ photos, chapters, meta: { ...useOurTailTalesStore.getState().meta, coverPhotoId: null } });
+    const pages = [];
+    for (let at = 0; at < body.length; at += 2) {
+      pages.push({ photos: [at + 1, at + 2].filter((n) => n <= body.length), caption: `Line ${at}` });
+    }
+    useOurTailTalesStore.getState().applyChapterStory(chapter.id, { title: "T", dateLabel: "", blurb: "", pages, opener: 2 });
+    const state = useOurTailTalesStore.getState();
+    const printed = state.pages.filter((page) => page.chapterId === chapter.id && page.kind === "photos");
+    expect(state.chapters[0]!.heroPhotoId).toBe(body[1]);
+    expect(printed.every((page) => Boolean(page.caption))).toBe(true);
+  });
+});

@@ -537,12 +537,17 @@ export function splitWeeksApart(
     const left = parts[best - 1]!;
     const right = parts[best]!;
     const photos = [...left.page.photos, ...right.page.photos];
+    // The page's line comes back with its photographs, anchored to all of
+    // them: anchored to the first part alone, it no longer held most of the
+    // page and was dropped, and a chapter that had a line on every page
+    // printed five pages of dates.
+    const original = plan[left.from]!;
     parts.splice(best - 1, 2, {
       from: left.from,
       joinable: left.joinable,
       page: {
-        ...left.page,
         photos,
+        ...withCaption({ caption: original.caption, spotlight: original.spotlight }, photos),
         ...notesOn([...(left.page.notes ?? []), ...(right.page.notes ?? [])], photos),
       },
     });

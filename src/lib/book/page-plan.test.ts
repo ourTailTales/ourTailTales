@@ -622,3 +622,27 @@ describe("photographs weeks apart on one page", () => {
     expect(photosOf(pages)).toEqual([["a", "b"], ["c"], ["d"]]);
   });
 });
+
+
+describe("a weeks-apart page given back because the chapter is full", () => {
+  it("keeps its line, anchored to all of its photographs", () => {
+    const DAY_MS = 86_400_000;
+    const facts = new Map<string, PlannablePhoto>();
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES; page += 1) {
+      const a = { id: `p${page}a`, capturedAt: Date.UTC(2010, 0, 1) + page * 100 * DAY_MS, lat: 38.9, lng: -77 };
+      const b = { ...a, id: `p${page}b`, capturedAt: a.capturedAt + 20 * DAY_MS };
+      facts.set(a.id, a);
+      facts.set(b.id, b);
+      plan.push({ photos: [a.id, b.id], caption: `Line ${page}`, captionFor: [a.id, b.id] });
+    }
+    const pages = splitWeeksApart(plan, facts);
+    expect(pages).toHaveLength(MAX_PHOTO_PAGES);
+    for (const page of pages) {
+      expect(page.caption).toBeTruthy();
+      expect(captionBelongsOn(page)).toBe(true);
+    }
+    // And all the way through to the printed pages.
+    expect(fitPlanToPages(pages).pages.every((page) => page.caption)).toBe(true);
+  });
+});

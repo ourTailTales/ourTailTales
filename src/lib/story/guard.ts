@@ -343,12 +343,20 @@ type CheckedChapter = Partial<
  * the outline with an opening; this one's own entry never is.
  */
 export function echoedTitleShape(title: string, chapter: CheckedChapter): string | null {
-  if (!/\band\b/i.test(title)) return null;
+  const first = leadWord(title);
   for (const entry of chapter.book?.chapters ?? []) {
     if (entry.n === chapter.chapterNumber || !entry.title) continue;
-    if (/\band\b/i.test(entry.title)) return entry.title;
+    // Both "this and that"; or both starting on the same word ("Always in the
+    // Middle", "Always Down the Hall").
+    if (/\band\b/i.test(title) && /\band\b/i.test(entry.title)) return entry.title;
+    if (first && first === leadWord(entry.title)) return entry.title;
   }
   return null;
+}
+
+/** A title's first word, past "the" and "a": the word a run of titles is heard to share. */
+function leadWord(title: string): string | undefined {
+  return wordsOf(title).find((word) => !["the", "a", "an"].includes(word));
 }
 
 /** Titles, angles and introductions of the other chapters already written, from the outline. */

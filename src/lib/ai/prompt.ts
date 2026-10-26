@@ -735,7 +735,7 @@ const FLAT_PHRASES = [
  */
 const SEASON_CYCLE = [
   /\b(gave|giving|gives|give) way to\b/i,
-  /\b(the )?(months|seasons|weeks|year) (rolled|drifted|slipped|turned|shifted|passed|moved|went) (on|past|by|over)\b/i,
+  /\b(the )?(months|seasons|weeks|year) (rolled|drifted|slipped|turned|shifted|passed|moved|went) (on|past|by|over|from)\b/i,
   /\bas the (months|seasons|weeks|year) (turned|changed|shifted|passed|went on|moved on|rolled on)\b/i,
   /\b(spring|summer|autumn|fall|winter)\s+(turned|shifted|faded|melted|slid|moved|gave way)\b/i,
   /\bfrom (deep |cold |long |early |late )?(spring|summer|autumn|fall|winter)\b[^.!?]{0,40}\b(in)?to (spring|summer|autumn|fall|winter)\b/i,
@@ -750,6 +750,13 @@ const STOCK_FILLER = [
   /\b(took|take|takes|taking) [^.!?]{0,30}\bin (their |her |his )?stride\b/i,
   /\bsteady (stream|rhythm|routine)\b/i,
   /\bthe routine stayed the same\b/i,
+  // The next round of the same: four chapters of one book opened "Pepper
+  // spent these months…", three kept close "to whoever happened to be"
+  // somewhere, and four began a sentence "Between X and Y,".
+  /\bspent (these|those|the) (months|years|weeks|days)\b/i,
+  /\bwhoever happened to be\b/i,
+  /\bquiet moments?\b/i,
+  /(?:^|[.!?]\s+)between [^,.]{3,50} and [^,.]{3,50},/i,
 ];
 
 /**
