@@ -422,8 +422,8 @@ export function planFromIndexes(
       pages.push({
         photos,
         ...withCaption({ ...group, spotlight: photos.some((id) => shown.has(id)) }, photos),
-        ...(note && photos.length === 2
-          ? { notes: [{ photo: photos[1]!, text: note.slice(0, MAX_PHOTO_NOTE_LENGTH) }] }
+        ...(note && photos.length === 2 && note.length <= MAX_PHOTO_NOTE_LENGTH
+          ? { notes: [{ photo: photos[1]!, text: note }] }
           : {}),
       });
     }
@@ -632,12 +632,14 @@ function withCaption(
   photos: readonly string[],
 ): Pick<PlannedPage, "caption" | "captionFor" | "spotlight"> {
   const text = page.caption?.trim();
-  if (!text) return {};
+  // Longer than a caption is a paragraph: left off whole rather than cut off
+  // mid-word, and the page prints its date, as a page with no line does.
+  if (!text || text.length > MAX_CAPTION_LENGTH) return {};
   // Plans saved before the set was kept anchor on the page as it was stored,
   // which is the same thing one version of the book ago.
   const written = page.captionFor?.length ? page.captionFor : photos;
   return {
-    caption: text.slice(0, MAX_CAPTION_LENGTH),
+    caption: text,
     captionFor: [...written],
     // Only ever alongside the line it exists to get printed, so a page can
     // never ask for room for words it does not have.

@@ -1348,7 +1348,7 @@ export function Funnel({
     [],
   );
 
-  /** The same question, about pages the owner rearranged by hand. */
+  /** The same question, about pages the owner rearranged by hand or words that do not fit. */
   const askAboutEditedPages = useCallback(
     (findings: LayoutFinding[]): Promise<"continue" | "back"> =>
       new Promise((resolve) => {
@@ -1398,9 +1398,10 @@ export function Funnel({
         );
       }
 
-      // Pages the owner rearranged by hand, looked at again through the same
-      // layer that prints them, before the minute-long render: words moved
-      // over a photograph, a sticker over words. Theirs to decide.
+      // Every page looked at again through the same layer that prints it,
+      // before the minute-long render: on pages the owner rearranged by hand,
+      // words moved over a photograph or a sticker over words; on any page,
+      // words too long to fit, which would print cut short. Theirs to decide.
       const edited = editedLayoutFindings({
         meta: state.meta,
         chapters: state.chapters,

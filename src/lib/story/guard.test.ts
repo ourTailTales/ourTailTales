@@ -21,8 +21,11 @@ import {
   tidyDateLabel,
   tidyTitle,
   trimWorn,
+  withinLength,
   withoutWornSentences,
 } from "@/lib/story/guard";
+import { MAX_CAPTION_LENGTH } from "@/lib/book/page-plan";
+import { MAX_BLURB_LENGTH, MAX_TITLE_LENGTH } from "@/lib/story/limits";
 import * as lines from "@/lib/story/lines";
 import { withoutUsedCaptions } from "@/lib/story/lines";
 import type { StoryDraft, StoryRequest } from "@/types/story";
@@ -1079,5 +1082,65 @@ describe("titles that start on the same word", () => {
     const second = { ...chapter, chapterNumber: 2, book };
     expect(checkDraft(draftOf({ title: "Always Down the Hall" }), second).titleShapeEcho).toBe("Always in the Middle");
     expect(checkDraft(draftOf({ title: "The Middle of Things" }), second).titleShapeEcho).toBeNull();
+  });
+});
+
+describe("words longer than a page holds", () => {
+  // Three sentences, 46 words, past what every theme's opener holds whole.
+  const LONG =
+    "Thunderstorms rattled the windows through midsummer, so Biscuit supervised every delivery and patrolled the hedges twice daily. Afternoons belonged to riverbanks and picnics, and evenings ended with muddy paws and enormous yawns beside everybody. The sprinklers, the neighbours and the delivery vans were all inspected again before bed.";
+  const ONE_SENTENCE =
+    "Thunderstorms rattled the windows through midsummer while Biscuit supervised every delivery, inspected the sprinklers, patrolled the hedges twice daily, investigated the riverbanks, approved the picnics, and ended every single evening with muddy paws, enormous yawns and extremely important naps beside absolutely everybody in the whole household.";
+
+  it("keeps an introduction within the limit as written", () => {
+    expect(withinLength(draftOf().blurb)).toBe(draftOf().blurb);
+  });
+
+  it("takes the last sentence off an introduction too long for the page, without asking again", async () => {
+    expect(LONG.length).toBeGreaterThan(MAX_BLURB_LENGTH);
+    const generateStory = vi.fn().mockResolvedValue(draftOf({ blurb: LONG }));
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(1);
+    expect(draft.blurb.length).toBeLessThanOrEqual(MAX_BLURB_LENGTH);
+    expect(LONG.startsWith(draft.blurb)).toBe(true);
+    expect(draft.blurb.endsWith("beside everybody.")).toBe(true);
+  });
+
+  it("asks once more, saying why, when no sentence can go", async () => {
+    expect(ONE_SENTENCE.length).toBeGreaterThan(MAX_BLURB_LENGTH);
+    expect(withinLength(ONE_SENTENCE)).toBeNull();
+    const generateStory = vi.fn().mockResolvedValueOnce(draftOf({ blurb: ONE_SENTENCE })).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2].tooLong).toBe(true);
+    expect(draft.blurb).toBe(draftOf().blurb);
+  });
+
+  it("keeps the longer one rather than nothing when asked twice", async () => {
+    const generateStory = vi.fn().mockResolvedValue(draftOf({ blurb: ONE_SENTENCE }));
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(draft.blurb).toBe(ONE_SENTENCE);
+  });
+
+  it("asks once more for a title longer than the openers hold", async () => {
+    const title = "Thunderstorms, Sprinklers and Extraordinarily Muddy Footpaths";
+    expect(title.length).toBeGreaterThan(MAX_TITLE_LENGTH);
+    expect(checkDraft(draftOf({ title }), chapter).tooLong).toBe(true);
+    expect(checkDraft(draftOf(), chapter).tooLong).toBe(false);
+    const generateStory = vi.fn().mockResolvedValueOnce(draftOf({ title })).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(draft.title).toBe("Mud Up to the Elbows");
+  });
+});
+
+describe("a caption longer than a caption holds", () => {
+  it("is dropped whole, never printed cut short", () => {
+    const long = "Investigating the neighbourhood sprinklers before breakfast, thoroughly soaked and extraordinarily pleased about it all, again";
+    expect(long.length).toBeGreaterThan(MAX_CAPTION_LENGTH);
+    const check = checkDraft(draftOf({}, [long, "Asleep by the door"]), chapter);
+    expect(check.droppedCaptions).toBe(1);
+    expect(check.draft.pages?.map((page) => page.caption)).toEqual([undefined, "Asleep by the door"]);
   });
 });

@@ -231,8 +231,9 @@ function gardenOpener(page: BookPage, context: DesignContext, setting: Setting):
   ]);
   sheet.text(head.block);
   sheet.design.under.push(ornament(ORN.swash, { cx: 0.5, cy: head.bottom + 0.022, size: 0.2 }, style));
+  // Up to five lines: the longest introduction the book writes, whole.
   const blurb = stack(head.bottom + 0.045, 0.19, 0.62, [
-    { text: chapter.blurb, font: style.fonts.bodyItalic, size: 11.5, leading: 17, color: style.colors.ink, align: "center", maxLines: 3 },
+    { text: chapter.blurb, font: style.fonts.bodyItalic, size: 11.5, leading: 17, color: style.colors.ink, align: "center", maxLines: 5 },
   ]);
   sheet.text(blurb.block);
 
@@ -240,7 +241,9 @@ function gardenOpener(page: BookPage, context: DesignContext, setting: Setting):
   // is not one opener twelve times.
   const mirror = chapter.index % 2 === 1;
   const X = (x: number): number => (mirror ? 1 - x : x);
-  const r = 0.17;
+  // A long introduction pushes the photograph down, and a little smaller
+  // where it must, so its wreath still ends above the foot of the page.
+  const r = Math.min(0.17, Math.max(0.14, (0.905 - blurb.bottom - 0.06) / 2.2));
   // The wreath reaches further than the photograph (the seaside one's
   // shells furthest of all), so the pair steps down until the ring clears
   // the blurb rather than tucking a shell under its last line.
@@ -249,7 +252,7 @@ function gardenOpener(page: BookPage, context: DesignContext, setting: Setting):
   const words = textPolygon(blurb.block);
   let cy = Math.max(0.6, blurb.bottom + 0.06 + r);
   while (
-    cy < 0.7 &&
+    cy < 0.76 &&
     words &&
     polygonsTouch(ornamentPolygon(ornament(wreathArt, { cx: X(0.45), cy, size: wreathSize, flip: mirror }, style)), words, 0.004)
   ) {

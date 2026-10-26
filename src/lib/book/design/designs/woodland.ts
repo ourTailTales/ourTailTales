@@ -1,4 +1,5 @@
-import { fromPt, heroOf, lineAt, toPt } from "@/lib/book/design/common";
+import { fromPt, heroOf, lineAt, nameLines, toPt } from "@/lib/book/design/common";
+import { FACES } from "@/lib/book/design/faces";
 import { defineScrapbookTheme } from "@/lib/book/design/designs/define";
 import {
   Sheet,
@@ -34,7 +35,7 @@ import {
 } from "@/lib/book/design/themes/backgrounds";
 import { Decorator } from "@/lib/book/design/themes/decorate";
 import { FALL, WOODS, item, type Kit } from "@/lib/book/design/themes/kits";
-import { fitArc, ornament, themedPrint, trailPass } from "@/lib/book/design/themes/pieces";
+import { ornament, ringWords, themedPrint, trailPass } from "@/lib/book/design/themes/pieces";
 import type { ThemeStyle } from "@/lib/book/design/themes/styles";
 import type { BookPage } from "@/types/book";
 import type { SceneId } from "@/types/theme";
@@ -234,13 +235,21 @@ function woodlandTitle(context: DesignContext, setting: Setting): PageDesign {
   const patch = ornament(bookScene(context) === "beach" ? ORN.patchBeach : ORN.patchMountain, { cx: 0.83, cy: 0.135, size: 0.15, rotation: 10 }, style);
   if (frame.add(patch)) {
     const rPt = toPt((patch.size * 96) / 200);
-    const top = birth ? `EST. ${birth}` : "GOOD COMPANY";
-    const bottom = petName(context).toUpperCase();
-    const topSize = fitArc(top, style.fonts.label, rPt * 0.73, 7.5);
-    const bottomSize = fitArc(bottom, style.fonts.label, rPt * 0.86, 7);
+    // A long name round the foot of the patch is left to the page, where it is printed large.
+    const { top, bottom, topSize, bottomSize } = ringWords({
+      top: birth ? `EST. ${birth}` : "GOOD COMPANY",
+      bottom: petName(context).toUpperCase(),
+      font: style.fonts.label,
+      rTop: rPt * 0.73,
+      rBottom: rPt * 0.86,
+      topSize: 7.5,
+      bottomSize: 7,
+    });
     sheet.arc(
-      { cx: patch.cx, cy: patch.cy, r: rPt * 0.73, text: top, font: style.fonts.label, size: topSize, tracking: topSize * 0.12, color: style.tint.cream, at: patch.rotation },
-      { cx: patch.cx, cy: patch.cy, r: rPt * 0.86, text: bottom, font: style.fonts.label, size: bottomSize, tracking: bottomSize * 0.12, color: style.tint.cream, at: 180 + patch.rotation, bottom: true },
+      ...[
+        { cx: patch.cx, cy: patch.cy, r: rPt * 0.73, text: top, font: style.fonts.label, size: topSize, tracking: topSize * 0.12, color: style.tint.cream, at: patch.rotation },
+        { cx: patch.cx, cy: patch.cy, r: rPt * 0.86, text: bottom, font: style.fonts.label, size: bottomSize, tracking: bottomSize * 0.12, color: style.tint.cream, at: 180 + patch.rotation, bottom: true },
+      ].filter((arc) => arc.text.trim().length > 0),
     );
   }
   for (const [art, cx, cy, size, rotation] of leaves) frame.addShrinking(ornament(art, { cx, cy, size, rotation }, style));
@@ -308,7 +317,8 @@ function woodlandOpener(page: BookPage, context: DesignContext, setting: Setting
     x: column,
     y: blurbTop,
     w: 0.38,
-    h: Math.max(0.05, 0.5 - blurbTop),
+    // Down to just above the trail pass.
+    h: Math.max(0.05, 0.515 - blurbTop),
     valign: "top",
     paragraphs: [{ text: chapter.blurb, font: style.fonts.body, size: 12, leading: 18, color: style.colors.ink, fill: true }],
   });
@@ -358,11 +368,15 @@ function woodlandOpener(page: BookPage, context: DesignContext, setting: Setting
     const rPt = toPt((patch.size * 96) / 200);
     const label = (facts.name ?? facts.when).toUpperCase();
     const under = (facts.region?.split(",")[0] ?? facts.year ?? "").toUpperCase();
-    const top = fitArc(label, style.fonts.label, rPt * 0.73, 8.5);
-    const bottom = fitArc(under, style.fonts.label, rPt * 0.86, 7.5);
+    // A region too long to share the patch with the place is left to the pass beside it.
+    const ring = ringWords({ top: label, bottom: under, font: style.fonts.label, rTop: rPt * 0.73, rBottom: rPt * 0.86, topSize: 8.5, bottomSize: 7.5 });
+    const top = ring.topSize;
+    const bottom = ring.bottomSize;
     sheet.arc(
-      { cx: patch.cx, cy: patch.cy, r: rPt * 0.73, text: label, font: style.fonts.label, size: top, tracking: top * 0.12, color: style.tint.cream, at: patch.rotation },
-      { cx: patch.cx, cy: patch.cy, r: rPt * 0.86, text: under, font: style.fonts.label, size: bottom, tracking: bottom * 0.12, color: style.tint.cream, at: 180 + patch.rotation, bottom: true },
+      ...[
+        { cx: patch.cx, cy: patch.cy, r: rPt * 0.73, text: label, font: style.fonts.label, size: top, tracking: top * 0.12, color: style.tint.cream, at: patch.rotation },
+        { cx: patch.cx, cy: patch.cy, r: rPt * 0.86, text: ring.bottom, font: style.fonts.label, size: bottom, tracking: bottom * 0.12, color: style.tint.cream, at: 180 + patch.rotation, bottom: true },
+      ].filter((arc) => arc.text.trim().length > 0),
     );
   }
   adornFrame(sheet, frame);
@@ -381,15 +395,18 @@ function woodlandOpener(page: BookPage, context: DesignContext, setting: Setting
   decorator.add({ ...ornament(ORN.forestFloorRight, { cx: 0.83, cy: 0.86, size: 0.32 }, style), bleed: true });
   const sign = ornament(ORN.trailSign, { cx: X(0.42), cy: 0.875, size: 0.2, rotation: mirror ? 3 : -3 }, style);
   if (facts.when && decorator.add(sign, 0)) {
-    sheet.text(
-      lineAt({
-        baseline: 0.875 + fromPt(4),
-        x: X(0.42) - 0.075,
-        w: 0.15,
-        rotation: mirror ? 3 : -3,
-        paragraph: { text: facts.when, font: style.fonts.hand, size: 11, color: style.tint.cream, align: "center", shrinkTo: 7 },
-      }),
-    );
+    // The date on the board: one line, or a long one on two about its middle.
+    const date = nameLines({
+      baseline: 0.875 + fromPt(4),
+      x: X(0.42) - 0.075,
+      w: 0.15,
+      rotation: mirror ? 3 : -3,
+      oneLine: FACES[style.fonts.hand].minSize,
+      leading: 1.02,
+      paragraph: { text: facts.when, font: style.fonts.hand, size: 11, color: style.tint.cream, align: "center" },
+    });
+    const second = date.paragraphs[0]?.maxLines === 2 ? fromPt(date.paragraphs[0].leading! / 2) : 0;
+    sheet.text({ ...date, y: date.y + second });
   }
   sheet.adorn(decorator);
   return sheet.design;

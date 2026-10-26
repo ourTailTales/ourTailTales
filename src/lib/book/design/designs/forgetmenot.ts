@@ -240,19 +240,22 @@ function opener(page: BookPage, context: DesignContext, setting: Setting): PageD
   ]);
   sheet.text(head.block);
   const blurb = stack(head.bottom + 0.02, 0.17, 0.66, [
-    { text: chapter.blurb, font: style.fonts.bodyItalic, size: 12.5, leading: 17.5, color: style.colors.ink, align: "center", maxLines: 3 },
+    // Up to five lines: the longest introduction the book writes, whole.
+    { text: chapter.blurb, font: style.fonts.bodyItalic, size: 12.5, leading: 17.5, color: style.colors.ink, align: "center", maxLines: 5 },
   ], 0.2);
   sheet.text(blurb.block);
 
   const top = blurb.bottom + 0.05;
+  // Under a long introduction the photograph is a little shorter, and never up over it.
+  const heroH = Math.min(0.36, 0.82 - top);
   const hero = themedPrint({
     photoId: heroOf(page),
     context,
     style,
     random,
     cx: X(0.33),
-    cy: Math.min(top + 0.2, 0.62),
-    window: [0.34, 0.36],
+    cy: Math.min(top + 0.2, Math.max(0.62, top + heroH / 2 + 0.02)),
+    window: [0.34, heroH],
     rotation: mirror ? 1.5 : -1.5,
     polaroid: false,
     tape: "none",

@@ -15,6 +15,7 @@ import {
   wornPhrases,
 } from "@/lib/ai/prompt";
 import type { GenerateOptions, StoryProvider } from "@/lib/ai/provider";
+import { MAX_CAPTION_LENGTH } from "@/lib/book/page-plan";
 import { MAX_NOTE_LENGTH } from "@/lib/book/pagination";
 import {
   distinctTitle,
@@ -27,6 +28,7 @@ import {
   withoutSentencesHolding,
   wordsOf,
 } from "@/lib/story/lines";
+import { MAX_BLURB_LENGTH, MAX_TITLE_LENGTH } from "@/lib/story/limits";
 import type { PlannedStoryPage, StoryDraft, StoryRequest } from "@/types/story";
 
 export { MIN_TRIMMED_WORDS, anglesShare };
@@ -78,6 +80,12 @@ export { normalizeLine, sameLine };
  *   speaks of an ending ("Years Here Ending", "these final years"), is
  *   treated like a guessed "he": a title or introduction is asked for again
  *   with the reason named, and a line is dropped.
+ * - An introduction longer than every theme's opener holds whole
+ *   (`MAX_BLURB_LENGTH`) loses its last sentence, or as many as it must,
+ *   while a paragraph is left; only when that cannot be done — one very long
+ *   sentence — is it asked for again, and a title longer than the openers
+ *   hold (`MAX_TITLE_LENGTH`) likewise. Both are rare: the writer is asked
+ *   for 40 words at most, and the limits hold forty long ones.
  */
 
 /** Whether `needle` appears in `haystack` as a run of whole words. */
@@ -349,6 +357,13 @@ export type DraftCheck = {
   blurbEnding: boolean;
   /** Either of the two above. */
   wroteAnEnding: boolean;
+  /**
+   * The title, or the introduction even with its last sentences taken off,
+   * is longer than every theme's opener holds whole (`withinLength`). Worth a
+   * retry with the reason named; kept afterwards, for the page to set as
+   * small as it reads and the editor to flag.
+   */
+  tooLong: boolean;
   /** How many page captions were dropped, for the tests and the logs. */
   droppedCaptions: number;
   /** How many page notes were dropped, the same way. */
@@ -467,7 +482,9 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     const kept: PlannedStoryPage = { photos: page.photos };
     const caption = page.caption?.trim();
     if (caption) {
-      if (refusedLine(caption)) droppedCaptions += 1;
+      // Longer than a caption holds is a paragraph, and is dropped whole
+      // rather than printed cut short.
+      if (caption.length > MAX_CAPTION_LENGTH || refusedLine(caption)) droppedCaptions += 1;
       else {
         seen.push(caption);
         kept.caption = caption;
@@ -541,6 +558,7 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     titleEnding,
     blurbEnding,
     wroteAnEnding: titleEnding || blurbEnding,
+    tooLong: tidyTitle(draft.title).length > MAX_TITLE_LENGTH || withinLength(draft.blurb) === null,
     droppedCaptions,
     droppedNotes,
   };
@@ -621,6 +639,7 @@ export async function generateCheckedStory(
         wroteAnEnding: first.wroteAnEnding,
         stale: [...first.stale, ...first.stock],
         missedOtherAnimal: first.missedOtherAnimal,
+        tooLong: first.tooLong,
         isRetry: true,
       }),
       chapter,
@@ -676,7 +695,8 @@ function problems(check: DraftCheck): number {
     (titleLost(check) ? 2 : check.titleRepeat ? 1 : 0) +
     (blurbLost(check) ? 2 : unfixablyWorn(check) ? 1 : 0) +
     (check.missedOtherAnimal ? 1 : 0) +
-    (check.angleRepeat ? 1 : 0)
+    (check.angleRepeat ? 1 : 0) +
+    (check.tooLong ? 1 : 0)
   );
 }
 
@@ -719,6 +739,25 @@ export function withoutWornSentences(
   return withoutSentencesHolding(blurb, worn, minWords);
 }
 
+/**
+ * An introduction no longer than every theme's opener holds whole
+ * (`MAX_BLURB_LENGTH`): as written when it fits, otherwise without its last
+ * sentence — or as many as it must lose — as long as what is left still
+ * stands on its own (`MIN_TRIMMED_WORDS`). Null when it cannot be: one very
+ * long sentence, or a paragraph whose first sentences are not enough.
+ */
+export function withinLength(blurb: string, minWords = MIN_TRIMMED_WORDS): string | null {
+  const text = blurb.replace(/\s+/g, " ").trim();
+  if (text.length <= MAX_BLURB_LENGTH) return text;
+  const sentences = sentencesOf(text);
+  while (sentences.length > 1) {
+    sentences.pop();
+    const kept = sentences.join(" ");
+    if (kept.length <= MAX_BLURB_LENGTH) return wordsOf(kept).length >= minWords ? kept : null;
+  }
+  return null;
+}
+
 /** The shortest an introduction may be trimmed to once it has been asked for twice. */
 const LAST_RESORT_WORDS = 14;
 
@@ -739,6 +778,8 @@ function finish(check: DraftCheck, chapter: CheckedChapter, other?: DraftCheck):
       // as a real sentence or two is left; otherwise the paragraph stands.
       blurb = withoutWornSentences(blurb, check.stale, LAST_RESORT_WORDS) ?? blurb;
     }
+    // Never longer than the openers hold, where a sentence or two can go.
+    blurb = withinLength(blurb) ?? withinLength(blurb, LAST_RESORT_WORDS) ?? blurb;
   }
   return { ...draft, blurb, title: draft.title ? distinctFromEarlier(draft.title, chapter) : draft.title };
 }

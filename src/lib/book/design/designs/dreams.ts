@@ -256,7 +256,8 @@ function opener(page: BookPage, context: DesignContext, setting: Setting): PageD
   ]);
   sheet.text(head.block);
   const blurb = stack(head.bottom + 0.02, 0.17, 0.66, [
-    { text: chapter.blurb, font: style.fonts.body, size: 11.5, leading: 17, color: style.colors.ink, align: "center", maxLines: 3 },
+    // Up to five lines: the longest introduction the book writes, whole.
+    { text: chapter.blurb, font: style.fonts.body, size: 11.5, leading: 17, color: style.colors.ink, align: "center", maxLines: 5 },
   ], 0.16);
   sheet.text(blurb.block);
 
@@ -264,7 +265,8 @@ function opener(page: BookPage, context: DesignContext, setting: Setting): PageD
   const heroId = heroOf(page);
   // A wide photograph takes the cloud; a tall one the arch, which a cloud would squeeze to a blob.
   const tall = heroId ? context.orientationOf(heroId) === "portrait" : false;
-  const room = Math.max(0.3, Math.min(0.44, 0.82 - top - 0.14));
+  // A long introduction leaves the photograph a little less height.
+  const room = Math.max(Math.min(0.3, 0.74 - top), Math.min(0.44, 0.82 - top - 0.14));
   const hero = themedPrint({
     photoId: heroId,
     context,

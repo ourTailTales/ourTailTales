@@ -66,6 +66,61 @@ export function lineAt(args: {
 }
 
 /**
+ * A name, or any line meant to be set big, as large as it will go: on one
+ * line, shrinking towards `oneLine` (the smallest the design sets it on one
+ * line), and when even that is too wide — a name of sixty letters — on two
+ * balanced lines at the size that fits, never below what the face reads at.
+ * The last line's baseline sits at `baseline` either way, so whatever the
+ * design sets under the name stays where it was; a second line goes above.
+ */
+export function nameLines(args: {
+  baseline: number;
+  x?: number;
+  w?: number;
+  rotation?: number;
+  oneLine: number;
+  paragraph: Omit<Paragraph, "leading" | "shrinkTo" | "maxLines" | "fill">;
+  /** Line spacing of two lines, as a share of the size. */
+  leading?: number;
+}): TextBlock {
+  const { paragraph } = args;
+  const x = args.x ?? 0;
+  const w = args.w ?? 1 - x * 2;
+  const text = paragraph.text.replace(/\s+/g, " ").trim();
+  const font = faceFor(paragraph.font, text);
+  const tracking = paragraph.tracking ?? 0;
+  const width = w * PAGE_PT - (paragraph.outline ? paragraph.outline.width * 2 : 0) - 2;
+  const single = lineAt({ baseline: args.baseline, x, w, rotation: args.rotation, paragraph: { ...paragraph, shrinkTo: args.oneLine } });
+  const floor = FACES[paragraph.font].minSize;
+  if (measure(text, font, Math.max(args.oneLine, floor), tracking) <= width || !text.includes(" ")) return single;
+  let size = paragraph.size;
+  while (size > floor && wrap(text, font, size, width, tracking).length > 2) size -= 0.5;
+  size = Math.max(size, floor);
+  const lines = wrap(text, font, size, width, tracking);
+  if (lines.length > 2) return single;
+  // Balanced: the narrowest measure that still takes the same two lines.
+  let narrow = width;
+  while (narrow > width * 0.5 && wrap(text, font, size, narrow - 4, tracking).length === lines.length) narrow -= 4;
+  const metrics = FACE_METRICS[font];
+  const content = (metrics.ascent + metrics.descent) * size;
+  // Room between the lines for a white edge and a solid shadow, when the letters have them.
+  const leading = size * (args.leading ?? 1.08) + (paragraph.outline ? paragraph.outline.width : 0) + Math.max(0, paragraph.shadow?.dy ?? 0);
+  const boxW = fromPt(narrow + 2 + (paragraph.outline ? paragraph.outline.width * 2 : 0));
+  const left = paragraph.align === "center" ? x + (w - boxW) / 2 : paragraph.align === "right" ? x + w - boxW : x;
+  // The last baseline: one leading under the first, which sits where a line's would in its box.
+  const lastFromTop = leading + (leading - content) / 2 + metrics.ascent * size;
+  return {
+    x: left,
+    y: args.baseline - fromPt(lastFromTop),
+    w: boxW,
+    h: fromPt(leading * 2),
+    valign: "top",
+    rotation: args.rotation,
+    paragraphs: [{ ...paragraph, text, size, leading, maxLines: 2 }],
+  };
+}
+
+/**
  * The book's last line: the one written for this pet with its last chapter,
  * or, for a book written before there were such lines, the standing one.
  */
@@ -127,6 +182,64 @@ export function fittedWords(args: {
   };
   const used = fromPt(layoutTextBlock(block).used);
   return { ...block, y: args.centre - used / 2, h: Math.max(used, fromPt(size * ratio)) };
+}
+
+/** A paragraph at `scale` of its size, never below what its face reads at. */
+function scaledParagraph(paragraph: Paragraph, scale: number): Paragraph {
+  if (scale === 1) return paragraph;
+  const s = Math.max(scale, Math.min(1, FACES[paragraph.font].minSize / paragraph.size));
+  return {
+    ...paragraph,
+    size: paragraph.size * s,
+    ...(paragraph.leading !== undefined ? { leading: paragraph.leading * s } : {}),
+    ...(paragraph.tracking !== undefined ? { tracking: paragraph.tracking * s } : {}),
+    ...(paragraph.gap !== undefined ? { gap: paragraph.gap * s } : {}),
+    ...(paragraph.shrinkTo !== undefined ? { shrinkTo: Math.max(FACES[paragraph.font].minSize, paragraph.shrinkTo * s) } : {}),
+  };
+}
+
+/**
+ * Whether a block's words all fit it as the design set them: none cut, none
+ * past its edges, none standing below its foot, and none made smaller than
+ * the design's own smallest for them.
+ */
+export function wordsFit(block: TextBlock): boolean {
+  const laid = layoutTextBlock(block);
+  if (laid.cut || laid.used > laid.height + 0.5) return false;
+  return laid.lines.every((line) => {
+    const paragraph = block.paragraphs[line.paragraph]!;
+    return line.size >= Math.min(paragraph.size, paragraph.shrinkTo ?? paragraph.size) - 1e-6;
+  });
+}
+
+/**
+ * The words of a label, a ticket or a tag fitted to its fixed box, the
+ * longest place name and region the book can be given included: as set
+ * when they fit; otherwise with a line that would be cut let onto a second
+ * (a long region, a hyphenated town), and then all of them a step smaller
+ * together — never below what each face reads at — until they do. Words
+ * that do not fit even then are left as set, for the cut to be reported.
+ */
+export function fitWords(block: TextBlock, least = 0.62): TextBlock {
+  if (wordsFit(block)) return block;
+  const wrapped: TextBlock = {
+    ...block,
+    paragraphs: block.paragraphs.map((paragraph) => {
+      if (paragraph.shrinkTo !== undefined) {
+        const { shrinkTo: _shrink, ...rest } = paragraph;
+        void _shrink;
+        return { ...rest, maxLines: 2 };
+      }
+      return paragraph.maxLines === 1 ? { ...paragraph, maxLines: 2 } : paragraph;
+    }),
+  };
+  for (let scale = 1; scale >= least - 1e-9; scale -= 0.04) {
+    for (const variant of [block, wrapped]) {
+      const candidate = { ...variant, paragraphs: variant.paragraphs.map((paragraph) => scaledParagraph(paragraph, scale)) };
+      if (wordsFit(candidate)) return candidate;
+    }
+  }
+  return block;
 }
 
 /**

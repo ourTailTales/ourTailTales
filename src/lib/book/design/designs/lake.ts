@@ -1,4 +1,4 @@
-import { heroOf } from "@/lib/book/design/common";
+import { fromPt, heroOf } from "@/lib/book/design/common";
 import { defineScrapbookTheme } from "@/lib/book/design/designs/define";
 import {
   Sheet,
@@ -12,7 +12,9 @@ import {
   tryAround,
   type Setting,
 } from "@/lib/book/design/designs/sheet";
-import { ornamentPolygon } from "@/lib/book/design/geometry";
+import { insidePage, ornamentPolygon, textPolygon } from "@/lib/book/design/geometry";
+import { SAFE } from "@/lib/book/layouts";
+import { layoutTextBlock } from "@/lib/book/design/text";
 import { ORN } from "@/lib/book/design/ornaments";
 import { between, type DesignContext, type PageDesign, type Shape } from "@/lib/book/design/primitives";
 import type { Season } from "@/lib/book/design/theme";
@@ -238,14 +240,19 @@ function opener(page: BookPage, context: DesignContext, setting: Setting): PageD
   const X = (x: number): number => (mirror ? 1 - x : x);
   sheet.design.under.push(sky(style, 0.5), water(style));
 
+  // The introduction takes up to five lines, the longest the book writes;
+  // past three, the photograph above gives up the height they need.
+  const blurbParagraph = { text: chapter.blurb, font: style.fonts.body, size: 11.5, leading: 16.5, color: style.colors.ink, align: "center" as const, maxLines: 5 };
+  const blurbLines = layoutTextBlock({ x: 0.17, y: 0, w: 0.66, h: 1, valign: "top", paragraphs: [blurbParagraph] }).lines.length;
+  const spare = fromPt(Math.max(0, blurbLines - 3) * 16.5);
   const hero = themedPrint({
     photoId: heroOf(page),
     context,
     style,
     random,
     cx: 0.5,
-    cy: 0.27,
-    window: [0.66, 0.36],
+    cy: 0.27 - spare / 2,
+    window: [0.66, 0.36 - spare],
     rotation: mirror ? 1.5 : -1.5,
     polaroid: false,
     tape: "none",
@@ -258,11 +265,18 @@ function opener(page: BookPage, context: DesignContext, setting: Setting): PageD
     { text: chapter.title, font: style.fonts.display, size: 25, leading: 30, color: style.colors.ink, maxLines: 2, gap: 2, align: "center" },
   ]);
   sheet.text(head.block);
-  const blurb = stack(head.bottom + 0.015, 0.17, 0.66, [
-    { text: chapter.blurb, font: style.fonts.body, size: 11.5, leading: 16.5, color: style.colors.ink, align: "center", maxLines: 3 },
-  ], 0.13);
+  const blurb = stack(head.bottom + 0.015, 0.17, 0.66, [blurbParagraph], 0.13);
   sheet.text(blurb.block);
-  sheet.piece(pennantBadge({ cx: X(0.66), cy: Math.min(blurb.bottom + 0.085, 0.83), size: 0.32, rotation: mirror ? 5 : -5, facts, style, flip: false }));
+  // Lifted, where it must be, until the season written under it is inside the safe area.
+  const pennantAt = (cy: number) => pennantBadge({ cx: X(0.66), cy, size: 0.32, rotation: mirror ? 5 : -5, facts, style, flip: false });
+  let pennantCy = Math.min(blurb.bottom + 0.085, 0.83);
+  let pennant = pennantAt(pennantCy);
+  const inside = (piece: typeof pennant) => (piece.texts ?? []).every((text) => { const polygon = textPolygon(text); return !polygon || insidePage(polygon, SAFE); });
+  while (!inside(pennant) && pennantCy > blurb.bottom + 0.06) {
+    pennantCy -= 0.005;
+    pennant = pennantAt(pennantCy);
+  }
+  sheet.piece(pennant);
 
   const decorator = sheet.decorator(random, style);
   if (!memorial) decorator.addShrinking(ornament(ORN.lakeDragonflyLoop, { cx: X(0.84), cy: hero.cy + hero.h / 2 + 0.04, size: 0.16, flip: mirror }, style), 0.6);

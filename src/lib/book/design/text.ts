@@ -18,6 +18,15 @@ import { PAGE_PT, type FontRole, type Paragraph, type TextBlock } from "@/lib/bo
 
 const INDEX = new Map([...MEASURED_CHARS].map((character, index) => [character, index]));
 
+/**
+ * The smallest a face is set at to fit words in: the size it reads at in
+ * print (`FaceSpec.minSize`). The engine's floor — below this, words are cut
+ * and the cut is reported rather than set any smaller.
+ */
+export function legibleSize(font: FontRole): number {
+  return FACES[font].minSize;
+}
+
 export function faceMetrics(font: FontRole) {
   return FACE_METRICS[font];
 }
@@ -46,7 +55,22 @@ export function measure(text: string, font: FontRole, size: number, tracking = 0
   return (units / 1000) * size + tracking * Math.max(0, count - 1);
 }
 
-/** Greedy word wrap. A single word wider than the line is left to overflow. */
+/**
+ * The pieces a word may be broken into across lines: the word itself when it
+ * fits the line, otherwise its parts after each hyphen ("Saint-", "Jean-",
+ * "sur-", "Richelieu"), so a long hyphenated place name wraps rather than
+ * running out of its label.
+ */
+function breakable(word: string, font: FontRole, size: number, maxWidth: number, tracking: number): string[] {
+  if (!word.includes("-") || measure(word, font, size, tracking) <= maxWidth) return [word];
+  const parts = word.split(/(?<=[^-\s]-)(?=[^-])/u);
+  return parts.length > 1 ? parts : [word];
+}
+
+/**
+ * Greedy word wrap. A word wider than the line breaks after a hyphen when it
+ * has one; one that has none is left to overflow (`lineOverflows` finds it).
+ */
 export function wrap(
   text: string,
   font: FontRole,
@@ -59,21 +83,35 @@ export function wrap(
   const lines: string[] = [];
   let current = "";
   for (const word of clean.split(" ")) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (!current || measure(candidate, font, size, tracking) <= maxWidth) {
-      current = candidate;
-    } else {
-      lines.push(current);
-      current = word;
+    for (const [index, part] of breakable(word, font, size, maxWidth, tracking).entries()) {
+      // The parts of one word join without a space.
+      const candidate = current ? `${current}${index === 0 ? " " : ""}${part}` : part;
+      if (!current || measure(candidate, font, size, tracking) <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = part;
+      }
     }
   }
   if (current) lines.push(current);
   return lines;
 }
 
+/** The same words with the spaces taken out: what two layouts of one text must agree on. */
+export function letters(text: string): string {
+  return text.replace(/\s+/g, "");
+}
+
 /**
  * At most `room` lines; if the text is cut, the last line ends on an
  * ellipsis at a word boundary rather than stopping mid-sentence.
+ *
+ * The last resort, and never a quiet one: `layoutTextBlock` sets words
+ * smaller first, down to what their face reads at, and reports a block it
+ * still had to cut (`LaidOutBlock.cut`) for the editor and the print check
+ * to say so. Words within the book's own limits never get here
+ * (`no-truncation.test.ts`).
  */
 export function fitLines(
   lines: string[],
@@ -96,6 +134,8 @@ export function fitLines(
 
 export type LaidLine = {
   text: string;
+  /** Which of the block's paragraphs it is a line of. */
+  paragraph: number;
   font: FontRole;
   size: number;
   color: string;
@@ -135,6 +175,16 @@ export type LaidOutBlock = {
   rotation: number;
   /** How much of the block's height the words actually take, points. */
   used: number;
+  /**
+   * Some of the words did not fit, even at the smallest their face reads at:
+   * a paragraph was cut short with an ellipsis, or a line runs past the
+   * block's edge. Never for words within the book's own limits
+   * (`no-truncation.test.ts`); for an owner's longer ones, the editor and the
+   * print check say so (`cutWords`).
+   */
+  cut: boolean;
+  /** Which of the block's paragraphs did not fit, when `cut`. */
+  cutParagraphs: number[];
   lines: LaidLine[];
   pills: LaidPill[];
   rules: LaidRule[];
@@ -142,6 +192,8 @@ export type LaidOutBlock = {
 
 type Measured = {
   paragraph: Paragraph;
+  /** Which of the block's paragraphs. */
+  index: number;
   /** The face it is set in: the paragraph's, or that face's fallback. */
   font: FontRole;
   text: string;
@@ -156,7 +208,9 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
   const height = block.h * PAGE_PT;
 
   const measured: Measured[] = [];
-  for (const paragraph of block.paragraphs) {
+  /** The paragraphs whose words did not fit: cut short, or a line running past the block. */
+  const cutParagraphs = new Set<number>();
+  for (const [index, paragraph] of block.paragraphs.entries()) {
     const raw = paragraph.text.replace(/\s+/g, " ").trim();
     if (!raw) continue;
     const text = paragraph.uppercase ? raw.toUpperCase() : raw;
@@ -164,14 +218,22 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
     const font = faceFor(paragraph.font, text);
     const maxWidth = Math.max(10, width - (paragraph.insetRight ?? 0));
     const baseLeading = paragraph.leading ?? paragraph.size * 1.25;
+    const floor = Math.min(paragraph.size, legibleSize(font));
 
     if (paragraph.shrinkTo !== undefined) {
       let size = paragraph.size;
       while (size > paragraph.shrinkTo && measure(text, font, size, tracking) > maxWidth) {
         size -= 1;
       }
+      // Past the design's own smallest, on towards the smallest it reads at,
+      // rather than out of the block: only words longer than the design
+      // allowed for (an owner's own) get this far.
+      while (size - 0.5 >= floor - 1e-9 && measure(text, font, size, tracking) > maxWidth) {
+        size -= 0.5;
+      }
       measured.push({
         paragraph,
+        index,
         font,
         text,
         size,
@@ -182,11 +244,30 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
       continue;
     }
 
-    let lines = wrap(text, font, paragraph.size, maxWidth, tracking);
-    if (paragraph.maxLines !== undefined) {
-      lines = fitLines(lines, paragraph.maxLines, font, paragraph.size, maxWidth, tracking);
+    let size = paragraph.size;
+    let lines = wrap(text, font, size, maxWidth, tracking);
+    if (paragraph.maxLines !== undefined && !paragraph.fill && lines.length > paragraph.maxLines) {
+      // More words than its lines hold at its size: smaller, down to what the
+      // face reads at, before anything is cut.
+      let smaller = size;
+      let fitted: string[] | null = null;
+      while (smaller - 0.5 >= floor - 1e-9) {
+        smaller -= 0.5;
+        const attempt = wrap(text, font, smaller, maxWidth, tracking);
+        if (attempt.length <= paragraph.maxLines) {
+          fitted = attempt;
+          break;
+        }
+      }
+      if (fitted) {
+        size = smaller;
+        lines = fitted;
+      } else {
+        lines = fitLines(lines, paragraph.maxLines, font, size, maxWidth, tracking);
+        cutParagraphs.add(index);
+      }
     }
-    measured.push({ paragraph, font, text, size: paragraph.size, leading: baseLeading, lines, maxWidth });
+    measured.push({ paragraph, index, font, text, size, leading: baseLeading * (size / paragraph.size), lines, maxWidth });
   }
 
   // The one paragraph allowed to fill takes whatever height the rest leave.
@@ -195,37 +276,48 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
     const others = measured
       .filter((entry) => entry !== filler)
       .reduce((sum, entry) => sum + (entry.paragraph.gap ?? 0) + entry.lines.length * entry.leading, 0);
+    const most = filler.paragraph.maxLines ?? Infinity;
     const roomAt = (leading: number): number =>
-      Math.floor((height - others - (filler.paragraph.gap ?? 0) + 0.001) / leading);
+      Math.min(most, Math.floor((height - others - (filler.paragraph.gap ?? 0) + 0.001) / leading));
 
     // A caption that is one line too tall for its band reads better one size
     // smaller than cut short with an ellipsis. Shrink it, a point at a time —
-    // which also shortens its own leading and so grows the room for it — before
-    // falling back to a truncated line at its original size.
-    const floor = Math.max(6, filler.size - 3);
+    // which also shortens its own leading and so grows the room for it — and
+    // past three points, half a point at a time down to what the face reads
+    // at, before falling back to a truncated line at its original size.
+    const near = Math.max(6, filler.size - 3);
+    const floor = Math.min(filler.size, legibleSize(filler.font));
+    const leadingAt = (size: number) =>
+      filler.paragraph.leading ? filler.paragraph.leading * (size / filler.paragraph.size) : size * 1.25;
+    const tracking = filler.paragraph.tracking ?? 0;
     let size = filler.size;
     let leading = filler.leading;
     let lines = filler.lines;
     let room = roomAt(leading);
-    while (lines.length > Math.max(0, room) && size > floor) {
+    while (lines.length > Math.max(0, room) && size > near && size - 1 >= floor - 1e-9) {
       size -= 1;
-      leading = filler.paragraph.leading
-        ? filler.paragraph.leading * (size / filler.paragraph.size)
-        : size * 1.25;
-      lines = wrap(filler.text, filler.font, size, filler.maxWidth, filler.paragraph.tracking ?? 0);
+      leading = leadingAt(size);
+      lines = wrap(filler.text, filler.font, size, filler.maxWidth, tracking);
       room = roomAt(leading);
+    }
+    while (lines.length > Math.max(0, room) && size - 0.5 >= floor - 1e-9) {
+      size -= 0.5;
+      leading = leadingAt(size);
+      lines = wrap(filler.text, filler.font, size, filler.maxWidth, tracking);
+      room = roomAt(leading);
+    }
+    if (lines.length > Math.max(0, room)) {
+      // Even that is too much: cut, at the size it was meant to be.
+      size = filler.size;
+      leading = filler.leading;
+      lines = wrap(filler.text, filler.font, size, filler.maxWidth, tracking);
+      room = roomAt(leading);
+      cutParagraphs.add(filler.index);
     }
 
     filler.size = size;
     filler.leading = leading;
-    filler.lines = fitLines(
-      lines,
-      Math.max(0, room),
-      filler.font,
-      size,
-      filler.maxWidth,
-      filler.paragraph.tracking ?? 0,
-    );
+    filler.lines = fitLines(lines, Math.max(0, room), filler.font, size, filler.maxWidth, tracking);
   }
 
   const used = measured.filter((entry) => entry.lines.length > 0);
@@ -253,8 +345,10 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
     for (const text of entry.lines) {
       const baseline = cursor + (entry.leading - content) / 2 + metrics.ascent * entry.size;
       const textWidth = measure(text, entry.font, entry.size, tracking);
+      if (textWidth > entry.maxWidth + 0.5) cutParagraphs.add(entry.index);
       lines.push({
         text,
+        paragraph: entry.index,
         font: entry.font,
         size: entry.size,
         color: paragraph.color,
@@ -307,6 +401,8 @@ export function layoutTextBlock(block: TextBlock): LaidOutBlock {
     height,
     rotation: block.rotation ?? 0,
     used: total,
+    cut: cutParagraphs.size > 0,
+    cutParagraphs: [...cutParagraphs].sort((a, b) => a - b),
     lines,
     pills,
     rules,

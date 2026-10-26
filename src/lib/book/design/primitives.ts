@@ -327,11 +327,19 @@ export type Paragraph = {
   uppercase?: boolean;
   /** Space above this paragraph, points. Ignored on a block's first paragraph. */
   gap?: number;
-  /** Set on one line, shrinking toward this size until it fits. */
+  /**
+   * Set on one line, shrinking toward this size until it fits — and past it,
+   * towards the smallest the face reads at, only for words longer than the
+   * design allowed for.
+   */
   shrinkTo?: number;
-  /** The most lines this may take; cut with an ellipsis. */
+  /**
+   * The most lines this may take. Words that need more are set smaller,
+   * down to the smallest the face reads at; only past that are they cut
+   * with an ellipsis, and the cut reported (`LaidOutBlock.cut`).
+   */
   maxLines?: number;
-  /** Take whatever height is left in the block; cut with an ellipsis. */
+  /** Take whatever height is left in the block: smaller, then cut and reported, the same way. */
   fill?: boolean;
   /** Kept clear on the right, points — e.g. under a sticker. */
   insetRight?: number;

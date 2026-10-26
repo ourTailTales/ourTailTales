@@ -311,6 +311,8 @@ export type StoryPromptOptions = {
   stale?: readonly string[];
   /** The draft that was thrown away saw another animal and did not say so. */
   missedOtherAnimal?: boolean;
+  /** The draft that was thrown away was longer than the page holds (`lib/story/limits`). */
+  tooLong?: boolean;
 };
 
 /**
@@ -409,6 +411,9 @@ export function buildStoryPrompt(
       : null,
     options.missedOtherAnimal
       ? "The last draft saw another animal with the pet in these pictures and did not say so. Say it plainly in the introduction."
+      : null,
+    options.tooLong
+      ? "The last draft was too long for the printed page. Keep the introduction to 40 words or fewer, in two or three plain sentences, and the title to five short words."
       : null,
     options.wroteAnEnding
       ? "The last draft wrote about an ending — a final stretch, years ending, a farewell. Nothing in this book may read as an ending: this chapter is the most recent part of the album, nothing more."

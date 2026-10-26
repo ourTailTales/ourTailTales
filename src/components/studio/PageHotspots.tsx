@@ -7,6 +7,7 @@ import { designContext, designPage } from "@/lib/book/design";
 import { photoPlacement } from "@/lib/book/design/geometry";
 import { photoWindow, type Print } from "@/lib/book/design/primitives";
 import { BLEED_INCHES, PAGE_INCHES, TRIM_INCHES, layoutNoteCount } from "@/lib/book/layouts";
+import { TooLongWarning } from "@/components/studio/controls/TooLongWarning";
 import { MAX_NOTE_LENGTH, chapterPageNotes, photoPageIndex } from "@/lib/book/pagination";
 import type { StudioSlide } from "@/lib/book/studio";
 import { track } from "@/lib/analytics";
@@ -335,6 +336,7 @@ function InlineWords({ slide, onDone }: { slide: StudioSlide; onDone: () => void
             className={field}
           />
         </label>
+        <TooLongWarning pages={[page]} roles={["title"]} />
         <label className="block">
           <span className="mb-1 block text-sm font-semibold text-(--ott-ink-soft)">The story</span>
           <textarea
@@ -346,6 +348,7 @@ function InlineWords({ slide, onDone }: { slide: StudioSlide; onDone: () => void
             className={`${field} resize-none leading-relaxed`}
           />
         </label>
+        <TooLongWarning pages={[page]} roles={["story"]} />
       </div>
     );
   } else if (page.kind === "photos" && chapter) {

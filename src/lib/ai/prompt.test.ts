@@ -947,6 +947,11 @@ describe("the last chapter, in each of the book's tenses", () => {
       "The last draft wrote about an ending",
     );
   });
+
+  it("names the reason when a draft was too long for the page", () => {
+    expect(buildStoryPrompt(chapterOf(last), { tooLong: true })).toContain("The last draft was too long for the printed page");
+    expect(buildStoryPrompt(chapterOf(last))).not.toContain("too long for the printed page");
+  });
 });
 
 describe("speaksOfAnEnding", () => {

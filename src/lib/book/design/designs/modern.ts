@@ -7,6 +7,7 @@ import {
   imprintTexts,
   isEmptyNote,
   lineAt,
+  nameLines,
   noteParagraphs,
   pageNotes,
   textHeight,
@@ -20,7 +21,9 @@ import {
   type DesignContext,
   type PageDesign,
   type RectShape,
+  type TextBlock,
 } from "@/lib/book/design/primitives";
+import { textPolygon } from "@/lib/book/design/geometry";
 import {
   SAFE,
   gridSlots,
@@ -54,6 +57,20 @@ const CAPTION_GRID = {
   noteInset: SAFE,
 };
 
+/**
+ * The name on the title page, under the bar: one line, or a long one on two
+ * lines whose first stays clear of the bar.
+ */
+function titleName(name: string, color: string): TextBlock {
+  let size = 60;
+  let block = nameLines({ baseline: 0.8, x: SAFE, oneLine: 28, paragraph: { text: name, font: "displayBold", size, color } });
+  while (size > 14 && block.paragraphs[0]?.maxLines === 2 && (textPolygon(block) ?? []).some(([, y]) => y < 0.718)) {
+    size -= 1;
+    block = nameLines({ baseline: 0.8, x: SAFE, oneLine: 28, paragraph: { text: name, font: "displayBold", size, color } });
+  }
+  return block;
+}
+
 /** The accent bar every Modern text page leads with. */
 function bar(context: DesignContext, y: number, x = SAFE): RectShape {
   return { kind: "rect", cx: x + 0.045, cy: y, w: 0.09, h: 0.01, rotation: 0, fill: context.palette.accent };
@@ -71,11 +88,8 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
       design.prints = [flatPrint({ x: 0, y: 0, w: 1, h: 0.64 }, photoId)];
       design.under = [bar(context, 0.7)];
       design.texts = [
-        lineAt({
-          baseline: 0.8,
-          x: SAFE,
-          paragraph: { text: name, font: "displayBold", size: 60, shrinkTo: 28, color: palette.ink },
-        }),
+        // A long name takes two lines, the first above, kept under the bar.
+        titleName(name, palette.ink),
         lineAt({
           baseline: 0.912,
           x: SAFE,

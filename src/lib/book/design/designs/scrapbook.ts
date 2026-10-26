@@ -1,4 +1,4 @@
-import { closingLineOf, fittedWords, heroOf, imprintTexts, isEmptyNote, lineAt, pageNotes } from "@/lib/book/design/common";
+import { closingLineOf, fittedWords, fromPt, heroOf, imprintTexts, isEmptyNote, lineAt, nameLines, pageNotes } from "@/lib/book/design/common";
 
 import {
   between,
@@ -41,6 +41,7 @@ import {
 
 import { scrapbookTheme } from "@/lib/book/design/designs/registry";
 
+import { insidePage, textPolygon } from "@/lib/book/design/geometry";
 import { isCaptionLayout, isPhotoLayout, layoutRegions } from "@/lib/book/layouts";
 
 
@@ -325,26 +326,34 @@ export function designScrapbookBack(id: DecoratedThemeId, context: DesignContext
   const places = placesVisited(context.chapters ?? []).slice(0, 9);
   const name = context.meta.petName.trim();
   if (places.length > 0) {
-    sheet.text(
-      lineAt({
+    // A long name takes the heading onto two lines: the first above, or —
+    // where a tall script would reach the trim — the second below, the
+    // postmarks stepping down for it.
+    let heading = nameLines({
         baseline: 0.17,
         x: 0.1,
+        oneLine: 18,
         paragraph: {
           text: name ? `Places ${name} has been` : "Places we've been",
           font: theme.back.scriptHeading ? style.fonts.script : style.fonts.display,
           size: theme.back.scriptHeading ? 40 : 30,
-          shrinkTo: 18,
           color: style.colors.title,
           align: "center",
         },
-      }),
-    );
+      });
+    let lower = 0;
+    const polygon = textPolygon(heading);
+    if (heading.paragraphs[0]?.maxLines === 2 && polygon && !insidePage(polygon, 0.5 / 8.5 + 0.005)) {
+      lower = fromPt(heading.paragraphs[0].leading!);
+      heading = { ...heading, y: heading.y + lower };
+    }
+    sheet.text(heading);
     // A loose grid of postmarks, each a little turned, rows offset like
     // stamps struck by different hands.
     const columns = places.length <= 4 ? 2 : 3;
     const rows = Math.ceil(places.length / columns);
     const r = columns === 2 ? 0.105 : rows >= 3 ? 0.08 : 0.088;
-    const top = 0.27 + r;
+    const top = 0.27 + lower + r;
     // The lowest ring (the middle column sits 0.02 lower) ends above the closing line.
     const gapY = Math.min(r * 2.35, (0.775 - r - top) / Math.max(1, rows - 1 || 1));
     places.forEach((place, index) => {

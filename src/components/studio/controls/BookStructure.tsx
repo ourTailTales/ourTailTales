@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, FilePlus2, Info, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { PhotoPicker } from "@/components/studio/controls/PhotoPicker";
+import { TooLongWarning } from "@/components/studio/controls/TooLongWarning";
 import { track } from "@/lib/analytics";
 import { useDialogA11y } from "@/lib/a11y/useDialog";
 import { CLOSING_LINE, MIN_PHOTO_PAGES_KEPT, PHOTO_PAGES_PER_CHAPTER, canAddPhotoPage, photoPageCount } from "@/lib/book/pagination";
@@ -207,6 +208,7 @@ export function ClosingEditor({ photos }: { photos: PhotoAsset[] }) {
           onChange={(event) => setMeta({ closingLine: event.target.value.slice(0, 160) })}
           className="w-full resize-none rounded-lg border border-page-line bg-white px-3.5 py-2.5 text-base leading-relaxed text-page-ink outline-none transition-colors placeholder:text-page-ink-faint focus:border-periwinkle focus:ring-2 focus:ring-periwinkle/20 sm:text-sm"
         />
+        <TooLongWarning pages={[closing]} back roles={["closing"]} photos={photos} />
         <p className="mt-1.5 text-sm leading-5 text-page-ink-faint sm:text-xs">Printed on the last page and on the back cover. Leave it empty for &ldquo;{CLOSING_LINE}&rdquo;</p>
       </div>
       <div>

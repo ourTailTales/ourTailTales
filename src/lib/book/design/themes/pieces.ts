@@ -1,5 +1,6 @@
-import { captionWords, fromPt, lineAt, noteParagraphs, textHeight, toPt, type PageNote } from "@/lib/book/design/common";
+import { captionWords, fitWords, fromPt, lineAt, noteParagraphs, textHeight, toPt, type PageNote } from "@/lib/book/design/common";
 import { boxPolygon, insidePage, printPolygon, textPolygon, type Polygon } from "@/lib/book/design/geometry";
+import { FACES } from "@/lib/book/design/faces";
 import { ORN } from "@/lib/book/design/ornaments";
 import {
   decklePath,
@@ -390,13 +391,27 @@ export function noteCard(args: {
   if (paragraphs.length === 0) return { blocks: [] };
 
   const pad = fromPt(NOTE_PAD);
-  const top = pad + fromPt(header);
-  const right = postcard && written ? fromPt(58) : 0;
-  const words = textHeight({ x: 0, y: 0, w: slot.w - pad * 2 - right, h: Math.max(slot.h - pad - top, pad), valign: "top", paragraphs });
+  let top = pad + fromPt(header);
+  // The card is a little narrower than its slot; its words are measured at
+  // the card's own width, or a note sized for the slot comes out a line
+  // longer than its card and is cut short.
+  const cardW = slot.w - Math.min(slot.w * 0.06, fromPt(12));
+  // A postcard keeps its right side for the stamp. A note too long for the
+  // column beside it is written across the card, under the stamp instead.
+  let right = postcard && written ? fromPt(58) : 0;
+  if (right > 0) {
+    const beside = layoutTextBlock({ x: 0, y: 0, w: cardW - pad * 2 - right, h: Math.max(slot.h - pad - top, pad), valign: "top", paragraphs });
+    const body = paragraphs[0]!;
+    if (beside.cut || beside.lines.some((line) => line.paragraph === 0 && line.size < body.size - 1 - 1e-6)) {
+      right = 0;
+      top += fromPt(56);
+    }
+  }
+  const words = textHeight({ x: 0, y: 0, w: cardW - pad * 2 - right, h: Math.max(slot.h - pad - top, pad), valign: "top", paragraphs });
   const cardH = Math.min(slot.h, Math.max(words + pad + top, fromPt(written ? (postcard ? 96 : 80) : 60)));
   const rotation = (index % 2 === 0 ? -1 : 1) * between(random, 0.5, 1.8);
   const card = keepOnPage(
-    { cx: slot.x + slot.w / 2, cy: slot.y + slot.h / 2, w: slot.w - Math.min(slot.w * 0.06, fromPt(12)), h: cardH, rotation },
+    { cx: slot.x + slot.w / 2, cy: slot.y + slot.h / 2, w: cardW, h: cardH, rotation },
     DECOR_EDGE,
   );
   const w = toPt(card.w);
@@ -707,7 +722,7 @@ export function luggageTag(args: { cx: number; cy: number; w: number; rotation: 
   const blockW = w - inset - h * 0.12;
   const blockH = h * 0.74;
   const centre = rotateAround(cx, cy, left + blockW / 2 - cx, top + blockH / 2 - cy, rotation);
-  const text = badgeBlock(centre.x - blockW / 2, centre.y - blockH / 2, blockW, blockH, rotation, lines);
+  const text = fitWords(badgeBlock(centre.x - blockW / 2, centre.y - blockH / 2, blockW, blockH, rotation, lines));
   return { under, texts: [text], blocks: [boxPolygon(box)] };
 }
 
@@ -782,7 +797,7 @@ export function admitOne(args: { cx: number; cy: number; w: number; rotation: nu
     },
   ];
   const centre = rotateAround(cx, cy, left + blockW / 2, -h / 2 + fromPt(10) + blockH / 2, rotation);
-  texts.push(badgeBlock(centre.x - blockW / 2, centre.y - blockH / 2, blockW, blockH, rotation, lines));
+  texts.push(fitWords(badgeBlock(centre.x - blockW / 2, centre.y - blockH / 2, blockW, blockH, rotation, lines)));
   return { under, texts, blocks: [boxPolygon(box)] };
 }
 
@@ -846,7 +861,7 @@ export function trailPass(args: {
     { text: args.validFor, font: style.fonts.hand, size: style.handSize, leading: 15, color: style.colors.title, gap: 4, maxLines: 1 },
   ];
   const centre = rotateAround(cx, cy, left + blockW / 2, -h / 2 + fromPt(bar + 8) + blockH / 2, rotation);
-  texts.push(badgeBlock(centre.x - blockW / 2, centre.y - blockH / 2, blockW, blockH, rotation, lines));
+  texts.push(fitWords(badgeBlock(centre.x - blockW / 2, centre.y - blockH / 2, blockW, blockH, rotation, lines)));
   return { under, texts, blocks: [boxPolygon(box)] };
 }
 
@@ -882,11 +897,15 @@ export function postmark(args: {
     { kind: "ornament", art, cx: artCentre.x, cy: artCentre.y, size, rotation, tint, opacity: 0.9 },
   ];
   const rPt = toPt(r);
-  const fitted = (text: string, radius: number, size: number) => fitArc(text, args.font, radius, size);
-  const topText = args.top.toUpperCase();
-  const bottomText = args.bottom.toUpperCase();
-  const topSize = fitted(topText, rPt * 0.7, Math.max(6.5, rPt * 0.2));
-  const bottomSize = fitted(bottomText, rPt * 0.78, Math.max(6, rPt * 0.18));
+  const { top: topText, bottom: bottomText, topSize, bottomSize } = ringWords({
+    top: args.top.toUpperCase(),
+    bottom: args.bottom.toUpperCase(),
+    font: args.font,
+    rTop: rPt * 0.7,
+    rBottom: rPt * 0.78,
+    topSize: Math.max(6.5, rPt * 0.2),
+    bottomSize: Math.max(6, rPt * 0.18),
+  });
   const arcs: ArcText[] = [
     { cx, cy, r: rPt * 0.7, text: topText, font: args.font, size: topSize, tracking: topSize * 0.12, color: args.color, at: rotation, opacity: 0.92 },
     { cx, cy, r: rPt * 0.78, text: bottomText, font: args.font, size: bottomSize, tracking: bottomSize * 0.12, color: args.color, at: 180 + rotation, bottom: true, opacity: 0.92 },
@@ -925,6 +944,43 @@ export function fitArc(text: string, font: ThemeStyle["fonts"]["label"], radius:
   const room = radius * Math.PI * 0.8;
   const width = measure(text, font, size) + size * 0.12 * Math.max(0, [...text].length - 1);
   return width > room ? Math.max(4.5, size * (room / width)) : size;
+}
+
+/**
+ * The words round the top and the bottom of one ring — a postmark, a
+ * stitched patch — at sizes that read. Each first takes its own half of the
+ * ring (`fitArc`); words too long for that — a town of twenty-four letters —
+ * share the whole ring between them at the size their face reads at, or
+ * larger; and when even the whole ring will not hold both, the top keeps it
+ * and the bottom (a region, a name printed larger elsewhere on the page) is
+ * left off, rather than either running over the other.
+ */
+export function ringWords(args: {
+  top: string;
+  bottom: string;
+  font: ThemeStyle["fonts"]["label"];
+  rTop: number;
+  rBottom: number;
+  topSize: number;
+  bottomSize: number;
+}): { top: string; bottom: string; topSize: number; bottomSize: number } {
+  const { top, bottom, font, rTop, rBottom } = args;
+  const fitted = { top, bottom, topSize: fitArc(top, font, rTop, args.topSize), bottomSize: fitArc(bottom, font, rBottom, args.bottomSize) };
+  const floor = FACES[font].minSize;
+  const reads = (text: string, size: number) => !text.trim() || size >= floor - 1e-6;
+  if (reads(top, fitted.topSize) && reads(bottom, fitted.bottomSize)) return fitted;
+  // The angle a run of words takes round its ring, radians, tracked an eighth of its size.
+  const span = (text: string, size: number, r: number) => (text.trim() ? (measure(text, font, size) + size * 0.12 * Math.max(0, [...text].length - 1)) / r : 0);
+  const ring = Math.PI * 2 - 0.6;
+  for (let size = Math.max(args.topSize, args.bottomSize); size >= floor - 1e-6; size -= 0.25) {
+    if (span(top, Math.min(size, args.topSize), rTop) + span(bottom, Math.min(size, args.bottomSize), rBottom) <= ring) {
+      return { top, bottom, topSize: Math.min(size, args.topSize), bottomSize: Math.min(size, args.bottomSize) };
+    }
+  }
+  for (let size = args.topSize; size >= floor - 1e-6; size -= 0.25) {
+    if (span(top, size, rTop) <= ring) return { top, bottom: "", topSize: size, bottomSize: fitted.bottomSize };
+  }
+  return fitted;
 }
 
 /** A perforated postage stamp with a picture, as a label shape — city chapters and postcards. */

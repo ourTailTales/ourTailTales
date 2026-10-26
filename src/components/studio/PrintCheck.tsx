@@ -21,9 +21,10 @@ export type PrintCheckState =
   | { kind: "problem"; message: string; pages: number[] }
   | { kind: "soft"; pages: number[] }
   /**
-   * Pages the owner rearranged by hand where something still looks worth a
-   * second look — words moved over a photograph, a sticker over words (see
-   * `lib/book/edit-check`). Theirs to decide, like `soft`.
+   * Pages where something still looks worth a second look: on a page the
+   * owner rearranged by hand, words moved over a photograph or a sticker over
+   * words; on any page, words too long to fit, which as they are would print
+   * cut short (see `lib/book/edit-check`). Theirs to decide, like `soft`.
    */
   | { kind: "layout"; pages: number[]; messages: string[] };
 
@@ -82,8 +83,8 @@ export function PrintCheck({
             ? "Your book can’t be printed yet"
             : check.kind === "layout"
               ? pages.length === 1
-                ? "One page you changed is worth a look"
-                : "A few pages you changed are worth a look"
+                ? "One page is worth a look"
+                : "A few pages are worth a look"
               : pages.length === 1
               ? "One page may print soft"
               : "A few pages may print soft"}
@@ -95,10 +96,7 @@ export function PrintCheck({
             <p>{check.message}</p>
           ) : check.kind === "layout" ? (
             <>
-              <p>
-                On {named}, something you moved or added now sits where it
-                may be hard to see in print:
-              </p>
+              <p>On {named}, something may not print the way you meant:</p>
               <ul className="list-disc pl-5">
                 {[...new Set(check.messages)].slice(0, 4).map((message) => (
                   <li key={message}>{message}</li>

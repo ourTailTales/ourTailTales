@@ -337,6 +337,7 @@ export function createGeminiProvider(): StoryProvider {
               wroteAnEnding: options?.wroteAnEnding,
               stale: options?.stale,
               missedOtherAnimal: options?.missedOtherAnimal,
+              tooLong: options?.tooLong,
             }),
             thumbnails: chapter.thumbnails,
             imageLabels: storyImageLabels(chapter),

@@ -265,7 +265,7 @@ function opener(page: BookPage, context: DesignContext, setting: Setting): PageD
   ]);
   sheet.text(head.block);
   const blurb = stack(head.bottom + 0.022, column, 0.41, [
-    { text: chapter.blurb, font: style.fonts.bodyItalic, size: 11.5, leading: 17, color: style.colors.ink, maxLines: 6 },
+    { text: chapter.blurb, font: style.fonts.bodyItalic, size: 11.5, leading: 17, color: style.colors.ink, maxLines: 7 },
   ], 0.3);
   sheet.text(blurb.block);
 

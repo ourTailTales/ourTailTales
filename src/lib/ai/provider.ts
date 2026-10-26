@@ -71,6 +71,8 @@ export type GenerateOptions = {
   stale?: readonly string[];
   /** The refused draft saw another animal in the pictures and did not say so. */
   missedOtherAnimal?: boolean;
+  /** The refused draft's title or introduction was longer than a page holds whole. */
+  tooLong?: boolean;
   /**
    * This call is already a second attempt, so the provider should not spend
    * a retry of its own on top of it.

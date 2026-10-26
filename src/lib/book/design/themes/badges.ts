@@ -1,4 +1,4 @@
-import { fromPt, lineAt, toPt } from "@/lib/book/design/common";
+import { fitWords, fromPt, lineAt, toPt } from "@/lib/book/design/common";
 import { boxPolygon } from "@/lib/book/design/geometry";
 import { ORN } from "@/lib/book/design/ornaments";
 import { rectPath, roundedRectPath, ticketPath } from "@/lib/book/design/paths";
@@ -72,7 +72,7 @@ export function seedPacket(args: BadgeArgs): Piece {
   if (facts.region) lines.push({ text: facts.region, font: style.fonts.body, size: 8.4, leading: 11, color: style.colors.inkSoft, gap: 1, maxLines: 2 });
   if (facts.name) lines.push({ text: facts.when, font: style.fonts.hand, size: style.handSize, leading: 15, color: style.colors.title, gap: 3, maxLines: 1 });
   const text = block(cx, cy, rotation, { dx: -labelW / 2 + fromPt(9) + textW / 2, dy: fromPt(10), w: textW, h: labelH - fromPt(14) }, lines);
-  return { under, over, texts: [{ ...text, valign: "middle" }], blocks: [boxPolygon({ cx, cy, w, h, rotation })] };
+  return { under, over, texts: [fitWords({ ...text, valign: "middle" })], blocks: [boxPolygon({ cx, cy, w, h, rotation })] };
 }
 
 /* ------------------------------ Cozy Winter ------------------------------ */
@@ -105,7 +105,7 @@ export function knitLabel(args: BadgeArgs): Piece {
   if (facts.name) lines.push({ text: facts.when, font: style.fonts.hand, size: style.handSize, leading: 15, color: style.colors.title, gap: 2, maxLines: 1, align: "center" });
   const inner = w - fromPt(28);
   const text = block(cx, cy, rotation, { dx: 0, dy: fromPt(band / 2 + 2), w: inner, h: h - fromPt(band + 20) }, lines);
-  return { under, texts: [{ ...text, valign: "middle" }], blocks: [boxPolygon({ cx, cy, w, h: h + fromPt(30), rotation })] };
+  return { under, texts: [fitWords({ ...text, valign: "middle" })], blocks: [boxPolygon({ cx, cy, w, h: h + fromPt(30), rotation })] };
 }
 
 /* ------------------------------ Café in the City ------------------------------ */
@@ -143,7 +143,7 @@ export function metroTicket(args: BadgeArgs): Piece {
     { text: facts.name ?? facts.when, font: style.fonts.display, size: 17, leading: 20, color: style.colors.ink, shrinkTo: 10, gap: 2 },
     { text: [facts.region, facts.name ? facts.when : null].filter(Boolean).join("  ·  ") || " ", font: style.fonts.body, size: 8.2, leading: 11, color: style.colors.inkSoft, gap: 1, maxLines: 1 },
   ];
-  texts.push(block(cx, cy, rotation, { dx: -w / 2 + fromPt(12) + mainW / 2, dy: -fromPt(12), w: mainW, h: h - fromPt(44) }, lines));
+  texts.push(fitWords(block(cx, cy, rotation, { dx: -w / 2 + fromPt(12) + mainW / 2, dy: -fromPt(12), w: mainW, h: h - fromPt(44) }, lines)));
   return { under, texts, blocks: [boxPolygon({ cx, cy, w, h, rotation })] };
 }
 
@@ -171,7 +171,7 @@ export function roadSignBadge(args: BadgeArgs): Piece {
   if (facts.region) lines.push({ text: facts.region, font: style.fonts.body, size: 9, leading: 12, color: style.tint.cream, gap: 2, maxLines: 1, align: "center" });
   if (facts.name) lines.push({ text: facts.when, font: style.fonts.hand, size: style.handSize, leading: 15, color: style.tint.sun, gap: 2, maxLines: 1, align: "center" });
   const text = block(cx, cy, rotation, { dx: 0, dy: 0, w: w - fromPt(26), h: h - fromPt(20) }, lines);
-  return { under, texts: [{ ...text, valign: "middle" }], blocks: [boxPolygon({ cx, cy: cy + postH * 0.45, w, h: h + postH * 0.9, rotation })] };
+  return { under, texts: [fitWords({ ...text, valign: "middle" })], blocks: [boxPolygon({ cx, cy: cy + postH * 0.45, w, h: h + postH * 0.9, rotation })] };
 }
 
 /* ------------------------------ Forget-Me-Not ------------------------------ */
@@ -207,5 +207,5 @@ export function keepsakeEnvelope(args: BadgeArgs): Piece {
   if (facts.region) lines.push({ text: facts.region, font: style.fonts.body, size: 10, leading: 13, color: style.colors.inkSoft, gap: 1, maxLines: 1, align: "center" });
   if (facts.name) lines.push({ text: facts.when, font: style.fonts.label, size: 7.4, tracking: 1.8, leading: 11, color: style.colors.title, gap: 3, maxLines: 1, align: "center", uppercase: true });
   const text = block(cx, cy, rotation, { dx: 0, dy: h * 0.2, w: w - fromPt(22), h: h * 0.5 }, lines);
-  return { under, texts: [{ ...text, valign: "middle" }], blocks: [boxPolygon({ cx, cy, w, h, rotation })] };
+  return { under, texts: [fitWords({ ...text, valign: "middle" })], blocks: [boxPolygon({ cx, cy, w, h, rotation })] };
 }

@@ -11,6 +11,7 @@ import { LayoutPicker } from "@/components/studio/LayoutPicker";
 import { NamePositionPicker } from "@/components/studio/controls/NamePositionPicker";
 import { PageVideos } from "@/components/studio/controls/PageVideos";
 import { PhotoPicker, photoLabel } from "@/components/studio/controls/PhotoPicker";
+import { TooLongWarning } from "@/components/studio/controls/TooLongWarning";
 import { UnprintableWarning } from "@/components/studio/controls/UnprintableWarning";
 import { Tabs } from "@/components/studio/controls/Tabs";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
@@ -500,6 +501,10 @@ function ChapterPanel({
   const updateChapterText = useOurTailTalesStore((state) => state.updateChapterText);
   const setChapterHero = useOurTailTalesStore((state) => state.setChapterHero);
   const setChapterScene = useOurTailTalesStore((state) => state.setChapterScene);
+  // The chapter's words are printed on its opener.
+  const opener = useOurTailTalesStore((state) =>
+    state.pages.find((page) => page.kind === "chapter-opener" && page.chapterId === chapterId),
+  );
 
   const chapterPhotos = useMemo(
     () =>
@@ -542,6 +547,7 @@ function ChapterPanel({
         />
       </Field>
       <UnprintableWarning text={chapter.title} />
+      <TooLongWarning pages={[opener]} roles={["title"]} photos={photos} />
 
       <Field label="Date line">
         <input
@@ -554,6 +560,7 @@ function ChapterPanel({
           className={inputClass}
         />
       </Field>
+      <TooLongWarning pages={[opener]} roles={["date"]} photos={photos} />
 
       <Field label="Story">
         <textarea
@@ -565,6 +572,7 @@ function ChapterPanel({
           className={`${inputClass} resize-none leading-relaxed`}
         />
       </Field>
+      <TooLongWarning pages={[opener]} roles={["story"]} photos={photos} />
 
       <button
         type="button"

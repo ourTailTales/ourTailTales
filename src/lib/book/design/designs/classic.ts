@@ -8,6 +8,7 @@ import {
   imprintTexts,
   isEmptyNote,
   lineAt,
+  nameLines,
   noteParagraphs,
   pageNotes,
   textHeight,
@@ -105,14 +106,15 @@ function designPage(page: BookPage, context: DesignContext): PageDesign {
       design.prints = [framedPrint(fitted({ x: 0.2, y: 0.4, w: 0.6, h: 0.44 }, orientation), photoId, context)];
       design.under = [rule(0.335, 0.035, context)];
       design.texts = [
-        lineAt({
+        // A long name takes two lines, the first above.
+        nameLines({
           baseline: 0.235,
           x: 0.1,
+          oneLine: 28,
           paragraph: {
             text: titlePageHeading(meta.petName),
             font: "serif",
             size: 54,
-            shrinkTo: 28,
             color: palette.ink,
             align: "center",
           },

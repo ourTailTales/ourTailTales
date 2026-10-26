@@ -1,4 +1,4 @@
-import { fromPt, lineAt } from "@/lib/book/design/common";
+import { fitWords, fromPt, lineAt, wordsFit } from "@/lib/book/design/common";
 import { labelBlock, ornamentHeight, ornamentPolygon, textPolygon, type Polygon } from "@/lib/book/design/geometry";
 import { ORN } from "@/lib/book/design/ornaments";
 import { rotateAround, type OrnamentShape, type TextBlock } from "@/lib/book/design/primitives";
@@ -28,8 +28,23 @@ function shape(art: string, args: LabelArgs): OrnamentShape {
 }
 
 function piece(label: OrnamentShape, texts: (TextBlock | null)[], extra: Polygon[] = []): Piece {
-  const kept = texts.filter((text): text is TextBlock => Boolean(text));
+  // Fitted to the drawing's writing area, the longest place name included.
+  const kept = texts.filter((text): text is TextBlock => Boolean(text)).map((text) => fitWords(text));
   return { under: [label], texts: kept, blocks: [ornamentPolygon(label), ...extra] };
+}
+
+/**
+ * A label drawn a little bigger, a step at a time, when its words would not
+ * fit its writing area at its own size — a long place and a long date on a
+ * small cloud — up to a third bigger, about the same middle.
+ */
+function grown(args: LabelArgs, draw: (args: LabelArgs) => Piece): Piece {
+  let drawn = draw(args);
+  for (const grow of [1.08, 1.16, 1.24, 1.33]) {
+    if ((drawn.texts ?? []).every((text) => wordsFit(text))) break;
+    drawn = draw({ ...args, size: args.size * grow });
+  }
+  return drawn;
 }
 
 /** A line of hand lettering under a label, turned with it. */
@@ -48,6 +63,10 @@ function under(label: OrnamentShape, text: string, style: ThemeStyle, gap: numbe
 
 /** Sweet Dreams: the place on a stitched cloud. */
 export function cloudBadge(args: LabelArgs): Piece {
+  return grown(args, drawCloudBadge);
+}
+
+function drawCloudBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
   if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.dreamsCloudLabel, args);
@@ -61,6 +80,10 @@ export function cloudBadge(args: LabelArgs): Piece {
 
 /** Lake Days: a felt pennant with the place across it and the season written beneath. */
 export function pennantBadge(args: LabelArgs): Piece {
+  return grown(args, drawPennantBadge);
+}
+
+function drawPennantBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
   if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.lakePennant, args);
@@ -74,6 +97,10 @@ export function pennantBadge(args: LabelArgs): Piece {
 
 /** Tropical Getaway: the place on a coral ribbon banner, the season beneath it. */
 export function bannerBadge(args: LabelArgs): Piece {
+  return grown(args, drawBannerBadge);
+}
+
+function drawBannerBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
   if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.tropicalBanner, args);
@@ -88,6 +115,10 @@ export function bannerBadge(args: LabelArgs): Piece {
 
 /** Road Trip: a kraft luggage tag with the place on it. */
 export function kraftTagBadge(args: LabelArgs): Piece {
+  return grown(args, drawKraftTagBadge);
+}
+
+function drawKraftTagBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
   if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.roadKraftTag, args);
@@ -113,6 +144,10 @@ export function mileMarker(args: Omit<LabelArgs, "facts"> & { number: number }):
 
 /** Sweet Treats: the place in the plain middle of a lace doily. */
 export function doilyBadge(args: LabelArgs): Piece {
+  return grown(args, drawDoilyBadge);
+}
+
+function drawDoilyBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
   if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.treatsDoily, args);

@@ -1,5 +1,7 @@
-import { chapterPlace, closingLineOf, fittedWords, fromPt, lineAt, textHeight } from "@/lib/book/design/common";
+import { chapterPlace, closingLineOf, fittedWords, fromPt, lineAt, nameLines, textHeight } from "@/lib/book/design/common";
 import { arcPolygon, insidePage, ornamentPolygon, photoPolygon, polygonBounds, polygonsTouch, printPolygon, textPolygon, type Polygon } from "@/lib/book/design/geometry";
+import { FACES } from "@/lib/book/design/faces";
+import { FACE_METRICS } from "@/lib/book/design/font-metrics";
 import { artOf } from "@/lib/book/design/ornaments/art";
 import { faceFor, measure } from "@/lib/book/design/text";
 import {
@@ -390,29 +392,58 @@ export function titleWords(
 ): void {
   const { style, memorial } = setting;
   const name = petName(context);
-  sheet.text(
-    lineAt({
+  const nameAt = (size: number) =>
+    nameLines({
       baseline: options.baseline,
       x: SAFE + 0.01,
+      oneLine: 28,
       paragraph: {
         text: name,
         font: options.nameFont,
-        size: options.nameSize,
-        shrinkTo: 28,
+        size,
         color: options.nameColor,
         align: "center",
         ...(options.outline ? { outline: { color: "#ffffff", width: 5 } } : {}),
         ...(options.shadow ? { shadow: { dx: 3.5, dy: 3.5, color: options.shadow } } : {}),
       },
-    }),
-  );
+    });
+  // A name too long for one line takes two, the second above where the one
+  // line would be: a little smaller if that would reach the photograph, and
+  // below it, pushing the tagline down, if even that would.
+  let block = nameAt(options.nameSize);
+  let below = 0;
+  const twoLines = block.paragraphs[0]?.maxLines === 2;
+  if (twoLines) {
+    const prints = sheet.design.prints.map((print) => printPolygon(print));
+    const clear = (candidate: TextBlock) => {
+      const polygon = textPolygon(candidate);
+      return !polygon || (insidePage(polygon, SAFE) && !prints.some((print) => polygonsTouch(polygon, print, 0.006)));
+    };
+    const floor = FACES[options.nameFont].minSize;
+    for (let size = block.paragraphs[0]!.size; !clear(block) && size - 1 >= floor; size -= 1) block = nameAt(size);
+    if (!clear(block)) {
+      block = nameAt(options.nameSize);
+      below = block.paragraphs[0]!.leading!;
+      block = { ...block, y: block.y + fromPt(below) };
+    }
+  }
+  sheet.text(block);
   const words = setting.theme.tagline;
   const tagline = memorial ? words.memorial : words.cheerful;
   const taglineFont = style.fonts[words.font];
   const taglineSize = words.size;
+  // Under a name of two lines, set smaller, the tagline comes up under the
+  // last line: clear of its descenders, its white edge and its shadow.
+  let under = options.nameSize * 0.42 + 8;
+  if (twoLines) {
+    const size = block.paragraphs[0]!.size;
+    const edge = (options.outline ? 5 : 0) + (options.shadow ? 3.5 : 0);
+    const clearance = FACE_METRICS[faceFor(options.nameFont, name)].descent * size + edge + 5 + FACE_METRICS[faceFor(taglineFont, tagline)].ascent * taglineSize * 0.8;
+    under = below + Math.max(size * 0.42 + 8, clearance);
+  }
   sheet.text(
     lineAt({
-      baseline: options.baseline + fromPt(options.nameSize * 0.42 + 8),
+      baseline: options.baseline + fromPt(under),
       x: SAFE + 0.02,
       paragraph: { text: tagline, font: taglineFont, size: taglineSize, color: words.color === "title" ? style.colors.title : style.colors.ink, align: "center", shrinkTo: 12 },
     }),
@@ -421,7 +452,7 @@ export function titleWords(
   if (years && words.years) {
     sheet.text(
       lineAt({
-        baseline: options.baseline + fromPt(options.nameSize * 0.42 + 8 + 22),
+        baseline: options.baseline + fromPt(under + 22),
         x: SAFE + 0.05,
         paragraph: { text: years, font: style.fonts.label, size: 10, tracking: 3, color: options.yearsColor ?? style.colors[words.yearsColor ?? "inkSoft"], align: "center" },
       }),

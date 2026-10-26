@@ -154,11 +154,18 @@ export type EditProblem = {
     | "near-trim"
     | "kept-inside"
     | "kept-legible"
-    | "off-face";
+    | "off-face"
+    /** Words too long for their place even at the smallest they read at: printed as they are, they end cut short. */
+    | "words-cut";
   /** `warn` is worth a look before printing; `info` is what the layer did about it. */
   severity: "warn" | "info";
   message: string;
+  /** For words that do not fit: what the words that do not fit are (`title`, `story`…), where known. */
+  roles?: string[];
 };
+
+/** What the editor says beside words too long for their place (`words-cut`). */
+export const WORDS_CUT_MESSAGE = "These words are too long to fit here, so they would print cut short. Shorten them to print them whole.";
 
 /** A page with the owner's edits applied, and everything the editor needs about it. */
 export type EditedPage = {
@@ -1327,6 +1334,25 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
           break;
         }
       }
+    }
+  }
+
+  // Words that do not fit, whoever wrote them — an introduction made longer
+  // in the editor, a note typed into a small card. The engine has set them
+  // as small as they read and they still run out of room, so as they are
+  // they would print ending on an ellipsis. Never for words within the
+  // book's own limits; always worth saying, edited page or not.
+  for (const element of visible) {
+    if (element.kind !== "text") continue;
+    const block = design.texts[element.ref.index];
+    const laid = block ? layoutTextBlock(block) : null;
+    if (block && laid?.cut) {
+      // A block can hold a title and a story together: name the one that is too long.
+      const candidates = candidatesFor(args);
+      const roles = laid.cutParagraphs
+        .map((index) => block.paragraphs[index]?.text ?? "")
+        .map((text) => candidates.find((candidate) => matches(text, candidate.text))?.role ?? element.role);
+      problems.push({ id: element.id, kind: "words-cut", severity: "warn", message: WORDS_CUT_MESSAGE, roles: [...new Set(roles)] });
     }
   }
 
