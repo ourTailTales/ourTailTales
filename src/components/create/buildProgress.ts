@@ -1,6 +1,5 @@
 import { chapterPileLabel, placeName, possessive, seasonLabel } from "@/components/create/labels";
-import { THEME_OPTIONS, resolveTheme, suggestTheme } from "@/lib/book/design";
-import { legacyTheme } from "@/lib/book/design/theme";
+import { THEME_OPTIONS, resolveTheme, suggestTheme, themeChosenByBook, themeSettled } from "@/lib/book/design";
 import {
   STORY_STOPPED_MESSAGE,
   type StoryClock,
@@ -86,7 +85,7 @@ export function photosLine(facts: AlbumFacts): string {
   // camera wrote. The book still has an order; it is just not the calendar.
   return facts.undated === facts.count
     ? `${found}. They don't say when they were taken, so they stay in the order they came`
-    : `${found}. They don't say when they were taken, so we went by the dates on the files`;
+    : `${found}. They don't say when they were taken, so the book leaves dates off its pages`;
 }
 
 /* ------------------------------ the run ------------------------------ */
@@ -147,37 +146,24 @@ export type ThemeChoice = {
   reason: string | null;
 };
 
+/**
+ * The look the book is in, and why. Settled once, as the cover is first
+ * shown (`themeSettled`), and the same from then on: the chapters arriving
+ * with their places and scenes never move it, so nothing on this screen ever
+ * has to say that the book has changed its look.
+ */
 export function themeChoice(meta: BookMeta, chapters: readonly Chapter[]): ThemeChoice {
   const id = resolveTheme(meta, chapters);
   const name = THEME_OPTIONS.find((option) => option.id === id)?.name ?? "Garden Party";
-  if (meta.themeId || legacyTheme(meta.designId)) return { id, name, reason: null };
+  if (themeChosenByBook(meta)) return { id, name, reason: meta.themePick?.reason || null };
+  if (themeSettled(meta)) return { id, name, reason: null };
+  // Not settled yet, so not on screen yet either: the cover waits for it.
   const suggestion = suggestTheme(meta, chapters);
   return { id, name, reason: suggestion.id === id ? suggestion.reason : null };
 }
 
 function lowerFirst(text: string): string {
   return text ? text[0]!.toLowerCase() + text.slice(1) : text;
-}
-
-/**
- * The theme the book moved to when this chapter was written, or null when it
- * did not move. A chapter's places and scene arrive with its words, and they
- * can tip the book from Garden Party to Seaside Summer; that is worth saying
- * out loud, because the pages on screen change with it.
- */
-export function themeShiftFrom(
-  meta: BookMeta,
-  chapters: readonly Chapter[],
-  chapterId: string,
-): ThemeChoice | null {
-  if (meta.themeId) return null;
-  const before = chapters.map((chapter) =>
-    chapter.id === chapterId
-      ? { ...chapter, scene: undefined, places: [], aiStatus: "pending" as const }
-      : chapter,
-  );
-  const now = themeChoice(meta, chapters);
-  return now.reason && themeChoice(meta, before).id !== now.id ? now : null;
 }
 
 /** "We chose Garden Party: soft florals suit almost every book." */
@@ -215,6 +201,16 @@ export function profileLines(input: Pick<BuildInput, "petName" | "meta" | "chapt
       : themeLine(choice),
   );
   return lines;
+}
+
+/**
+ * Whether the cover is on screen: once the look at the pet is over and the
+ * book's look is settled, or once the book is ready. Until both, the blank
+ * cover goes on shimmering a moment longer rather than showing a cover in
+ * one look that the next moment would redraw in another.
+ */
+export function coverShown(input: Pick<BuildInput, "meta" | "clock" | "chapters" | "ready">): boolean {
+  return input.ready || (profileSettled(input) && themeSettled(input.meta));
 }
 
 /* ------------------------------ steps ------------------------------ */
@@ -484,12 +480,7 @@ export function statusLine(input: BuildInput): string {
     const state = states[index]!;
     const doneAt = clock.doneAt[chapter.id];
     if (state === "done" && doneAt !== undefined) {
-      const written = `Chapter ${n} of ${chapters.length} is written: ${chapter.title}`;
-      const shift = themeShiftFrom(input.meta, chapters, chapter.id);
-      events.push({
-        at: doneAt,
-        text: shift ? `${written}. The book is now in ${shift.name}: ${lowerFirst(shift.reason ?? "")}.` : written,
-      });
+      events.push({ at: doneAt, text: `Chapter ${n} of ${chapters.length} is written: ${chapter.title}` });
     }
     const failedAt = clock.failedAt[chapter.id];
     if (state === "failed" && failedAt !== undefined) {
@@ -588,7 +579,7 @@ export function pageTrail(
 ): TrailPage[] {
   const done = new Set(input.chapters.filter((chapter) => chapter.aiStatus === "done").map((chapter) => chapter.id));
   const allDone = input.chapters.length > 0 && done.size === input.chapters.length;
-  const cover = profileSettled(input) || input.ready;
+  const cover = coverShown(input);
   return [
     { key: "cover", photoId: input.meta.coverPhotoId, ready: cover },
     ...input.pages.map((page) => ({

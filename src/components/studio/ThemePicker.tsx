@@ -5,7 +5,15 @@ import { useMemo } from "react";
 
 import { possessive } from "@/components/create/labels";
 import { track } from "@/lib/analytics";
-import { resolveTheme, suggestTheme, THEME_GROUPS, THEME_OPTIONS, type ThemeOption } from "@/lib/book/design";
+import {
+  resolveTheme,
+  suggestTheme,
+  themeOffer,
+  THEME_GROUPS,
+  THEME_OPTIONS,
+  type ThemeOffer,
+  type ThemeOption,
+} from "@/lib/book/design";
 import { SCRAPBOOK_THEMES, isScrapbookTheme } from "@/lib/book/design/designs/registry";
 import { artImage, artOf } from "@/lib/book/design/ornaments";
 import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
@@ -14,16 +22,18 @@ import type { ThemeId } from "@/types/theme";
 
 /**
  * The theme a book is shown in right now: the owner's choice, or the one the
- * book works out for itself from the pet and the places in it.
+ * book settled on for itself as its cover was first shown.
  */
 export function currentThemeId(meta: BookMeta, chapters: Chapter[]): ThemeId {
   return resolveTheme(meta, chapters);
 }
 
 /**
- * The book's look, as cards: the one the book suggests for this pet first,
- * on its own and saying why, then the rest gathered gently by kind —
- * florals and seasons, places, and the two simple ones.
+ * The book's look, as cards: the one the book chose for this pet first, on
+ * its own and saying why, then the rest gathered gently by kind — florals
+ * and seasons, places, and the two simple ones. When the chapters, written
+ * since, point strongly somewhere else, one line above offers that look
+ * (`themeOffer`); the book never moves to it by itself.
  *
  * A theme is a feeling first ("Seaside Summer"), so each card is a name, a
  * line, a little drawing from the theme itself and its colours as dots big
@@ -44,8 +54,15 @@ export function ThemePicker({
   heading?: boolean;
 }) {
   const setTheme = useOurTailTalesStore((state) => state.setTheme);
+  const declineOffer = useOurTailTalesStore((state) => state.declineThemeOffer);
   const current = currentThemeId(meta, chapters);
-  const suggestion = useMemo(() => suggestTheme(meta, chapters), [meta, chapters]);
+  // The book's own pick, as it made it; a book saved before picks were kept
+  // works one out from its chapters, as it always did.
+  const suggestion = useMemo(
+    () => (meta.themePick ? meta.themePick : suggestTheme(meta, chapters)),
+    [meta, chapters],
+  );
+  const offer = useMemo(() => themeOffer(meta, chapters), [meta, chapters]);
   const suggested = THEME_OPTIONS.find((option) => option.id === suggestion.id);
   const name = meta.petName.trim();
   const groups = THEME_GROUPS.map((group) => ({
@@ -53,15 +70,25 @@ export function ThemePicker({
     options: THEME_OPTIONS.filter((option) => option.group === group.id && option.id !== suggestion.id),
   })).filter((group) => group.options.length > 0);
 
-  const choose = (option: ThemeOption) => {
+  const choose = (option: Pick<ThemeOption, "id">, from: "picker" | "offer" = "picker") => {
     if (option.id === current) return;
     setTheme(option.id);
-    track("theme_changed", { theme: option.id, suggested: option.id === suggestion.id });
+    track("theme_changed", { theme: option.id, suggested: option.id === suggestion.id, offered: from === "offer" });
   };
 
   return (
     <div>
       {heading ? <h2 className="font-display text-lg text-page-ink">The look of the book</h2> : null}
+      {offer ? (
+        <OfferLine
+          offer={offer}
+          onTry={() => choose(offer, "offer")}
+          onDecline={() => {
+            declineOffer(offer.id);
+            track("theme_offer_declined", { theme: offer.id });
+          }}
+        />
+      ) : null}
       <div role="radiogroup" aria-label={name ? `The look of ${possessive(name)} book` : "The look of the book"}>
         {suggested ? (
           <section aria-label="Suggested look" className="mt-3">
@@ -104,6 +131,34 @@ export function ThemePicker({
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * "Lots of beach days in here, want to try Seaside Summer?" One line, a way
+ * to try it and a way to say no; nothing changes until they choose.
+ */
+function OfferLine({ offer, onTry, onDecline }: { offer: ThemeOffer; onTry: () => void; onDecline: () => void }) {
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-(--ott-blush-wash) px-3.5 py-2.5 text-sm leading-snug text-page-ink">
+      <span className="min-w-0 flex-[1_1_14rem]">{offer.line}</span>
+      <span className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onTry}
+          className="inline-flex min-h-11 items-center rounded-full bg-(--ott-rose) px-4 font-semibold text-white hover:bg-(--ott-rose-deep)"
+        >
+          Try {offer.name}
+        </button>
+        <button
+          type="button"
+          onClick={onDecline}
+          className="inline-flex min-h-11 items-center px-2.5 text-page-ink-soft underline decoration-page-line underline-offset-4 hover:text-(--ott-rose-deep)"
+        >
+          No thanks
+        </button>
+      </span>
+    </p>
   );
 }
 

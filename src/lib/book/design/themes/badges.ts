@@ -3,7 +3,7 @@ import { boxPolygon } from "@/lib/book/design/geometry";
 import { ORN } from "@/lib/book/design/ornaments";
 import { rectPath, roundedRectPath, ticketPath } from "@/lib/book/design/paths";
 import { rotateAround, type Shape, type TextBlock } from "@/lib/book/design/primitives";
-import type { Piece, PlaceFacts } from "@/lib/book/design/themes/pieces";
+import { nothingToSay, type Piece, type PlaceFacts } from "@/lib/book/design/themes/pieces";
 import type { ThemeStyle } from "@/lib/book/design/themes/styles";
 
 /**
@@ -43,6 +43,7 @@ function part(cx: number, cy: number, rotation: number, at: { dx: number; dy: nu
  */
 export function seedPacket(args: BadgeArgs): Piece {
   const { cx, cy, w, rotation, facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const h = w * 0.78;
   const wPt = toPt(w);
   const hPt = toPt(h);
@@ -79,6 +80,7 @@ export function seedPacket(args: BadgeArgs): Piece {
 /** A knitted label, sewn on: a fair-isle band, stitched edges, the place in chunky type, hung on yarn. */
 export function knitLabel(args: BadgeArgs): Piece {
   const { cx, cy, w, rotation, facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const h = w * 0.56;
   const wPt = toPt(w);
   const hPt = toPt(h);
@@ -111,6 +113,7 @@ export function knitLabel(args: BadgeArgs): Piece {
 /** A metro ticket: cream card, gold edge, a black band with the line, the place and the date. */
 export function metroTicket(args: BadgeArgs): Piece {
   const { cx, cy, w, rotation, facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const h = w * 0.46;
   const wPt = toPt(w);
   const hPt = toPt(h);
@@ -149,6 +152,7 @@ export function metroTicket(args: BadgeArgs): Piece {
 /** A green road sign on two posts: the place in capitals, the region and the season under it. */
 export function roadSignBadge(args: BadgeArgs): Piece {
   const { cx, cy, w, rotation, facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const h = w * 0.5;
   const wPt = toPt(w);
   const hPt = toPt(h);
@@ -175,6 +179,7 @@ export function roadSignBadge(args: BadgeArgs): Piece {
 /** A small envelope sealed with a heart, the place and the time written across it. */
 export function keepsakeEnvelope(args: BadgeArgs): Piece {
   const { cx, cy, w, rotation, facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const h = w * 0.62;
   const wPt = toPt(w);
   const hPt = toPt(h);

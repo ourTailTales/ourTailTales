@@ -379,7 +379,8 @@ export function buildStoryPrompt(
             chapter.petName ? "the name" : "no name"
           } or "they", "them", "their" — never he, she, him, her, his, hers, himself or herself.`,
     chapter.lifespan ? `Owner-provided lifespan: ${chapter.lifespan}` : null,
-    chapter.dateLabel ? `This period: ${chapter.dateLabel}` : null,
+    chapter.dateLabel && !chapter.datesUnknown ? `This period: ${chapter.dateLabel}` : null,
+    chapter.datesUnknown ? DATES_UNKNOWN_LINE : null,
     storyPosition(chapter),
     bookOutlineLines(chapter),
     albumShape(chapter),
@@ -418,8 +419,16 @@ export function buildStoryPrompt(
 
   return `${lines.join("\n")}
 
-Write this period's title, a short date label, and the 25 to 40 word introduction to these weeks — what they were about, not what one photograph shows and not the weather turning. Then give the scene: where these weeks mostly happened, from what the attached pictures show.${layout}`;
+Write this period's title, ${chapter.datesUnknown ? "an empty date label (the dates are not known)" : "a short date label"}, and the 25 to 40 word introduction to these weeks — what they were about, not what one photograph shows and not the weather turning. Then give the scene: where these weeks mostly happened, from what the attached pictures show.${layout}`;
 }
+
+/**
+ * What the writer is told when the chapter's dates are not known: its files
+ * carry no date from the camera, only the day they were copied, which is
+ * never sent. Without this the model filled the gap with a season.
+ */
+export const DATES_UNKNOWN_LINE =
+  "When these photographs were taken is not known: the files carry no dates from the camera. Do not name or guess a season, a month, a year, a holiday or a time of year anywhere — not in the title, the introduction, a caption or a note — and leave the date label empty. Write about what the pictures show, and where this period falls among the chapters, instead.";
 
 /** What is attached, and how the pictures are labelled. */
 function attachedLine(chapter: StoryRequest): string {

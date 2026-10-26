@@ -4,6 +4,7 @@ import { PROMPT_EXAMPLE_LINES } from "@/lib/ai/examples";
 import { PROFILE_SYSTEM_PROMPT, buildProfilePrompt } from "@/lib/ai/profile-prompt";
 import { SUGGESTED_THEMES } from "@/lib/ai/themes";
 import {
+  DATES_UNKNOWN_LINE,
   buildStoryPrompt,
   guessesTheSex,
   mentionsTheCamera,
@@ -35,6 +36,33 @@ function chapterOf(overrides: Partial<StoryRequest> = {}): StoryRequest {
 }
 
 describe("buildStoryPrompt", () => {
+  it("tells the writer when the dates are not known, and gives it none", () => {
+    const prompt = buildStoryPrompt(
+      chapterOf({
+        // The owner's own years are theirs to print; none here, to see that no other gets in.
+        lifespan: "",
+        dateLabel: "",
+        datesUnknown: true,
+        seasons: [],
+        photos: [
+          { i: 1, orientation: "landscape" },
+          { i: 2, orientation: "portrait" },
+        ],
+      }),
+    );
+    expect(prompt).toContain(DATES_UNKNOWN_LINE);
+    expect(prompt).toContain("an empty date label (the dates are not known)");
+    expect(prompt).not.toContain("This period:");
+    expect(prompt).not.toContain("Seasons in this period");
+    expect(prompt).not.toMatch(/\b20\d{2}\b/);
+  });
+
+  it("says nothing of unknown dates when the camera dated the chapter", () => {
+    const prompt = buildStoryPrompt(chapterOf());
+    expect(prompt).not.toContain(DATES_UNKNOWN_LINE);
+    expect(prompt).toContain("This period: 2019–2020");
+  });
+
   it("keeps pre-signup stories anonymous without inventing a pet name", () => {
     const prompt = buildStoryPrompt(chapterOf({ petName: "", lifespan: "" }));
 

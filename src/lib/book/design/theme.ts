@@ -1,15 +1,22 @@
-import { seasonOfMonth, type Season } from "@/lib/geo";
+import { clusterCentroids, seasonOfMonth, type Season } from "@/lib/geo";
+import { kmBetween } from "@/lib/photo/cluster";
+import { cameraDate } from "@/lib/photo/dates";
 import type { BookMeta, Chapter, DesignId, PlaceLabel } from "@/types/book";
+import type { PhotoAsset } from "@/types/photo";
 import { SCENE_IDS, type Personality, type SceneId, type ThemeId } from "@/types/theme";
 
 /**
  * Which look a book is in, and what each of its chapters is about.
  *
  * The owner can choose a theme, and that always wins. Left to itself, the
- * book looks at where its chapters happened — a book of beach summers is a
- * seaside book, a book of trails a woodland one — then at what the AI made
- * of the pet, and otherwise settles on Garden Party, the soft, flowery look
- * most people making these books are after.
+ * book chooses once, as its cover is first shown, from what is known before
+ * any chapter is written (`openingTheme`): whether the pet has died, what
+ * the AI made of the pet, and what the album's own facts say — a trip of
+ * many far-apart places, a fortnight in the tropics, a few weeks of winter.
+ * Most books settle on Garden Party, the soft, flowery look most people
+ * making these books are after. That choice is pinned into the book
+ * (`pinTheme`) and never changes on its own: the chapters' places and
+ * scenes, which arrive later, can only offer another look (`themeOffer`).
  *
  * Nothing here draws anything; the themes (`themes.ts`) turn a theme, a
  * chapter's scene and its season into paper, type and ornaments.
@@ -452,18 +459,276 @@ export function moodTheme(personality: Personality, energy: "calm" | "lively"): 
 }
 
 /**
- * The theme a book is printed in. The owner's pick wins; a book saved in one
- * of the old designs keeps that look; otherwise the book chooses
- * (`suggestTheme`).
+ * The theme a book is printed in: the one pinned into it (the owner's pick,
+ * or the book's own from the moment its cover was first shown); a book saved
+ * in one of the old designs keeps that look; the book's own pick again when
+ * a design dropped the pinned theme (`withDesign`); and only for a book that
+ * has never been pinned — one saved before pinning existed — what its
+ * chapters say (`suggestTheme`).
  */
 export function resolveTheme(meta: BookMeta, chapters: readonly Chapter[]): ThemeId {
   if (meta.themeId && isThemeId(meta.themeId)) return meta.themeId;
-  return legacyTheme(meta.designId) ?? suggestTheme(meta, chapters).id;
+  const legacy = legacyTheme(meta.designId);
+  if (legacy) return legacy;
+  const pick = meta.themePick?.id;
+  if (pick && isThemeId(pick) && isDecorated(pick)) return pick;
+  return suggestTheme(meta, chapters).id;
+}
+
+/**
+ * Whether the book's look is settled: pinned into it, or fixed by one of the
+ * old designs. Until it is, the cover is not shown — a cover drawn in one
+ * look and then redrawn in another is the thing this is here to prevent.
+ */
+export function themeSettled(meta: Pick<BookMeta, "themeId" | "designId">): boolean {
+  return (Boolean(meta.themeId) && isThemeId(meta.themeId)) || legacyTheme(meta.designId) !== null;
+}
+
+/** Whether the theme in force is the book's own pick, rather than one the owner chose. */
+export function themeChosenByBook(meta: Pick<BookMeta, "themeId" | "themePick">): boolean {
+  return Boolean(meta.themePick && meta.themeId === meta.themePick.id);
+}
+
+/**
+ * The book with its own choice of theme pinned in, once: a book whose look
+ * is already settled — the owner chose, or it was pinned before — comes back
+ * as it is. Never touches the owner's edits, and never says anything: the
+ * look it pins is the one the cover is about to be drawn in.
+ */
+export function pinTheme<T extends BookMeta>(meta: T, pick: { id: ThemeId; reason: string }): T {
+  if (themeSettled(meta)) return meta;
+  return { ...meta, themeId: pick.id, themePick: { id: pick.id, reason: pick.reason } };
 }
 
 /** The same book, in another theme. */
 export function withTheme<T extends BookMeta>(meta: T, id: ThemeId): T {
   return meta.themeId === id ? meta : { ...meta, themeId: id };
+}
+
+/* ------------------------------ the first look ------------------------------ */
+
+/** What the first choice of theme reads from a photograph. */
+export type AlbumPhoto = Pick<PhotoAsset, "lat" | "lng" | "capturedAt" | "dateSource"> &
+  Partial<Pick<PhotoAsset, "usable" | "isDuplicate">>;
+
+/**
+ * What the album says before any chapter is written: how many photographs
+ * there are, where they were taken — counted from their coordinates, without
+ * waiting for anything to be named — and over how long, by the camera's
+ * dates only (`cameraDate`).
+ */
+export type AlbumSignals = {
+  /** Photographs that can go in the book. */
+  photos: number;
+  /** Of those, how many know where they were taken. */
+  located: number;
+  /** Different places, by their coordinates: each a cluster of a few photographs within 25 km. */
+  places: number;
+  /** The share of the located photographs taken in the most photographed place, 0..1. */
+  biggestPlace: number;
+  /** How far apart the two farthest of those places are, in km. */
+  spreadKm: number;
+  /** Located photographs taken in the tropics. */
+  tropical: number;
+  /** Photographs with the camera's date. */
+  dated: number;
+  /** Days from the first camera date to the last; null while fewer than half the photographs have one. */
+  spanDays: number | null;
+  /** Dated photographs taken in winter where they were taken. */
+  winter: number;
+};
+
+const TROPICS_LATITUDE = 23.5;
+
+export function albumSignals(album: readonly AlbumPhoto[]): AlbumSignals {
+  const photos = album.filter((photo) => photo.usable !== false && !photo.isDuplicate);
+  const points = photos
+    .filter((photo) => typeof photo.lat === "number" && typeof photo.lng === "number")
+    .map((photo) => ({ lat: photo.lat!, lng: photo.lng! }));
+  // A place is a few photographs, not one: a single picture from a motorway
+  // services is not a stop on a road trip.
+  const least = Math.max(2, Math.ceil(points.length * 0.05));
+  const clusters = clusterCentroids(points, Number.POSITIVE_INFINITY).filter((cluster) => cluster.count >= least);
+  let spreadKm = 0;
+  for (const [index, a] of clusters.entries()) {
+    for (const b of clusters.slice(index + 1)) spreadKm = Math.max(spreadKm, kmBetween(a.centroid, b.centroid));
+  }
+  const dates = photos
+    .map((photo) => ({ at: cameraDate(photo), lat: photo.lat }))
+    .filter((entry): entry is { at: number; lat: number | undefined } => entry.at !== null);
+  const span =
+    dates.length > 0 && dates.length * 2 >= photos.length
+      ? (Math.max(...dates.map((entry) => entry.at)) - Math.min(...dates.map((entry) => entry.at))) / 86_400_000
+      : null;
+  return {
+    photos: photos.length,
+    located: points.length,
+    places: clusters.length,
+    biggestPlace: points.length > 0 ? (clusters[0]?.count ?? 0) / points.length : 0,
+    spreadKm: Math.round(spreadKm),
+    tropical: points.filter((point) => Math.abs(point.lat) <= TROPICS_LATITUDE).length,
+    dated: dates.length,
+    spanDays: span === null ? null : Math.round(span),
+    winter: dates.filter((entry) => seasonOfMonth(new Date(entry.at).getUTCMonth(), entry.lat) === "winter").length,
+  };
+}
+
+/** A few weeks: a trip or a holiday, rather than a stretch of a life. */
+const TRIP_DAYS = 60;
+
+/** Enough of the album knows where it was for the places to speak for it. */
+function locatedEnough(album: AlbumSignals): boolean {
+  return album.located >= 6 && album.located * 2 >= album.photos;
+}
+
+/** Many places far apart, none of them home, over a few weeks: the open road. */
+function onTheRoad(album: AlbumSignals): boolean {
+  return (
+    locatedEnough(album) &&
+    album.spanDays !== null &&
+    album.spanDays <= TRIP_DAYS &&
+    album.places >= 4 &&
+    album.biggestPlace < 0.5 &&
+    album.spreadKm >= 150
+  );
+}
+
+/** Most of the located photographs in the tropics. */
+function inTheTropics(album: AlbumSignals): boolean {
+  return locatedEnough(album) && album.tropical * 10 >= album.located * 6;
+}
+
+/** A few weeks, nearly all of them in winter. */
+function inWinter(album: AlbumSignals): boolean {
+  return (
+    album.dated >= 6 &&
+    album.spanDays !== null &&
+    album.spanDays <= 100 &&
+    album.winter * 10 >= album.dated * 8
+  );
+}
+
+/** Why the AI's own pick suits the book, in the words of what it looked for (`lib/ai/themes`). */
+const SEEN: Partial<Record<ThemeId, string>> = {
+  seaside: "There's water and sand in the photos",
+  winter: "There's snow in the photos",
+  desert: "There's desert sun in the photos",
+  woodland: "The photos are full of trails and trees",
+  cafe: "The photos are mostly about town",
+  meadow: "The photos are full of fields and parks",
+};
+
+/**
+ * The book's own choice of theme, made once, before any chapter is written,
+ * as its cover is about to be shown — and a short line saying why.
+ *
+ * In order:
+ * - a book about a pet who has died is in Forget-Me-Not, the look made for
+ *   remembering;
+ * - an album of a few weeks spent in four or more places far apart, none of
+ *   them home, is a road trip;
+ * - the AI's look at the photographs, when it saw something particular —
+ *   water, snow, trails, the city — and a beach in the tropics is Tropical
+ *   Getaway rather than Seaside;
+ * - a few weeks in the tropics is a getaway; a few weeks of winter is Cozy
+ *   Winter;
+ * - the pet's character: the sleepy and cuddly to Sweet Dreams, the playful
+ *   to Sweet Treats;
+ * - and otherwise Garden Party.
+ *
+ * The album's dates are the camera's only, and a trip is only ever a trip of
+ * a few weeks: an album of a life with holidays in it is still that life,
+ * and the holidays can offer their own look once the chapters are written
+ * (`themeOffer`).
+ */
+export function openingTheme(meta: BookMeta, album: AlbumSignals): { id: ThemeId; reason: string } {
+  const name = meta.petName.trim();
+  if (meta.stillHere === false) return { id: "forgetmenot", reason: `A gentle look for remembering ${name || "them"}` };
+  if (onTheRoad(album)) return { id: "roadtrip", reason: `${album.places} different places, one very good traveller` };
+  const vibe = meta.petProfile?.vibe;
+  const species = meta.species?.trim() || "pet";
+  const suggested = vibe?.suggestedTheme;
+  const short = album.spanDays !== null && album.spanDays <= TRIP_DAYS;
+  if (suggested && isThemeId(suggested) && isDecorated(suggested) && suggested !== "garden" && suggested !== "forgetmenot") {
+    if ((suggested === "seaside" || suggested === "lake") && inTheTropics(album)) {
+      return { id: "tropical", reason: "Somewhere sunny and tropical" };
+    }
+    return { id: suggested, reason: SEEN[suggested] ?? `It suits a ${vibe!.personality} ${species}` };
+  }
+  if (short && inTheTropics(album)) return { id: "tropical", reason: "Somewhere sunny and tropical" };
+  if (inWinter(album)) return { id: "winter", reason: "Taken in the depths of winter" };
+  const mood = vibe ? moodTheme(vibe.personality, vibe.energy) : null;
+  if (mood === "dreams") return { id: "dreams", reason: `Made for a calm, cuddly ${species}` };
+  if (mood === "treats") return { id: "treats", reason: `Made for a playful, happy ${species}` };
+  return { id: "garden", reason: "Soft florals suit almost every book" };
+}
+
+/* ------------------------------ a look worth offering ------------------------------ */
+
+/** What a chapter-led theme says about the book, before "want to try …?". */
+function offerWords(id: ThemeId, signals: PlaceSignals, count: number): string {
+  switch (id) {
+    case "seaside":
+      return signals.scenes.lake > 0 ? "Lots of days by the water in here" : "Lots of beach days in here";
+    case "lake":
+      return "Lots of lake days in here";
+    case "tropical":
+      return "Lots of sunny, tropical days in here";
+    case "roadtrip":
+      return `${count} different places in here`;
+    case "woodland":
+      return "Lots of trails and mountains in here";
+    case "winter":
+      return "Lots of snow days in here";
+    case "desert":
+      return "Lots of desert days in here";
+    case "cafe":
+      return "Lots of city days in here";
+    case "meadow":
+      return "Lots of parks and open country in here";
+    default:
+      return "The chapters suit another look";
+  }
+}
+
+export type ThemeOffer = {
+  id: ThemeId;
+  name: string;
+  /** Why, in the chapters' terms: "3 of 5 chapters are by the water". */
+  reason: string;
+  /** "Lots of beach days in here, want to try Seaside Summer?" */
+  line: string;
+};
+
+/**
+ * Another look, offered once the book is written, when its chapters point
+ * strongly somewhere the book's own first pick did not — never switched to.
+ *
+ * Only while the book is in its own pick: a look the owner chose is theirs,
+ * and nothing second-guesses it. Strongly means what `suggestTheme` would
+ * pick from the places alone, over at least two chapters — half the book in
+ * one kind of place, or a road trip's many places — and, for a book of
+ * remembering, nothing festive and two thirds of it in one kind of place.
+ * Null too once the owner has said no to it.
+ */
+export function themeOffer(
+  meta: BookMeta,
+  chapters: readonly Chapter[],
+  options: { latitudeOf?: (chapter: Chapter) => number | null | undefined } = {},
+): ThemeOffer | null {
+  if (!themeChosenByBook(meta) || chapters.length < 2) return null;
+  const signals = placeSignals(chapters, options);
+  const found = placeTheme(signals, SUGGESTION_RULES);
+  if (!found || found.id === meta.themeId || found.id === meta.themeDeclined || found.count < 2) return null;
+  if (meta.stillHere === false && (CHEERFUL_ONLY.has(found.id) || found.count * 3 < chapters.length * 2)) return null;
+  const name = THEME_OPTIONS.find((option) => option.id === found.id)?.name;
+  if (!name) return null;
+  return {
+    id: found.id,
+    name,
+    reason: found.reason,
+    line: `${offerWords(found.id, signals, found.count)}, want to try ${name}?`,
+  };
 }
 
 /* ------------------------------ seasons ------------------------------ */

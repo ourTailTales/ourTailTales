@@ -6,6 +6,7 @@ import { photoCaption, type DesignContext, type PageDesign } from "@/lib/book/de
 import { applyEdits, hasPageEdits, pageEditsOf, type EditedPage } from "@/lib/book/design/overrides";
 import { isDecorated, legacyTheme, resolveTheme } from "@/lib/book/design/theme";
 import { resolvePalette } from "@/lib/book/palette";
+import { cameraDate } from "@/lib/photo/dates";
 import type { BookMeta, BookPage, Chapter, DesignId } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 import type { ThemeId } from "@/types/theme";
@@ -15,8 +16,11 @@ export {
   DECORATED_THEMES,
   THEME_GROUPS,
   THEME_OPTIONS,
+  albumSignals,
   isDecorated,
   isThemeId,
+  openingTheme,
+  pinTheme,
   placeSignals,
   resolveTheme,
   sceneOf,
@@ -24,10 +28,16 @@ export {
   seasonOfChapter,
   suggestTheme,
   SUGGESTION_RULES,
+  themeChosenByBook,
+  themeOffer,
+  themeSettled,
   withTheme,
+  type AlbumPhoto,
+  type AlbumSignals,
   type PlaceSignals,
   type SuggestionRule,
   type ThemeGroup,
+  type ThemeOffer,
   type ThemeOption,
 } from "@/lib/book/design/theme";
 
@@ -151,7 +161,10 @@ export function designContext(args: {
     palette: resolvePalette(meta),
     orientationOf: (id) => photos.get(id)?.orientation,
     aspectOf: (id) => aspectOfPhoto(photos.get(id)),
-    captionOf: (id) => photoCaption(photos.get(id)?.capturedAt),
+    // The camera's date only: a file's own date is the day it was copied.
+    // A chapter mostly without the camera's dates has none (`knownDates`),
+    // so none of its pages prints one either.
+    captionOf: (id) => (chapter && chapter.startAt === null ? null : photoCaption(cameraDate(photos.get(id)))),
   };
 }
 

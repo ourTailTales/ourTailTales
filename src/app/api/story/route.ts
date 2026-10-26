@@ -39,6 +39,9 @@ const requestSchema = z.object({
   notes: z.string().max(240).optional(),
   lifespan: z.string().max(40).optional().default(""),
   dateLabel: z.string().max(60).optional().default(""),
+  // The photographs' dates are not known (no camera dates): the writer names
+  // no season or year and the label comes back empty.
+  datesUnknown: z.boolean().optional(),
   // Where this period sits in the book, so the first one can read as a
   // homecoming and later ones don't start the story over.
   chapterNumber: z.number().int().positive().max(100).optional(),

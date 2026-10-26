@@ -1,6 +1,7 @@
 "use client";
 
 import type { PhotoAsset } from "@/types/photo";
+import { cameraDate } from "@/lib/photo/dates";
 
 /**
  * A grid of the album, one photo selectable at a time.
@@ -74,14 +75,18 @@ export function PhotoPicker({
   );
 }
 
-/** "Photo 3, 14 May 2021", or just "Photo 3" when the file never said when. */
+/**
+ * "Photo 3, 14 May 2021", or just "Photo 3" when the camera never said when.
+ * A file's own date is the day it was copied, not the day it was taken.
+ */
 export function photoLabel(
   photo: Pick<PhotoAsset, "capturedAt" | "dateSource">,
   index: number,
 ): string {
   const name = `Photo ${index + 1}`;
-  if (photo.capturedAt === null || photo.dateSource === "unknown") return name;
-  const date = new Date(photo.capturedAt);
+  const taken = cameraDate(photo);
+  if (taken === null) return name;
+  const date = new Date(taken);
   if (Number.isNaN(date.getTime())) return name;
   return `${name}, ${date.toLocaleDateString(undefined, {
     day: "numeric",

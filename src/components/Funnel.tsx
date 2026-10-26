@@ -870,6 +870,11 @@ export function Funnel({
     const letScreenSleep = holdScreenAwake();
     try {
       await lookAtThePet(run.signal);
+      // The cover is shown from here on, so the book's look is settled now
+      // and kept: the look at the pet usually settled it as it landed; this
+      // is for one that failed, timed out or was not needed. The chapters
+      // written next can only offer another look, never switch to one.
+      useOurTailTalesStore.getState().settleTheme();
       await runStories(pending, run.signal);
 
       // One more go at what failed, after a breath, and only while somebody

@@ -28,7 +28,7 @@ import {
   type BackgroundRecipe,
 } from "@/lib/book/design/themes/backgrounds";
 import { SHORE, item, type Kit } from "@/lib/book/design/themes/kits";
-import { admitOne, ornament, postmark, themedPrint } from "@/lib/book/design/themes/pieces";
+import { admitOne, nothingToSay, ornament, postmark, themedPrint } from "@/lib/book/design/themes/pieces";
 import type { ThemeStyle } from "@/lib/book/design/themes/styles";
 import { SAFE } from "@/lib/book/layouts";
 import type { BookPage } from "@/types/book";
@@ -283,7 +283,9 @@ function seasideOpener(page: BookPage, context: DesignContext, setting: Setting)
       paragraph: { text: facts.name ? "Greetings from" : chapter.title, font: style.fonts.display, size: 30, shrinkTo: 16, color: style.colors.title, align: "center" },
     }),
   );
-  sheet.text(
+  // The big postcard letters say where, or else when; a chapter with
+  // neither leaves the sky to the title above it rather than print nothing.
+  if (!nothingToSay(facts)) sheet.text(
     lineAt({
       baseline: 0.29,
       x: SAFE + 0.012,
@@ -325,7 +327,8 @@ function seasideOpener(page: BookPage, context: DesignContext, setting: Setting)
   );
   // The postmark is struck by the print's top corner, never across its photograph or the words.
   const top = hero.cy - hero.h / 2;
-  strikePostmark(
+  // A postmark with no place and no date on it would be an empty ring.
+  if (!nothingToSay(facts)) strikePostmark(
     sheet,
     [
       { cx: hero.cx - hero.w / 2 + 0.01, cy: top - 0.045 },

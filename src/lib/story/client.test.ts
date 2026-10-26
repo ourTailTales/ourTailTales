@@ -320,3 +320,94 @@ describe("a chapter that finished meanwhile with the same title or words", () =>
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("what the writer is told about dates", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(draft)));
+    vi.stubGlobal("fetch", fetchMock);
+    thumbs.missing.clear();
+    thumbs.size = 10;
+    storeChapters.list = [];
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const COPIED = Date.UTC(2026, 9, 14);
+  const ids = ["hero", "p1", "p2", "p3", "p4", "p5"];
+  const album = (dated: (index: number) => boolean) =>
+    new Map<string, PhotoAsset>(
+      ids.map((id, index) => [
+        id,
+        {
+          id,
+          capturedAt: dated(index) ? Date.UTC(2019, 6, index + 1) : COPIED + index * 60_000,
+          dateSource: dated(index) ? "exif" : "lastModified",
+          orientation: "landscape",
+          qualityScore: index / 10,
+        } as PhotoAsset,
+      ]),
+    );
+  const chapterOf = (patch: Partial<Chapter>): Chapter =>
+    ({
+      id: "c1",
+      index: 0,
+      photoIds: ids,
+      candidateIds: ids,
+      heroPhotoId: "hero",
+      places: [],
+      title: "Chapter 1",
+      blurb: "",
+      aiStatus: "pending",
+      ...patch,
+    }) as unknown as Chapter;
+  const context = { petName: "Biscuit", birthYear: "", deathYear: "" };
+  const sent = (): StoryRequest => JSON.parse(fetchMock.mock.calls.at(-1)![1].body as string) as StoryRequest;
+
+  it("says the dates are unknown for copied files, and sends none of theirs", async () => {
+    const photos = album(() => false);
+    await generateChapterStory(chapterOf({ startAt: null, endAt: null, dateLabel: "" }), photos, context);
+    const body = sent();
+    expect(body.datesUnknown).toBe(true);
+    expect(body.dateLabel).toBe("");
+    expect(body.seasons).toEqual([]);
+    expect(body.photos!.every((entry) => entry.on === undefined)).toBe(true);
+    expect(JSON.stringify(body)).not.toMatch(/2026/);
+  });
+
+  it("sends a mostly undated chapter as undated, even the camera's few dates in it", async () => {
+    const photos = album((index) => index < 2);
+    await generateChapterStory(chapterOf({ startAt: null, endAt: null, dateLabel: "" }), photos, context);
+    const body = sent();
+    expect(body.datesUnknown).toBe(true);
+    expect(body.seasons).toEqual([]);
+    expect(body.photos!.every((entry) => entry.on === undefined)).toBe(true);
+  });
+
+  it("sends a dated chapter the camera's dates only, and its seasons from them", async () => {
+    const photos = album((index) => index !== 3);
+    await generateChapterStory(
+      chapterOf({ startAt: Date.UTC(2019, 6, 1), endAt: Date.UTC(2019, 6, 6), dateLabel: "July 2019" }),
+      photos,
+      context,
+    );
+    const body = sent();
+    expect(body.datesUnknown).toBeUndefined();
+    expect(body.dateLabel).toBe("July 2019");
+    expect(body.seasons).toEqual(["summer (100% of photos)"]);
+    // Photograph 3 on the pages is "p3", the copied one: no date for it.
+    expect(body.photos!.map((entry) => entry.on)).toEqual(["2019-07-02", "2019-07-03", undefined, "2019-07-05", "2019-07-06"]);
+    expect(JSON.stringify(body)).not.toMatch(/2026/);
+  });
+
+  it("gives an undated chapter no dates in the book's outline", () => {
+    const outline = bookOutline([
+      chapterOf({ id: "c1", index: 0, startAt: null, endAt: null, dateLabel: "" }),
+      chapterOf({ id: "c2", index: 1, startAt: null, endAt: null, dateLabel: "" }),
+    ]);
+    expect(outline.chapters.map((entry) => entry.dates)).toEqual(["", ""]);
+    expect(outline.chapters.some((entry) => entry.gapDays !== undefined)).toBe(false);
+  });
+});

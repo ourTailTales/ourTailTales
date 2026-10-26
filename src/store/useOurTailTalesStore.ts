@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 
-import { pickCover, pickHero, proposeChapters } from "@/lib/photo/cluster";
+import { formatDateLabel, pickCover, pickHero, proposeChapters } from "@/lib/photo/cluster";
 import { newId } from "@/lib/photo/id";
 import { groupDuplicates, selectablePhotos } from "@/lib/photo/dedupe";
 import {
@@ -27,7 +27,16 @@ import {
 import { distinctTitle, titlesClash } from "@/lib/story/lines";
 import { chapterBodyIds } from "@/lib/story/client";
 import { coverPhotoIdFrom } from "@/lib/story/profile";
-import { resolveTheme, withTheme } from "@/lib/book/design";
+import {
+  albumSignals,
+  openingTheme,
+  pinTheme,
+  resolveTheme,
+  suggestTheme,
+  themeSettled,
+  withTheme,
+} from "@/lib/book/design";
+import { knownDates } from "@/lib/photo/dates";
 import {
   hasLayoutEditsOutside,
   keepWordsOnly,
@@ -327,8 +336,17 @@ type Actions = {
    * `sentPhotoIds` are those photographs, in the order they were sent.
    */
   applyPetProfile: (profile: PetProfile, sentPhotoIds: string[]) => void;
-  /** The owner chose the book's look; `null` hands it back to the book. */
+  /** The owner chose the book's look; `null` hands it back to the book's own pick. */
   setTheme: (themeId: ThemeId | null) => void;
+  /**
+   * The book settles on its look, once, as its cover is first shown: the
+   * owner's pick if there is one, otherwise the book's own (`openingTheme`),
+   * pinned into `meta.themeId`. A book already settled is left alone, and
+   * nothing the owner moved or wrote is touched or remarked on.
+   */
+  settleTheme: () => void;
+  /** The owner said no to the look the chapters offered (`themeOffer`). */
+  declineThemeOffer: (themeId: ThemeId) => void;
   /** The owner's say on where a chapter happened; `null` hands it back. */
   setChapterScene: (chapterId: string, scene: SceneId | null) => void;
   /**
@@ -774,7 +792,10 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
           ...chapter,
           ...opened,
           title: story.title || chapter.title,
-          dateLabel: story.dateLabel || chapter.dateLabel,
+          // A chapter whose dates are not known has no date line, whatever
+          // came back: the writer was told so (`datesUnknown`), and a season
+          // or a year it supplied anyway would be invented.
+          dateLabel: chapter.startAt === null ? "" : story.dateLabel || chapter.dateLabel,
           blurb: story.blurb || chapter.blurb,
           // Where the model judged the chapter happened. The owner's own
           // choice lives in `sceneOverride` and is never touched here.
@@ -785,7 +806,14 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
           aiError: undefined,
         };
       });
-      const chapters = withDistinctTitle(written, chapterId);
+      // Titles the owner has changed since the book was written are theirs,
+      // and never renamed to make room for this one.
+      const ownerTitled = new Set(
+        (state.originalBook?.chapters ?? [])
+          .filter((original) => written.some((entry) => entry.id === original.id && entry.title !== original.title))
+          .map((original) => original.id),
+      );
+      const chapters = withDistinctTitle(written, chapterId, ownerTitled);
       // The closing page's line comes with the book's last chapter. Taken only
       // while that chapter is still the last one — a book made longer since
       // the request went out has a different last chapter, whose own line is
@@ -827,12 +855,19 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       );
       const usable = inAlbum && !opensWritten ? inAlbum : null;
       const chapters = usable ? reopenAround(state.chapters, usable, state.photos) : state.chapters;
-      const meta: BookMeta = {
-        ...state.meta,
-        petProfile: profile,
-        paletteIndex: 0,
-        ...(usable ? { coverPhotoId: usable } : {}),
-      };
+      // The cover is shown the moment this lands, so the book's look is
+      // settled now, from what the look at the pet just said and what the
+      // album knows — and never again on its own.
+      const meta: BookMeta = settledMeta(
+        {
+          ...state.meta,
+          petProfile: profile,
+          paletteIndex: 0,
+          ...(usable ? { coverPhotoId: usable } : {}),
+        },
+        chapters,
+        state.photos,
+      );
       return {
         meta,
         storyClock: { ...state.storyClock, profileAt: Date.now() },
@@ -849,7 +884,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
     set((state) => {
       const meta =
         themeId === null
-          ? { ...state.meta, themeId: undefined }
+          ? settledMeta({ ...state.meta, themeId: state.meta.themePick?.id }, state.chapters, state.photos)
           : withTheme(state.meta, themeId);
       // Where things were moved to belonged to the old look's composition. In
       // the new one they start from its design again; what the owner wrote
@@ -864,6 +899,17 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
           "The new look starts from its own design, so the things you moved, resized or added are back where it puts them. Your words are kept.",
       };
     }),
+
+  settleTheme: () =>
+    set((state) => {
+      const meta = settledMeta(state.meta, state.chapters, state.photos);
+      return meta === state.meta ? {} : { meta };
+    }),
+
+  declineThemeOffer: (themeId) =>
+    set((state) =>
+      state.meta.themeDeclined === themeId ? {} : { meta: { ...state.meta, themeDeclined: themeId } },
+    ),
 
   setChapterScene: (chapterId, scene) =>
     set((state) => ({
@@ -903,40 +949,46 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
   dismissReveal: () => set({ revealPending: null, revealShown: true }),
 
   finishStoryGeneration: () =>
-    set((state) => ({
-      funnelState: "editing",
-      // Only a run that actually produced a book is shown off. A run that was
-      // just a retry from inside the editor has nothing to reveal; it sets
-      // nothing, and whatever reveal was already waiting keeps waiting.
-      revealPending:
-        state.funnelState === "ai_generating" &&
-        state.chapters.some((chapter) => chapter.aiStatus === "done")
-          ? (state.revealPending ?? (state.revealShown ? null : "first"))
-          : state.revealPending,
-      // The way back. Taken at the last moment the book is purely what we
-      // wrote, because everything after it is the customer's own.
-      //
-      // Kept if it already exists. This runs again whenever generation is
-      // re-entered — a draft restored mid-write, one failed chapter retried —
-      // and re-taking it there would snapshot a book the customer has already
-      // edited, so "reset to original" would quietly restore their edits
-      // instead of undoing them.
-      // Not taken at all until every chapter is written. A first pass that
-      // left one chapter failed used to be snapshotted as it stood, and since
-      // it is never retaken, a successful retry afterwards meant "reset to
-      // original" walked the customer back to a book with a hole in it and
-      // threw away the retry.
-      originalBook:
-        state.originalBook ??
-        (state.chapters.length > 0 &&
-        state.chapters.every((chapter) => chapter.aiStatus === "done")
-          ? {
-              meta: structuredClone(state.meta),
-              chapters: structuredClone(state.chapters),
-              pages: structuredClone(state.pages),
-            }
-          : null),
-    })),
+    set((before) => {
+      // Settled long before now, as the cover was shown; this is only the net
+      // under a run that never got that far.
+      const state = { ...before, meta: settledMeta(before.meta, before.chapters, before.photos) };
+      return {
+        meta: state.meta,
+        funnelState: "editing",
+        // Only a run that actually produced a book is shown off. A run that was
+        // just a retry from inside the editor has nothing to reveal; it sets
+        // nothing, and whatever reveal was already waiting keeps waiting.
+        revealPending:
+          state.funnelState === "ai_generating" &&
+          state.chapters.some((chapter) => chapter.aiStatus === "done")
+            ? (state.revealPending ?? (state.revealShown ? null : "first"))
+            : state.revealPending,
+        // The way back. Taken at the last moment the book is purely what we
+        // wrote, because everything after it is the customer's own.
+        //
+        // Kept if it already exists. This runs again whenever generation is
+        // re-entered — a draft restored mid-write, one failed chapter retried —
+        // and re-taking it there would snapshot a book the customer has already
+        // edited, so "reset to original" would quietly restore their edits
+        // instead of undoing them.
+        // Not taken at all until every chapter is written. A first pass that
+        // left one chapter failed used to be snapshotted as it stood, and since
+        // it is never retaken, a successful retry afterwards meant "reset to
+        // original" walked the customer back to a book with a hole in it and
+        // threw away the retry.
+        originalBook:
+          state.originalBook ??
+          (state.chapters.length > 0 &&
+          state.chapters.every((chapter) => chapter.aiStatus === "done")
+            ? {
+                meta: structuredClone(state.meta),
+                chapters: structuredClone(state.chapters),
+                pages: structuredClone(state.pages),
+              }
+            : null),
+      };
+    }),
 
   updateChapterText: (chapterId, patch) =>
     set((state) => ({
@@ -1378,6 +1430,16 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       return false;
     }
     const stored = loadStoredDraft(restored.leadEmail ?? knownEmail);
+    // A book saved before only the camera's dates were printed loses the
+    // files' dates from its chapters; one saved before looks were pinned is
+    // pinned in the look it has been shown in.
+    const originalBook = restored.originalBook
+      ? { ...restored.originalBook, chapters: withCameraDates(restored.originalBook.chapters, restored.photos) }
+      : null;
+    const restoredChapters = withCameraDates(restored.chapters, restored.photos, originalBook?.chapters ?? null);
+    const restoredMeta = restoredChapters.some((chapter) => chapter.aiStatus === "done")
+      ? settledMeta(restored.meta, restoredChapters, restored.photos)
+      : restored.meta;
     set({
       draftId: stored?.draftId ?? null,
       draftSecret: stored?.secret ?? null,
@@ -1385,18 +1447,18 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       photos: restored.photos,
       progress: restored.progress,
       processingError: null,
-      meta: restored.meta,
+      meta: restoredMeta,
       chapterCount: restored.chapterCount,
       // Chapters exist, so this album was sized and grouped long ago.
       sizeConfirmed: restored.chapters.length > 0,
-      chapters: restored.chapters,
+      chapters: restoredChapters,
       pages: withoutDedicationPages(restored.pages),
       leadEmail: restored.leadEmail,
       albumVideos: restored.albumVideos,
       freePreviewReady: Boolean(restored.previewPdf),
       saveStatus: "saved",
       customCover: restored.customCover ?? null,
-      originalBook: restored.originalBook ?? null,
+      originalBook,
       // Not saved with the draft. A cover that is not the first chapter's
       // opening photograph was chosen by somebody, and is kept as theirs.
       coverPickedByOwner:
@@ -1667,8 +1729,18 @@ export function withOpener(
  * and what still clashes after that is settled here, on the chapter just
  * written: "…, Again" when it comes later in the book than the one it clashes
  * with, its dates when it comes earlier. A book never prints one title twice.
+ *
+ * A chapter with no date line has no dates to tell it apart — the file's own
+ * date once made "Little Adventures, 2026" of a dog's whole life — so when it
+ * comes earlier, the later chapter it clashes with becomes the "…, Again"
+ * instead, as long as that title is still the writer's and not the owner's
+ * (`ownerTitled`). Only if it is the owner's does the earlier one give way.
  */
-export function withDistinctTitle(chapters: Chapter[], chapterId: string): Chapter[] {
+export function withDistinctTitle(
+  chapters: Chapter[],
+  chapterId: string,
+  ownerTitled: ReadonlySet<string> = new Set(),
+): Chapter[] {
   const at = chapters.findIndex((chapter) => chapter.id === chapterId);
   const chapter = chapters[at];
   if (!chapter) return chapters;
@@ -1676,6 +1748,23 @@ export function withDistinctTitle(chapters: Chapter[], chapterId: string): Chapt
   const clashing = others.filter((other) => titlesClash(other.title, chapter.title));
   if (clashing.length === 0) return chapters;
   const later = clashing.every((other) => other.index < chapter.index);
+  const undated = !chapter.dateLabel.trim();
+  const after = clashing.filter((other) => other.index > chapter.index);
+  if (!later && undated && after.every((other) => !ownerTitled.has(other.id))) {
+    // This one keeps its title only when nothing before it has the same one.
+    const before = clashing.filter((other) => other.index < chapter.index);
+    let book = chapters;
+    if (before.length > 0) {
+      const title = distinctTitle(chapter.title, others.map((other) => other.title), "", true);
+      book = book.map((entry) => (entry.id === chapterId ? { ...entry, title } : entry));
+    }
+    for (const next of [...after].sort((a, b) => a.index - b.index)) {
+      const taken = book.filter((entry) => entry.id !== next.id && entry.title.trim()).map((entry) => entry.title);
+      const title = distinctTitle(next.title, taken, "", true);
+      book = book.map((entry) => (entry.id === next.id ? { ...entry, title } : entry));
+    }
+    return book;
+  }
   const title = distinctTitle(
     chapter.title,
     others.map((other) => other.title),
@@ -1683,6 +1772,69 @@ export function withDistinctTitle(chapters: Chapter[], chapterId: string): Chapt
     later,
   );
   return chapters.map((entry) => (entry.id === chapterId ? { ...entry, title } : entry));
+}
+
+/**
+ * The book with its look settled (`themeSettled`), once.
+ *
+ * Settled as the cover is first shown. Before any chapter is written that is
+ * the book's own first pick (`openingTheme`), from what the album and the
+ * look at the pet say. A book with chapters already written and no look
+ * pinned is one saved before looks were pinned: it keeps the look it has
+ * been shown in all along, which is the one its chapters give it.
+ */
+function settledMeta(meta: BookMeta, chapters: readonly Chapter[], photos: readonly PhotoAsset[]): BookMeta {
+  if (themeSettled(meta)) return meta;
+  if (chapters.some((chapter) => chapter.aiStatus === "done")) {
+    const shown = resolveTheme(meta, chapters);
+    const suggestion = suggestTheme(meta, chapters);
+    return pinTheme(meta, {
+      id: shown,
+      reason: suggestion.id === shown ? suggestion.reason : "Soft florals suit almost every book",
+    });
+  }
+  return pinTheme(meta, openingTheme(meta, albumSignals(photos)));
+}
+
+/**
+ * Chapters saved before only the camera's dates were put into words, with
+ * the file's own dates taken off them: a chapter mostly without the camera's
+ * dates has none (`knownDates`), and the date line worked out from the file's
+ * dates goes with them. A date line the owner wrote is theirs and stays;
+ * without the book as it was written to compare against, the line is kept
+ * only when it names no year the chapter's own dates do not.
+ */
+export function withCameraDates(
+  chapters: Chapter[],
+  photos: readonly PhotoAsset[],
+  original: readonly Chapter[] | null = null,
+): Chapter[] {
+  const byId = photoMapOf([...photos]);
+  let changed = false;
+  const next = chapters.map((chapter) => {
+    const known = knownDates(chapter.candidateIds.map((id) => byId.get(id)));
+    const startAt = known?.startAt ?? null;
+    const endAt = known?.endAt ?? null;
+    if (startAt === chapter.startAt && endAt === chapter.endAt) return chapter;
+    changed = true;
+    const written = original?.find((entry) => entry.id === chapter.id);
+    const ownersLine = written ? chapter.dateLabel !== written.dateLabel : false;
+    const allowed = new Set<string>();
+    if (startAt !== null) {
+      for (let year = new Date(startAt).getUTCFullYear(); year <= new Date(endAt ?? startAt).getUTCFullYear(); year += 1) {
+        allowed.add(String(year));
+      }
+    }
+    const named = chapter.dateLabel.match(/\b\d{4}\b/g) ?? [];
+    const dateLabel =
+      ownersLine || (startAt !== null && named.every((year) => allowed.has(year)))
+        ? chapter.dateLabel
+        : startAt === null
+          ? ""
+          : formatDateLabel(startAt, endAt);
+    return { ...chapter, startAt, endAt, dateLabel };
+  });
+  return changed ? next : chapters;
 }
 
 /**

@@ -22,6 +22,13 @@ export type StoryRequest = {
   /** What the pet looks like and wears, from the one-off profile look. */
   profile?: Pick<PetProfile, "appearance" | "accessories" | "motifs">;
   dateLabel: string;
+  /**
+   * When these photographs were taken is not known: the files carry no
+   * camera dates (copied, downloaded, exported), only the day they were
+   * copied, which is never sent. The writer names no season, month or year,
+   * and the date label comes back empty.
+   */
+  datesUnknown?: boolean;
   /** 1-based position of this period in the book, and how many there are. */
   chapterNumber?: number;
   chapterCount?: number;

@@ -2,7 +2,7 @@ import { fromPt, lineAt } from "@/lib/book/design/common";
 import { labelBlock, ornamentHeight, ornamentPolygon, textPolygon, type Polygon } from "@/lib/book/design/geometry";
 import { ORN } from "@/lib/book/design/ornaments";
 import { rotateAround, type OrnamentShape, type TextBlock } from "@/lib/book/design/primitives";
-import type { Piece, PlaceFacts } from "@/lib/book/design/themes/pieces";
+import { nothingToSay, type Piece, type PlaceFacts } from "@/lib/book/design/themes/pieces";
 import type { ThemeStyle } from "@/lib/book/design/themes/styles";
 
 /**
@@ -49,6 +49,7 @@ function under(label: OrnamentShape, text: string, style: ThemeStyle, gap: numbe
 /** Sweet Dreams: the place on a stitched cloud. */
 export function cloudBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.dreamsCloudLabel, args);
   const lines: TextBlock["paragraphs"] = [
     { text: facts.name ? "DREAMING IN" : "ONCE UPON", font: style.fonts.label, size: 7.2, tracking: 1.8, color: style.colors.title, leading: 10, align: "center" },
@@ -61,6 +62,7 @@ export function cloudBadge(args: LabelArgs): Piece {
 /** Lake Days: a felt pennant with the place across it and the season written beneath. */
 export function pennantBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.lakePennant, args);
   const name = (facts.name ?? facts.when).toUpperCase();
   const text = labelBlock(label, "name", [
@@ -73,6 +75,7 @@ export function pennantBadge(args: LabelArgs): Piece {
 /** Tropical Getaway: the place on a coral ribbon banner, the season beneath it. */
 export function bannerBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.tropicalBanner, args);
   const name = (facts.name ?? facts.when).toUpperCase();
   const text = labelBlock(label, "label", [
@@ -86,6 +89,7 @@ export function bannerBadge(args: LabelArgs): Piece {
 /** Road Trip: a kraft luggage tag with the place on it. */
 export function kraftTagBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.roadKraftTag, args);
   const lines: TextBlock["paragraphs"] = [
     { text: facts.name ? "BOUND FOR" : "ON THE ROAD", font: style.fonts.body, size: 7.6, tracking: 1.6, color: style.colors.title, leading: 9 },
@@ -110,6 +114,7 @@ export function mileMarker(args: Omit<LabelArgs, "facts"> & { number: number }):
 /** Sweet Treats: the place in the plain middle of a lace doily. */
 export function doilyBadge(args: LabelArgs): Piece {
   const { facts, style } = args;
+  if (nothingToSay(facts)) return { blocks: [] };
   const label = shape(ORN.treatsDoily, args);
   const lines: TextBlock["paragraphs"] = [
     { text: facts.name ? "A SWEET DAY IN" : "A SWEET TIME", font: style.fonts.label, size: 7, tracking: 1.4, color: style.colors.title, leading: 10, align: "center" },

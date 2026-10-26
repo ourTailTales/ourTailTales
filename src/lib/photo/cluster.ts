@@ -11,6 +11,7 @@ import {
   maxSupportedChapters,
 } from "@/lib/pricing";
 import { photoFactsOf, planPages } from "@/lib/book/page-plan";
+import { knownDates } from "@/lib/photo/dates";
 import type { Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -49,12 +50,12 @@ export function proposeChapters(
     const selected = selectRepresentatives(segment, SELECTION_TARGET);
     const hero = pickHero(selected, { avoid, previous: previousHero });
     previousHero = hero;
-    const dated = segment
-      .map((photo) => photo.capturedAt)
-      .filter((value): value is number => value !== null);
-
-    const startAt = dated.at(0) ?? null;
-    const endAt = dated.at(-1) ?? null;
+    // The chapter's dates as the book may print them: the camera's, never
+    // the files' own. The files' dates still ordered and grouped the album
+    // above; a chapter mostly without the camera's has no date at all.
+    const known = knownDates(segment);
+    const startAt = known?.startAt ?? null;
+    const endAt = known?.endAt ?? null;
 
     return {
       id: `chapter-${index + 1}`,

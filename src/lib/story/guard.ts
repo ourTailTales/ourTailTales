@@ -210,11 +210,16 @@ const YEAR = /\b\d{4}\b/g;
  * 2021. The chapter's own years are the ones in the label the book worked out
  * from its dates and in the dates of its photographs. An empty label leaves
  * the chapter with that computed one.
+ *
+ * A chapter whose dates are not known (`datesUnknown`: only the files' own
+ * dates, which are the day they were copied) has no label at all, whatever
+ * the model wrote — "Summer" names no year and would otherwise pass.
  */
 export function supportedDateLabel(
   label: string,
-  chapter: Partial<Pick<StoryRequest, "dateLabel" | "photos">>,
+  chapter: Partial<Pick<StoryRequest, "dateLabel" | "photos" | "datesUnknown">>,
 ): string {
+  if (chapter.datesUnknown) return "";
   const named = label.match(YEAR) ?? [];
   if (named.length === 0) return tidyDateLabel(label);
   const known = new Set<string>(chapter.dateLabel?.match(YEAR) ?? []);
@@ -353,7 +358,15 @@ export type DraftCheck = {
 type CheckedChapter = Partial<
   Pick<
     StoryRequest,
-    "alreadyUsed" | "notes" | "petName" | "dateLabel" | "photos" | "stillHere" | "book" | "chapterNumber"
+    | "alreadyUsed"
+    | "notes"
+    | "petName"
+    | "dateLabel"
+    | "datesUnknown"
+    | "photos"
+    | "stillHere"
+    | "book"
+    | "chapterNumber"
   >
 >;
 
@@ -742,7 +755,8 @@ function distinctFromEarlier(title: string, chapter: CheckedChapter): string {
   const earlier = here
     ? outline.filter((entry) => entry.n < here && entry.title).map((entry) => entry.title!)
     : chapter.alreadyUsed?.titles ?? [];
-  return distinctTitle(title, earlier, chapter.dateLabel);
+  // Never the date when the dates are not known: "…, Again" and its kin only.
+  return distinctTitle(title, earlier, chapter.datesUnknown ? "" : chapter.dateLabel);
 }
 
 /**

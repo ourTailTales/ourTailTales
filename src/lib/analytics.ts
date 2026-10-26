@@ -46,6 +46,8 @@ export type FunnelEvent =
   | "buy_option_chosen"
   | "book_length_upgraded"
   | "theme_changed"
+  // The look the chapters offered once the book was written, turned down.
+  | "theme_offer_declined"
   | "chapter_scene_changed"
   // Editing on the page itself.
   | "photo_swapped"

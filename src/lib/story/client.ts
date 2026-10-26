@@ -2,6 +2,7 @@ import { MAX_PHOTO_PAGES, MIN_PHOTO_PAGES } from "@/lib/book/page-plan";
 import { clusterCentroids, describeSeasons } from "@/lib/geo";
 import * as assetStore from "@/lib/photo/assetStore";
 import { postHogHeaders } from "@/lib/posthog-client";
+import { cameraDate } from "@/lib/photo/dates";
 import { renderAiThumbnail } from "@/lib/photo/pipeline";
 import type { Chapter, PlaceLabel } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
@@ -87,9 +88,15 @@ export async function generateChapterStory(
     }
   }
 
-  const timestamps = chapter.candidateIds
-    .map((id) => photos.get(id)?.capturedAt)
-    .filter((value): value is number => typeof value === "number");
+  // Only the camera's dates are dates. A chapter whose dates are not known
+  // (`startAt` is null: mostly copied, downloaded or exported files) sends
+  // none at all, and says so, so the writer does not invent a season.
+  const datesUnknown = chapter.startAt === null;
+  const timestamps = datesUnknown
+    ? []
+    : chapter.candidateIds
+        .map((id) => cameraDate(photos.get(id)))
+        .filter((value): value is number => value !== null);
   // South of the equator July is winter: the seasons follow the photos' side.
   const latitude = chapter.candidateIds
     .map((id) => photos.get(id)?.lat)
@@ -108,7 +115,8 @@ export async function generateChapterStory(
         }
       : undefined,
     lifespan: [context.birthYear, context.deathYear].filter(Boolean).join("–"),
-    dateLabel: chapter.dateLabel,
+    dateLabel: datesUnknown ? "" : chapter.dateLabel,
+    ...(datesUnknown ? { datesUnknown: true } : {}),
     chapterNumber: position?.chapterNumber ?? chapter.index + 1,
     chapterCount: position?.chapterCount,
     photoCount: chapter.candidateIds.length,
@@ -119,7 +127,7 @@ export async function generateChapterStory(
     // The pages are the model's to plan: which of these belong together, and
     // how many pages that makes — from their dates and places, and from the
     // small pictures of them attached above.
-    photos: pagePhotos.map((id, index) => photoFacts(index, photos.get(id), placeOf)),
+    photos: pagePhotos.map((id, index) => photoFacts(index, photos.get(id), placeOf, datesUnknown)),
     ...(pictured.length > 0 ? { pictured } : {}),
     pageBudget: { min: MIN_PHOTO_PAGES, max: MAX_PHOTO_PAGES },
     ...withinBounds(alreadyUsed),
@@ -400,8 +408,12 @@ function photoFacts(
   index: number,
   photo: PhotoAsset | undefined,
   placeOf: (photo: PhotoAsset | undefined) => PlaceLabel | undefined,
+  /** The chapter's dates are not known: no photograph of it is given one. */
+  datesUnknown = false,
 ): PhotoFacts {
-  const taken = photo?.capturedAt ? new Date(photo.capturedAt) : null;
+  // The camera's date, never the file's: that is the day it was copied.
+  const at = datesUnknown ? null : cameraDate(photo);
+  const taken = at !== null ? new Date(at) : null;
   // Where this photograph was taken, not where most of the chapter was: the
   // one picture from a weekend away used to be described as "Washington"
   // along with everything around it.

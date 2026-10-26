@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 
 import { CoverCanvas, PageCanvas } from "@/components/book-viewer/PageCanvas";
-import { chapterSpread, finishedOrder, pageTrail, profileSettled, themeChoice } from "@/components/create/buildProgress";
+import { chapterSpread, coverShown, finishedOrder, pageTrail, themeChoice } from "@/components/create/buildProgress";
 import { Blossom, Sprig } from "@/components/create/Florals";
 import { possessive } from "@/components/create/labels";
 import styles from "@/components/create/warm.module.css";
@@ -27,7 +27,8 @@ const MAX_BEHIND = 1;
  * Drawn with the editor's own renderer (`CoverCanvas`, `PageCanvas`) in the
  * book's own theme, so these are the pages that will be printed, not a
  * picture of pages. The cover lands as soon as the look at the pet has chosen
- * it and the theme; then each chapter, the moment it is written, turns onto
+ * it and the book has settled on its theme, which it keeps; then each
+ * chapter, the moment it is written, turns onto
  * the spread: its opening page and its first page of photographs with their
  * captions. Only one spread is ever drawn, from the browsing thumbnails, so a
  * phone is never asked to draw the whole book while it waits.
@@ -53,7 +54,10 @@ export const BuildStage = memo(function BuildStage({
   writing: boolean;
   ready: boolean;
 }) {
-  const coverReady = ready || profileSettled({ meta, clock, chapters });
+  // The cover waits for the book's look to be settled, and once it is shown
+  // that look is the book's for good: the chapters arriving after it never
+  // redraw it in another.
+  const coverReady = coverShown({ meta, clock, chapters, ready });
   // Joined, so a fresh array with the same chapters in it is the same queue.
   const orderKey = finishedOrder(chapters, clock).join("|");
   const queue = useMemo(

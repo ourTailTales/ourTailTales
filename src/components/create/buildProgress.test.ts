@@ -8,6 +8,7 @@ import {
   chapterRows,
   chapterSpread,
   clip,
+  coverShown,
   describeTimeLeft,
   estimateSecondsLeft,
   finishedOrder,
@@ -20,7 +21,6 @@ import {
   readyLine,
   statusLine,
   themeChoice,
-  themeShiftFrom,
   labelLines,
   trailPath,
   type BuildInput,
@@ -100,6 +100,14 @@ const META: BookMeta = {
   deathYear: "",
   coverPhotoId: "p0a",
   species: "dog",
+};
+
+/** The book as it is once its cover has been shown: its own look pinned in. */
+const PINNED: BookMeta = {
+  ...META,
+  petProfile: PROFILE,
+  themeId: "garden",
+  themePick: { id: "garden", reason: "Soft florals suit almost every book" },
 };
 
 function pagesFor(chapters: Chapter[], perChapter = 3): BookPage[] {
@@ -190,7 +198,7 @@ describe("the album", () => {
     ]);
     expect(facts.firstYear).toBeNull();
     expect(photosLine(facts)).toBe(
-      "Found 2 photos. They don't say when they were taken, so we went by the dates on the files",
+      "Found 2 photos. They don't say when they were taken, so the book leaves dates off its pages",
     );
     expect(photosLine({ ...facts, undated: 2 })).toContain("stay in the order they came");
   });
@@ -228,7 +236,7 @@ describe("buildSteps", () => {
 
   it("says what the look found, and why the book is in its theme", () => {
     const chapters = [chapter(0), chapter(1)];
-    const meta = { ...META, petProfile: PROFILE, paletteIndex: 0 };
+    const meta = { ...PINNED, paletteIndex: 0 };
     const look = buildSteps(input({ chapters, meta, clock: { ...EMPTY_STORY_CLOCK, startedAt: 0, profileAt: 1 } })).find(
       (step) => step.id === "look",
     )!;
@@ -327,7 +335,7 @@ describe("statusLine", () => {
   });
 
   it("announces the cover and the theme when the look lands", () => {
-    const meta = { ...META, petProfile: PROFILE };
+    const meta = PINNED;
     const clock = { ...EMPTY_STORY_CLOCK, startedAt: 0, profileAt: 1_500 };
     expect(statusLine(input({ chapters: [chapter(0)], meta, clock }))).toBe("Cover chosen. The book is in Garden Party.");
   });
@@ -421,14 +429,20 @@ describe("estimateSecondsLeft", () => {
 
 describe("the theme", () => {
   it("gives the book's own reason", () => {
-    expect(themeChoice({ ...META, petProfile: PROFILE }, [chapter(0)])).toEqual({
+    expect(themeChoice(PINNED, [chapter(0)])).toEqual({
       id: "garden",
       name: "Garden Party",
       reason: "Soft florals suit almost every book",
     });
   });
 
-  it("follows the chapters once they say where they were", () => {
+  it("stays where it was pinned when the chapters say where they were", () => {
+    const beach = (index: number) => chapter(index, { aiStatus: "done", scene: "beach" });
+    const choice = themeChoice(PINNED, [beach(0), beach(1), chapter(2)]);
+    expect(choice).toEqual({ id: "garden", name: "Garden Party", reason: "Soft florals suit almost every book" });
+  });
+
+  it("keeps following the chapters only in a book saved before looks were pinned", () => {
     const beach = (index: number) => chapter(index, { aiStatus: "done", scene: "beach" });
     const choice = themeChoice({ ...META, petProfile: PROFILE }, [beach(0), beach(1), chapter(2)]);
     expect(choice.id).toBe("seaside");
@@ -472,8 +486,20 @@ describe("pages", () => {
   it("fills in the cover and each chapter's pages as they are ready", () => {
     const chapters = [chapter(0, { aiStatus: "done" }), chapter(1)];
     const clock = { ...EMPTY_STORY_CLOCK, startedAt: 0, profileAt: 1 };
-    const trail = pageTrail({ chapters, pages: pagesFor(chapters, 2), meta: { ...META, petProfile: PROFILE }, clock, ready: false, writing: true });
+    const trail = pageTrail({ chapters, pages: pagesFor(chapters, 2), meta: PINNED, clock, ready: false, writing: true });
     expect(trail.map((page) => page.ready)).toEqual([true, true, true, true, true, false, false, false, false]);
+  });
+
+  it("keeps the cover blank until the book's look is settled", () => {
+    const chapters = [chapter(0)];
+    const clock = { ...EMPTY_STORY_CLOCK, startedAt: 0, profileAt: 1 };
+    const unsettled = { ...META, petProfile: PROFILE };
+    expect(coverShown({ chapters, meta: unsettled, clock, ready: false })).toBe(false);
+    expect(pageTrail({ chapters, pages: pagesFor(chapters, 1), meta: unsettled, clock, ready: false, writing: true })[0]!.ready).toBe(false);
+    expect(coverShown({ chapters, meta: PINNED, clock, ready: false })).toBe(true);
+    // A look the owner chose is settled too; the finished book always shows.
+    expect(coverShown({ chapters, meta: { ...unsettled, themeId: "winter" }, clock, ready: false })).toBe(true);
+    expect(coverShown({ chapters, meta: unsettled, clock: EMPTY_STORY_CLOCK, ready: true })).toBe(true);
   });
 
   it("turns to a chapter's opener and its first page of photos", () => {
@@ -557,25 +583,30 @@ describe("placeTrail", () => {
   });
 });
 
-describe("a theme that moves", () => {
-  it("says so when a chapter tips the book into another theme", () => {
-    const beach = (index: number) => chapter(index, { aiStatus: "done", scene: "beach" });
+describe("a theme that never moves on its own", () => {
+  const beach = (index: number) => chapter(index, { aiStatus: "done", scene: "beach" as const });
+
+  it("says nothing about the look as the chapters land, whatever they say", () => {
     const chapters = [beach(0), beach(1), chapter(2)];
-    const meta = { ...META, petProfile: PROFILE };
-    expect(themeShiftFrom(meta, chapters, "chapter-1")).toMatchObject({ id: "seaside" });
     const clock = clockOf([
       ["chapter-1", "pending", 0],
       ["chapter-2", "pending", 0],
       ["chapter-2", "done", 3_000],
       ["chapter-1", "done", 4_000],
     ]);
-    expect(statusLine(input({ chapters, meta, clock }))).toBe(
-      "Chapter 1 of 3 is written: Chapter 1. The book is now in Seaside Summer: 2 of 3 chapters are by the water.",
-    );
+    const status = statusLine(input({ chapters, meta: PINNED, clock }));
+    expect(status).toBe("Chapter 1 of 3 is written: Chapter 1");
+    expect(status).not.toMatch(/now in|Seaside/);
   });
 
-  it("is quiet when the owner chose the theme", () => {
-    const beach = (index: number) => chapter(index, { aiStatus: "done", scene: "beach" });
-    expect(themeShiftFrom({ ...META, themeId: "garden" }, [beach(0), beach(1)], "chapter-1")).toBeNull();
+  it("names the same look on every line of the screen, from the cover to the end", () => {
+    const steps = (chapters: Chapter[]) => buildSteps(input({ chapters, meta: PINNED, clock: { ...EMPTY_STORY_CLOCK, startedAt: 0, profileAt: 1 } }));
+    const looks = [
+      [chapter(0), chapter(1), chapter(2)],
+      [beach(0), chapter(1), chapter(2)],
+      [beach(0), beach(1), beach(2)],
+    ].map((chapters) => steps(chapters).find((step) => step.id === "look")!.detail.at(-1));
+    expect(new Set(looks).size).toBe(1);
+    expect(looks[0]).toMatch(/^We chose Garden Party/);
   });
 });

@@ -8,6 +8,7 @@ import { isScrapbookTheme } from "@/lib/book/design/designs/registry";
 import { DEFAULT_COVER_LAYOUT } from "@/lib/book/coverLayouts";
 import { resolvePalette } from "@/lib/book/palette";
 import { brand } from "@/lib/brand";
+import { cameraDate } from "@/lib/photo/dates";
 import type { BookMeta, Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -48,7 +49,7 @@ export function coverContext(args: {
     palette: resolvePalette(meta),
     orientationOf: (id) => photos?.get(id)?.orientation,
     aspectOf: (id) => aspectOfPhoto(photos?.get(id)),
-    captionOf: (id) => photoCaption(photos?.get(id)?.capturedAt),
+    captionOf: (id) => photoCaption(cameraDate(photos?.get(id))),
   };
   return { ...context, theme: themeOf(context) };
 }

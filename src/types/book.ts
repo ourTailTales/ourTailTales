@@ -314,10 +314,25 @@ export type BookMeta = {
    */
   designId?: DesignId;
   /**
-   * The book's look, when the owner chose one. Unset, the design works it out
-   * from the pet's vibe and the chapters' scenes (see `lib/book/design`).
+   * The book's look. Pinned once, as the cover is first shown: the owner's
+   * pick if they had made one, otherwise the book's own (`themePick`). From
+   * then on only the owner changes it. Unset only before that moment, and in
+   * books saved before looks were pinned, which work it out from the pet's
+   * vibe and the chapters' scenes (see `lib/book/design/theme`).
    */
   themeId?: ThemeId;
+  /**
+   * The look the book chose for itself when it was pinned, and why — kept
+   * after the owner chooses another, so the picker can still say which one
+   * the book suggested. `themeId` equal to its `id` means the book's own pick
+   * is the one in force.
+   */
+  themePick?: { id: ThemeId; reason: string };
+  /**
+   * A look the chapters offered once the book was written, which the owner
+   * said no to. Never offered again (`themeOffer`).
+   */
+  themeDeclined?: ThemeId;
   /** Optional — falls back to DEFAULT_COVER_LAYOUT (see lib/book/coverLayouts). */
   coverLayoutId?: CoverLayoutId;
   /** Optional — falls back to DEFAULT_COVER_FONT. */

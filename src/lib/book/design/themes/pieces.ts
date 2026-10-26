@@ -661,6 +661,20 @@ export type PlaceFacts = {
   number: number;
 };
 
+/**
+ * Whether a chapter's badge would have nothing to say: no place named and no
+ * date known. A chapter of copied files with no coordinates is both, and a
+ * luggage tag reading "THE TIME" over an empty line is worse than no tag, so
+ * every place badge is left off such a chapter — the same on screen and in
+ * print, since both draw this same description.
+ */
+export function nothingToSay(facts: PlaceFacts): boolean {
+  return !facts.name?.trim() && !facts.when.trim();
+}
+
+/** The badge left off a chapter that has nothing to put on it. */
+const NO_BADGE: Piece = { blocks: [] };
+
 /** A badge's text lines, as a block inside its card. */
 function badgeBlock(x: number, y: number, w: number, h: number, rotation: number, paragraphs: TextBlock["paragraphs"]): TextBlock {
   return { x, y, w, h, valign: "top", rotation, paragraphs };
@@ -672,6 +686,7 @@ function badgeBlock(x: number, y: number, w: number, h: number, rotation: number
  */
 export function luggageTag(args: { cx: number; cy: number; w: number; rotation: number; facts: PlaceFacts; style: ThemeStyle }): Piece {
   const { cx, cy, w, rotation, facts, style } = args;
+  if (nothingToSay(facts)) return NO_BADGE;
   const h = w * 0.52;
   const box = { cx, cy, w, h, rotation };
   const under: Shape[] = [
