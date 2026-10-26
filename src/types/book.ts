@@ -1,3 +1,4 @@
+import type { SceneId, ThemeId } from "@/types/theme";
 import type { PetProfile } from "@/types/story";
 
 export type PlaceLabel = {
@@ -10,6 +11,13 @@ export type AiStatus = "idle" | "pending" | "done" | "error";
 
 export type Chapter = {
   id: string;
+  /**
+   * Where this chapter mostly happened, from the model's look at its photos
+   * (or the place names when it gave none). Drives the chapter's ornaments
+   * and place badge. `sceneOverride` is the owner's choice and wins.
+   */
+  scene?: SceneId;
+  sceneOverride?: SceneId;
   /** Zero-based position in the book. */
   index: number;
   /** Selected photos, in placement order. */
@@ -258,6 +266,11 @@ export type BookMeta = {
    * holders to switch to.
    */
   designId?: DesignId;
+  /**
+   * The book's look, when the owner chose one. Unset, the design works it out
+   * from the pet's vibe and the chapters' scenes (see `lib/book/design`).
+   */
+  themeId?: ThemeId;
   /** Optional — falls back to DEFAULT_COVER_LAYOUT (see lib/book/coverLayouts). */
   coverLayoutId?: CoverLayoutId;
   /** Optional — falls back to DEFAULT_COVER_FONT. */

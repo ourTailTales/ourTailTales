@@ -1,3 +1,4 @@
+import type { PetVibe, SceneId } from "@/types/theme";
 import type { PlaceLabel } from "@/types/book";
 
 /**
@@ -98,6 +99,8 @@ export type StoryDraft = {
    * used — the book then groups them by date itself and prints the date.
    */
   pages?: PlannedStoryPage[];
+  /** Where the chapter mostly happened, judged from its photos. */
+  scene?: SceneId;
 };
 
 /**
@@ -130,6 +133,13 @@ export type PetProfile = {
   /** Things that keep turning up: a tennis ball, the blue couch, the beach. */
   motifs: string[];
   palettes: BookPaletteOption[];
+  /** The model's read of the pet's character. Absent from older profiles. */
+  vibe?: PetVibe;
+  /**
+   * Which of the thumbnails sent makes the best cover, by position: the pet
+   * facing the camera, sharp, well lit. Absent when none clearly does.
+   */
+  coverIndex?: number;
 };
 
 /** What the browser sends to `POST /api/profile`. */
