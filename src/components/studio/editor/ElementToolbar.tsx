@@ -18,7 +18,7 @@ import {
   Type,
   Undo2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { faceStyle } from "@/components/book-viewer/DesignView";
 import {
@@ -50,13 +50,31 @@ export function ElementToolbar({ surface, onSwap }: { surface: EditSurface; onSw
   const gesture = useEditor((state) => state.gesture);
   const setPanel = useEditor((state) => state.setPanel);
   const element = selectedElement(surface, slideKey, selectedId);
+  const bar = useRef<HTMLDivElement>(null);
+
+  // Kept inside the page's width: by an element near the edge of a phone's
+  // page, a bar centred on it would run off the screen.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    const parent = el?.parentElement;
+    if (!el || !parent) return;
+    const before = parseFloat(el.style.marginLeft || "0") || 0;
+    const rect = el.getBoundingClientRect();
+    const room = parent.getBoundingClientRect();
+    const left = rect.left - before;
+    const right = rect.right - before;
+    let shift = 0;
+    if (left < room.left + 4) shift = room.left + 4 - left;
+    else if (right > room.right - 4) shift = room.right - 4 - right;
+    if (Math.abs(shift - before) > 0.5) el.style.marginLeft = `${shift}px`;
+  });
 
   if (!element || gesture) return null;
 
   const extent = viewExtent(element, surface.space);
   // Above what is selected when there is room, below it when there is not.
   const above = extent.top > 32;
-  const centre = Math.min(Math.max((extent.left + extent.right) / 2, 18), 82);
+  const centre = Math.min(Math.max((extent.left + extent.right) / 2, 5), 95);
   const problems = surface.edited.problems.filter((problem) => problem.id === element.id);
   const warning = problems.find((problem) => problem.severity === "warn");
   const note = problems.find((problem) => problem.kind === "kept-legible" || problem.kind === "kept-inside" || problem.kind === "off-face" || problem.kind === "near-trim");
@@ -65,6 +83,7 @@ export function ElementToolbar({ surface, onSwap }: { surface: EditSurface; onSw
 
   return (
     <div
+      ref={bar}
       className="absolute z-30 flex w-max max-w-[calc(100%-0.5rem)] -translate-x-1/2 flex-col gap-1.5"
       style={{
         left: `${centre}%`,

@@ -135,7 +135,8 @@ describe("the studio flip-through", () => {
     expect(slides[0].label).toBe("Cover");
     expect(slides[0].page).toBeNull();
     expect(slides[0].locked).toBe(false);
-    expect(slides).toHaveLength(pages.length + 1);
+    // The front of the cover, every page, and the back of the cover.
+    expect(slides).toHaveLength(pages.length + 2);
   });
 
   it("locks everything past the tenth page when signed out", () => {
@@ -144,7 +145,7 @@ describe("the studio flip-through", () => {
 
     expect(lockWallIndex(slides)).toBe(TEASER_PAGE_COUNT);
     expect(slides.filter((slide) => !slide.locked)).toHaveLength(TEASER_PAGE_COUNT);
-    expect(lockedCount(slides)).toBe(pages.length + 1 - TEASER_PAGE_COUNT);
+    expect(lockedCount(slides)).toBe(pages.length + 2 - TEASER_PAGE_COUNT);
   });
 
   it("locks nothing once there is an account", () => {

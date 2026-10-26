@@ -47,6 +47,8 @@ type Gesture = {
   origin: Map<number, Vec>;
   /** The element's middle, in design coordinates. */
   centre: Vec;
+  /** How far the element reaches from its middle: a stretch is measured from no nearer than this. */
+  reach: number;
   /** The element's move, size and turn when this phase began. */
   start: { dx: number; dy: number; scale: number; rotate: number };
   /** A sticker the owner added: its own record, which is moved instead. */
@@ -154,11 +156,12 @@ export function PageEditLayer({
           dx = point[0] - origin[0];
           dy = point[1] - origin[1];
         } else if (current.mode === "scale") {
-          factor = distance(point, current.centre) / Math.max(1e-6, distance(origin, current.centre));
+          factor = distance(point, current.centre) / Math.max(current.reach, distance(origin, current.centre));
         } else if (current.mode === "rotate") {
           turn = angle(current.centre, point) - angle(current.centre, origin);
         }
       }
+      factor = Math.min(5, Math.max(0.2, factor));
       if (turn > 180) turn -= 360;
       if (turn < -180) turn += 360;
 
@@ -237,6 +240,7 @@ export function PageEditLayer({
         pointers: new Map([[event.pointerId, point]]),
         origin: new Map([[event.pointerId, point]]),
         centre: [element.box.cx, element.box.cy],
+        reach: Math.max(0.025, Math.hypot(element.box.w, element.box.h) / 2),
         start: {
           dx: effective?.dx ?? current?.dx ?? 0,
           dy: effective?.dy ?? current?.dy ?? 0,
@@ -478,6 +482,10 @@ function SelectionFrame({
         top: `${box.top}%`,
         width: `${box.width}%`,
         height: `${box.height}%`,
+        // A small sticker still gets handles a thumb can hold that leave its
+        // middle free to drag.
+        minWidth: 56,
+        minHeight: 56,
         transform: `translate(-50%, -50%) rotate(${box.rotation}deg)`,
       }}
     >

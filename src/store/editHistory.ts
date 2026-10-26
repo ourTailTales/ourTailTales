@@ -46,6 +46,26 @@ function changed(a: OurTailTalesStore, b: OurTailTalesStore): boolean {
   return a.meta !== b.meta || a.chapters !== b.chapters || a.pages !== b.pages || a.chapterCount !== b.chapterCount;
 }
 
+/**
+ * What a change touched: which of the book's fields, which chapters. Only a
+ * run of changes to the same thing — letters typed into one title — is
+ * folded into one step; a title typed and then a new look are two.
+ */
+let lastWhat = "";
+function signature(state: OurTailTalesStore, previous: OurTailTalesStore): string {
+  const meta =
+    state.meta === previous.meta
+      ? []
+      : Object.keys({ ...state.meta, ...previous.meta }).filter(
+          (key) => state.meta[key as keyof BookMeta] !== previous.meta[key as keyof BookMeta],
+        );
+  const chapters =
+    state.chapters === previous.chapters
+      ? []
+      : state.chapters.filter((chapter, index) => chapter !== previous.chapters[index]).map((chapter) => chapter.id);
+  return `${meta.sort().join(",")}|${chapters.join(",")}|${state.chapters.length}|${state.chapterCount}`;
+}
+
 function emit(): void {
   version += 1;
   for (const listener of listeners) listener();
@@ -70,11 +90,13 @@ export function installEditHistory(now: () => number = Date.now): void {
     }
     if (!changed(state, previous)) return;
     const at = now();
-    if (at - lastAt > GROUP_MS || past.length === 0) {
+    const what = signature(state, previous);
+    if (at - lastAt > GROUP_MS || what !== lastWhat || past.length === 0) {
       past.push(snapshotOf(previous));
       if (past.length > LIMIT) past.shift();
     }
     lastAt = at;
+    lastWhat = what;
     future = [];
     emit();
   });
