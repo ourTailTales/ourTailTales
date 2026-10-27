@@ -18,7 +18,8 @@ import {
 } from "@/lib/archival/qr";
 import { stampQrCodes } from "@/lib/archival/stamp";
 import { mayStartArchival, videosEligibleForArchival } from "@/lib/archival/can-archive";
-import { STORAGE_BUCKET, orderAssetPath, supabaseAdmin } from "@/lib/supabase/server";
+import { downloadPrintFile, siblingPrintPath, uploadPrintFile } from "@/lib/storage/print-store";
+import { STORAGE_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
 import { VIDEO_MEMORIES_STUCK_CUSTOMER } from "@/lib/video-memory/config";
 import { markNeedsReview, submitPaidOrderToLulu } from "@/lib/order/submit-print";
 import type { FrozenBookRevision } from "@/types/video-memory";
@@ -192,13 +193,11 @@ async function maybeFinishOrders(): Promise<void> {
       }
 
       if (!order.frozen_interior_path) throw new Error("frozen_pdf_missing");
-      const { data: frozen } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .download(order.frozen_interior_path);
+      const frozen = await downloadPrintFile(order.frozen_interior_path).catch(() => null);
       if (!frozen) throw new Error("frozen_pdf_missing");
 
       const stamped = await stampQrCodes({
-        frozenPdf: new Uint8Array(await frozen.arrayBuffer()),
+        frozenPdf: frozen,
         placements: revision.placements,
         qrByAssetId,
         pageNumberById: new Map(
@@ -213,11 +212,9 @@ async function maybeFinishOrders(): Promise<void> {
       // one flow the freeze exists for — where Lulu is not called until
       // archival finishes, often days later — back on a file the customer can
       // still replace.
-      const interiorPath = orderAssetPath(order.id, "frozen-interior");
-      const { error: uploadError } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(interiorPath, stamped, { contentType: "application/pdf", upsert: true });
-      if (uploadError) throw new Error(uploadError.message);
+      // In the same store as the frozen copy it was made from.
+      const interiorPath = siblingPrintPath(order.frozen_interior_path, order.id, "frozen-interior");
+      await uploadPrintFile(interiorPath, stamped);
 
       await PDFDocument.load(stamped);
 

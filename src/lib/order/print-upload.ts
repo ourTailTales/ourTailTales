@@ -1,7 +1,13 @@
 import {
+  PartsIncompleteError,
+  RetryableUploadError,
+  UploadGoneError,
+  multipartUpload,
+  type MultipartApi,
+} from "@/lib/order/multipart-upload";
+import {
   TicketRefusedError,
   resumableUpload,
-  type ResumableFile,
   type UploadTicket,
 } from "@/lib/order/resumable-upload";
 import { postHogHeaders } from "@/lib/posthog-client";
@@ -24,10 +30,15 @@ import { postHogHeaders } from "@/lib/posthog-client";
  * (`printFilesStored`), so a reload that cut the upload off is refused there
  * too. While it runs, leaving the page asks first.
  *
- * Each file goes up in resumable 6 MB pieces (`resumable-upload.ts`), so a
- * slow or flaky connection loses at most the piece it was on: after a drop
- * it waits and carries on, and "try again" after it has given up resumes
- * from what the server already has rather than starting over.
+ * Each file goes up in pieces, so a slow or flaky connection loses at most
+ * the piece it was on: after a drop it waits and carries on, and "try again"
+ * after it has given up resumes from what the server already has rather than
+ * starting over. Where they go is the server's answer (`/api/order-assets`):
+ * Cloudflare R2 as an S3 multipart upload in 5 MiB parts
+ * (`multipart-upload.ts`), or, until R2 is configured, Supabase Storage over
+ * TUS in 6 MB chunks (`resumable-upload.ts`). The two files go one after the
+ * other, not side by side, so each has the whole connection: on a slow link
+ * a piece that takes too long is cut off and sent again.
  *
  * Plain module state, like the photo store: client-side navigation keeps
  * it, from the book to the checkout pages, and a reload loses it (the files
@@ -45,13 +56,17 @@ export type PrintUploadSnapshot = {
 
 type Kind = "interior" | "cover";
 
+/** One file's upload, to whichever store. */
+type Transfer = { start(): Promise<void>; abort(): void; useTicket?(ticket: UploadTicket): void };
+
 type Upload = {
   orderId: string;
   orderToken: string;
   /** Held until they are stored, then let go. */
   files: { interior: Blob; cover: Blob } | null;
   /** The two resumable uploads, kept across retries so they resume. */
-  transfers: Record<Kind, ResumableFile> | null;
+  transfers: Record<Kind, Transfer> | null;
+  transfersBackend: Destination["backend"] | null;
   sent: Record<Kind, number>;
   status: PrintUploadStatus;
   percent: number;
@@ -94,12 +109,25 @@ const UPLOAD_FAILED = "Your print files could not be uploaded. Please try again 
 
 type Tickets = Record<Kind, UploadTicket>;
 
+/** Where the server says the files go. */
+type Destination =
+  | { backend: "supabase"; tickets: Tickets }
+  | { backend: "r2"; paths: Record<Kind, string> };
+
+/** A refusal (4xx other than 429) cannot be helped by asking again. */
+function refusedOrRetryable(status: number, message: string): Error {
+  return status >= 400 && status < 500 && status !== 429 && status !== 408
+    ? new TicketRefusedError(message)
+    : new RetryableUploadError(message);
+}
+
 /**
- * Upload tokens for both files, from the server, which checks the order's
- * token. Asked for at the start of every attempt (so a retry an hour later
- * is not refused) and again when a long upload outlasts them.
+ * Where both files go, from the server, which checks the order's token and
+ * records the paths on the order. Asked for at the start of every attempt
+ * (so a retry an hour later is not refused) and, for Supabase, again when a
+ * long upload outlasts its tokens.
  */
-async function issueTickets(upload: Upload): Promise<Tickets> {
+async function issueDestination(upload: Upload): Promise<Destination> {
   let response: Response;
   try {
     response = await fetch("/api/order-assets", {
@@ -115,75 +143,136 @@ async function issueTickets(upload: Upload): Promise<Tickets> {
     throw new Error(UPLOAD_FAILED);
   }
   const body = (await response.json().catch(() => ({}))) as {
+    backend?: "supabase" | "r2";
     endpoint?: string;
     bucket?: string;
-    interior?: { path: string; token: string };
-    cover?: { path: string; token: string };
+    interior?: { path: string; token?: string };
+    cover?: { path: string; token?: string };
     error?: string;
   };
-  if (!response.ok || !body.endpoint || !body.bucket || !body.interior || !body.cover) {
+  if (!response.ok || !body.interior || !body.cover) {
     const message = body.error ?? UPLOAD_FAILED;
     // The order was paid or is unknown: asking again will not help.
     throw response.status >= 400 && response.status < 500 && response.status !== 429
       ? new TicketRefusedError(message)
       : new Error(message);
   }
-  const ticket = (file: { path: string; token: string }): UploadTicket => ({
+  if (body.backend === "r2") {
+    return { backend: "r2", paths: { interior: body.interior.path, cover: body.cover.path } };
+  }
+  if (!body.endpoint || !body.bucket || !body.interior.token || !body.cover.token) {
+    throw new Error(body.error ?? UPLOAD_FAILED);
+  }
+  const ticket = (file: { path: string; token?: string }): UploadTicket => ({
     endpoint: body.endpoint!,
     bucket: body.bucket!,
     path: file.path,
-    token: file.token,
+    token: file.token!,
   });
-  return { interior: ticket(body.interior), cover: ticket(body.cover) };
+  return { backend: "supabase", tickets: { interior: ticket(body.interior), cover: ticket(body.cover) } };
+}
+
+async function issueTickets(upload: Upload): Promise<Tickets> {
+  const destination = await issueDestination(upload);
+  if (destination.backend !== "supabase") throw new Error(UPLOAD_FAILED);
+  return destination.tickets;
+}
+
+/** The server half of one file's R2 multipart upload, behind the order's token. */
+function multipartApi(upload: Upload, kind: Kind): MultipartApi {
+  const call = async <T>(action: string, extra: Record<string, unknown>): Promise<T> => {
+    let response: Response;
+    try {
+      response = await fetch("/api/order-assets/multipart", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-order-token": upload.orderToken,
+          ...postHogHeaders(),
+        },
+        body: JSON.stringify({ orderId: upload.orderId, kind, action, ...extra }),
+      });
+    } catch {
+      throw new RetryableUploadError(UPLOAD_FAILED);
+    }
+    const body = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
+    if (response.ok) return body;
+    const message = body.error ?? UPLOAD_FAILED;
+    if (body.code === "upload_gone") throw new UploadGoneError(message);
+    if (body.code === "parts_incomplete") throw new PartsIncompleteError(message);
+    throw refusedOrRetryable(response.status, message);
+  };
+  return {
+    create: (size) => call<{ uploadId: string; partSize: number }>("create", { size }),
+    sign: async (uploadId, partNumbers) =>
+      (await call<{ urls: Record<number, string> }>("sign", { uploadId, partNumbers })).urls,
+    list: async (uploadId) => (await call<{ parts: { partNumber: number; etag: string; size: number }[] }>("list", { uploadId })).parts,
+    complete: async (uploadId, size, parts) => {
+      await call("complete", { uploadId, size, parts });
+    },
+  };
 }
 
 async function send(upload: Upload): Promise<void> {
   const files = upload.files;
   if (!files) return;
-  const tickets = await issueTickets(upload);
+  const destination = await issueDestination(upload);
   upload.markRegistered();
 
-  // One request for fresh tokens serves both files.
-  let renewing: Promise<Tickets> | null = null;
-  const renew = (kind: Kind) => async (): Promise<UploadTicket> => {
-    renewing ??= issueTickets(upload).finally(() => {
-      setTimeout(() => {
-        renewing = null;
-      }, 0);
-    });
-    return (await renewing)[kind];
+  const onProgress = (kind: Kind) => (sent: number) => {
+    upload.sent[kind] = sent;
+    const total = files.interior.size + files.cover.size;
+    const percent = total > 0 ? Math.min(100, Math.floor(((upload.sent.interior + upload.sent.cover) / total) * 100)) : 0;
+    if (percent !== upload.percent && upload === current) {
+      upload.percent = percent;
+      publish();
+    }
   };
 
-  if (!upload.transfers) {
-    const transfer = (kind: Kind): ResumableFile =>
-      resumableUpload({
-        file: files[kind],
-        ticket: tickets[kind],
-        renewTicket: renew(kind),
-        onProgress: (sent) => {
-          upload.sent[kind] = sent;
-          const total = files.interior.size + files.cover.size;
-          const percent = total > 0 ? Math.min(100, Math.floor(((upload.sent.interior + upload.sent.cover) / total) * 100)) : 0;
-          if (percent !== upload.percent && upload === current) {
-            upload.percent = percent;
-            publish();
-          }
-        },
-      });
-    upload.transfers = { interior: transfer("interior"), cover: transfer("cover") };
-  } else {
-    upload.transfers.interior.useTicket(tickets.interior);
-    upload.transfers.cover.useTicket(tickets.cover);
+  if (upload.transfers && upload.transfersBackend !== destination.backend) {
+    // The store changed between attempts (R2 was switched on): start over there.
+    upload.transfers.interior.abort();
+    upload.transfers.cover.abort();
+    upload.transfers = null;
+    upload.sent = { interior: 0, cover: 0 };
   }
 
-  const { interior, cover } = upload.transfers;
-  const results = await Promise.allSettled([interior.start(), cover.start()]);
-  if (results.some((result) => result.status === "rejected")) {
-    const refusal = results
-      .map((result) => (result.status === "rejected" ? (result.reason as { causingError?: unknown }) : null))
-      .map((reason) => (reason instanceof TicketRefusedError ? reason : reason?.causingError))
-      .find((reason): reason is TicketRefusedError => reason instanceof TicketRefusedError);
-    throw new Error(refusal?.message ?? UPLOAD_FAILED);
+  if (destination.backend === "r2") {
+    upload.transfers ??= {
+      interior: multipartUpload({ file: files.interior, path: destination.paths.interior, api: multipartApi(upload, "interior"), onProgress: onProgress("interior") }),
+      cover: multipartUpload({ file: files.cover, path: destination.paths.cover, api: multipartApi(upload, "cover"), onProgress: onProgress("cover") }),
+    };
+  } else {
+    const tickets = destination.tickets;
+    // One request for fresh tokens serves both files.
+    let renewing: Promise<Tickets> | null = null;
+    const renew = (kind: Kind) => async (): Promise<UploadTicket> => {
+      renewing ??= issueTickets(upload).finally(() => {
+        setTimeout(() => {
+          renewing = null;
+        }, 0);
+      });
+      return (await renewing)[kind];
+    };
+    if (!upload.transfers) {
+      const transfer = (kind: Kind): Transfer =>
+        resumableUpload({ file: files[kind], ticket: tickets[kind], renewTicket: renew(kind), onProgress: onProgress(kind) });
+      upload.transfers = { interior: transfer("interior"), cover: transfer("cover") };
+    } else {
+      upload.transfers.interior.useTicket?.(tickets.interior);
+      upload.transfers.cover.useTicket?.(tickets.cover);
+    }
+  }
+  upload.transfersBackend = destination.backend;
+
+  // One after the other: each file gets the whole connection.
+  try {
+    await upload.transfers.interior.start();
+    await upload.transfers.cover.start();
+  } catch (error) {
+    const reason = error as { causingError?: unknown } | null;
+    const refusal = error instanceof TicketRefusedError ? error : reason?.causingError;
+    throw new Error(refusal instanceof TicketRefusedError ? refusal.message : UPLOAD_FAILED);
   }
 }
 
@@ -234,6 +323,7 @@ export function startPrintUpload(args: {
     orderToken: args.orderToken,
     files: { interior: args.interior, cover: args.cover },
     transfers: null,
+    transfersBackend: null,
     sent: { interior: 0, cover: 0 },
     status: "uploading",
     percent: 0,

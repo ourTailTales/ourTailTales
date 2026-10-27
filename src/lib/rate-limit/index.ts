@@ -58,6 +58,14 @@ export const LIMITS = {
    */
   order: { name: "order", limit: 40, windowSeconds: 60 * 10 },
   /**
+   * The calls one order's print-file upload makes to R2 through us: starting
+   * each file, part URLs sixteen at a time, resuming and finishing. A 250 MB
+   * interior is about fifty parts, so a clean upload of both files takes a
+   * dozen calls; the rest is room for a slow, flaky connection's retries.
+   * Counted per order.
+   */
+  printUpload: { name: "print_upload", limit: 300, windowSeconds: 60 * 10 },
+  /**
    * Banking a rendered book. The most expensive thing we run: it downloads a
    * whole book, stamps every page and uploads it twice, with a sixty second
    * budget, behind a draft anyone can mint.

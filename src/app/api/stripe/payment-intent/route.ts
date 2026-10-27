@@ -188,7 +188,7 @@ export async function POST(request: Request): Promise<Response> {
       !order.cover_path ||
       // The paths are written before the files are uploaded, and the upload
       // finishes behind the checkout pages; only files actually stored count.
-      !(await printFilesStored(orderId))
+      !(await printFilesStored(order.interior_path, order.cover_path))
     ) {
       return Response.json(
         {

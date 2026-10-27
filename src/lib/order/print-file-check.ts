@@ -1,5 +1,6 @@
 import { pdfPageCount } from "@/lib/book/pdf-pages";
-import { STORAGE_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
+import { downloadPrintFile, printFileSize } from "@/lib/storage/print-store";
+import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
  * Checks the interior that is about to be printed against what was paid for.
@@ -80,14 +81,8 @@ export async function checkFrozenInterior(orderId: string): Promise<PrintFileVer
   // Sized before it is read. The whole file is held in memory to be counted,
   // and one too big for that would take the function down after the order had
   // been claimed, leaving it paid with nothing to say why.
-  const slash = path.lastIndexOf("/");
-  const { data: listed } = await supabase.storage
-    .from(STORAGE_BUCKET)
-    .list(path.slice(0, slash), { search: path.slice(slash + 1) });
-  const size = Number(
-    listed?.find((entry) => entry.name === path.slice(slash + 1))?.metadata?.size,
-  );
-  if (Number.isFinite(size) && size > MAX_CHECKABLE_BYTES) {
+  const size = await printFileSize(path).catch(() => null);
+  if (size !== null && size > MAX_CHECKABLE_BYTES) {
     return {
       ok: false,
       pages: null,
@@ -95,13 +90,13 @@ export async function checkFrozenInterior(orderId: string): Promise<PrintFileVer
     };
   }
 
-  const { data: file, error: downloadError } = await supabase.storage
-    .from(STORAGE_BUCKET)
-    .download(path);
-  if (downloadError || !file) {
+  let bytes: Uint8Array;
+  try {
+    bytes = await downloadPrintFile(path);
+  } catch {
     return { ok: false, pages: null, detail: "The interior file could not be downloaded." };
   }
 
-  const pages = await pdfPageCount(new Uint8Array(await file.arrayBuffer()));
+  const pages = await pdfPageCount(bytes);
   return printFileVerdict(pages, order.total_pages);
 }

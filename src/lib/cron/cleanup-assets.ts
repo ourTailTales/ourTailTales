@@ -1,7 +1,8 @@
 import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
 import { alertOps } from "@/lib/ops/alert";
 import { stripeClient } from "@/lib/stripe";
-import { STORAGE_BUCKET, orderAssetPath, supabaseAdmin } from "@/lib/supabase/server";
+import { removeOrderPrintFiles } from "@/lib/storage/print-store";
+import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
  * Daily cleanup of print files.
@@ -63,34 +64,18 @@ export async function cleanupAssets(): Promise<Record<string, unknown>> {
   const closed = await closeUnpaidCheckouts(unpaid.data ?? []);
   const orders = [...closed, ...(finished.data ?? [])];
 
-  // Every file an order can have, by name, not only the two the row points
-  // at. Once an order is paid the row points at the frozen copies, so the
-  // files the customer's browser uploaded were never removed and stayed for
-  // good, photographs included. Removing a path that is not there is not an
-  // error.
-  const paths = [
-    ...new Set(
-      orders.flatMap((order) => [
-        ...[order.interior_path, order.cover_path].filter(
-          (path): path is string => typeof path === "string" && path.length > 0,
-        ),
-        orderAssetPath(order.id, "interior"),
-        orderAssetPath(order.id, "cover"),
-        orderAssetPath(order.id, "frozen-interior"),
-        orderAssetPath(order.id, "frozen-cover"),
-      ]),
-    ),
-  ];
-
-  if (paths.length === 0) {
+  if (orders.length === 0) {
     return { deleted: 0, orders: 0 };
   }
 
-  const { error: removeError } = await supabase.storage
-    .from(STORAGE_BUCKET)
-    .remove(paths);
-
-  if (removeError) throw new Error(removeError.message);
+  // Every file an order can have, by name, not only the two the row points
+  // at, in Supabase Storage and in R2 (`print-store.ts`). Once an order is
+  // paid the row points at the frozen copies, so the files the customer's
+  // browser uploaded were never removed and stayed for good, photographs
+  // included. Removing a path that is not there is not an error.
+  const deleted = await removeOrderPrintFiles(
+    orders.map((order) => ({ id: order.id, paths: [order.interior_path, order.cover_path] })),
+  );
 
   const { error: clearError } = await supabase
     .from("orders")
@@ -102,7 +87,7 @@ export async function cleanupAssets(): Promise<Record<string, unknown>> {
 
   if (clearError) throw new Error(clearError.message);
 
-  return { deleted: paths.length, orders: orders.length };
+  return { deleted, orders: orders.length };
 }
 
 type StaleOrder = {
