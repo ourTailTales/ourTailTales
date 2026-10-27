@@ -106,6 +106,7 @@ Colors are brand tokens (`periwinkle`, `memory-blue`, `lavender`, `sage`, `petal
 | `full` | `src` (image), `crop` [x0,y0,x1,y1], `focus`, `zoom` [from,to], `punch`, `scrim` {color, top, bottom} |
 | `print` | photo as a print: `src`, `crop`, `w`, `caption` (handwritten), `tape` color, `tilt`, `spin`, `x`, `y`, `in`, `scale` |
 | `scrap` | flat pale paper scrap behind a print: `color`, `w`, `h`, `x`, `y`, `tilt` |
+| `bar` | progress bar for "loading" formats: `from`, `to` (percent), `y`, `w`, `h`, `color`, `track`, `fill` (s to fill), `size` (label) |
 | `logo` | `w`, `x`, `y`, `in` |
 | `text` | `text` (`\n` breaks), `font`, `size`, `color`, `y`, `maxw`, `anim` (`rise`, `words`, `type`, `none`), `in`, `out`, `stagger`, `cps`, `box` + `pad` + `radius`, `shadow`, `stroke` + `stroke_color` (native outline), `leading`, `valign` |
 

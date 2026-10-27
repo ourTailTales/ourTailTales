@@ -266,6 +266,27 @@ def draw_logo(canvas, el, t, dur):
                                  round(el.get("y", 0.4) * H - img.height / 2 + lerp(30, 0, k))))
 
 
+def draw_bar(canvas, el, t, dur):
+    """Progress bar that fills from `from` to `to` percent (the "loading" trend), with the
+    live percentage beside it in native-style type."""
+    k = ease_io(t / el.get("fill", dur * 0.85))
+    pct = lerp(el.get("from", 0), el.get("to", 100), k)
+    w, h = el.get("w", 640), el.get("h", 30)
+    label_w = 170
+    x0 = round((W - w - label_w) / 2)
+    y0 = round(el.get("y", 0.26) * H)
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.rounded_rectangle([x0 - 5, y0 - 5, x0 + w + 5, y0 + h + 5], radius=h, fill=(0, 0, 0, 255))
+    d.rounded_rectangle([x0, y0, x0 + w, y0 + h], radius=h, fill=color(el.get("track", "#FFFFFF55")))
+    fw = max(h, round(w * pct / 100))
+    d.rounded_rectangle([x0, y0, x0 + fw, y0 + h], radius=h, fill=color(el.get("color", "periwinkle")))
+    f = font("inter-black", el.get("size", 56))
+    d.text((x0 + w + 24, y0 + h / 2), f"{int(pct)}%", font=f, fill=color("white"), anchor="lm",
+           stroke_width=6, stroke_fill=(0, 0, 0, 255))
+    canvas.alpha_composite(layer)
+
+
 # ---------------------------------------------------------------------- text
 
 _layouts = {}
@@ -363,7 +384,7 @@ def draw_text(canvas, el, t, dur):
         canvas.alpha_composite(layer)
 
 
-DRAW = {"full": draw_full, "clip": draw_clip, "print": draw_print, "scrap": draw_scrap, "logo": draw_logo,
+DRAW = {"full": draw_full, "clip": draw_clip, "print": draw_print, "scrap": draw_scrap, "logo": draw_logo, "bar": draw_bar,
         "text": draw_text}
 
 
@@ -389,7 +410,7 @@ def frame_at(spec, starts, xf, t):
     scenes = spec["scenes"]
     i = max(j for j, s in enumerate(starts) if s <= t + 1e-9)
     cur = scene_frame(scenes[i], t - starts[i])
-    if i > 0 and t - starts[i] < xf:
+    if i > 0 and xf > 0 and t - starts[i] < xf:
         prev = scene_frame(scenes[i - 1], t - starts[i - 1])
         cur = Image.blend(prev, cur, ease_io((t - starts[i]) / xf))
     return cur.convert("RGB")

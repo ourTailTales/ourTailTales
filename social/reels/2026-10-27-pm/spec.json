@@ -1,0 +1,290 @@
+{
+  "id": "2026-10-27-pm",
+  "concept": "\"Loading your dog's biography...\" (GRWM-loading trend remix: progress bar climbs each cut, book at 100%)",
+  "music": {
+    "track": "wholesome",
+    "start": 0
+  },
+  "xfade": 0,
+  "cover_t": 0.9,
+  "scenes": [
+    {
+      "dur": 1.6,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/25225.mp4",
+          "start": 11.0,
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "punch": 0
+        },
+        {
+          "type": "text",
+          "text": "Loading your dog's biography...",
+          "font": "inter-black",
+          "size": 74,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "words",
+          "in": 0,
+          "leading": 1.05,
+          "stagger": 0.06
+        },
+        {
+          "type": "bar",
+          "from": 0,
+          "to": 3,
+          "y": 0.255
+        }
+      ]
+    },
+    {
+      "dur": 1.3,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/48739.mp4",
+          "start": 2.0,
+          "focus": [
+            0.46,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Importing 4,000 photos of naps",
+          "font": "inter-black",
+          "size": 70,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "bar",
+          "from": 3,
+          "to": 21,
+          "y": 0.255
+        }
+      ]
+    },
+    {
+      "dur": 1.3,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/50676.mp4",
+          "start": 3.0,
+          "focus": [
+            0.6,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Sorting the chewed-toy era",
+          "font": "inter-black",
+          "size": 70,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "bar",
+          "from": 21,
+          "to": 44,
+          "y": 0.255
+        }
+      ]
+    },
+    {
+      "dur": 1.3,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/45864.mp4",
+          "start": 1.0,
+          "focus": [
+            0.55,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Finding the 1 photo where they posed",
+          "font": "inter-black",
+          "size": 70,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "bar",
+          "from": 44,
+          "to": 67,
+          "y": 0.255
+        }
+      ]
+    },
+    {
+      "dur": 1.3,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/50688.mp4",
+          "start": 1.7,
+          "focus": [
+            0.72,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Writing the ball chapter (all 11 of them)",
+          "font": "inter-black",
+          "size": 70,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "bar",
+          "from": 67,
+          "to": 89,
+          "y": 0.255
+        }
+      ]
+    },
+    {
+      "dur": 1.5,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/16619.mp4",
+          "start": 6.8,
+          "focus": [
+            0.57,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "Adding the face that started it all",
+          "font": "inter-black",
+          "size": 70,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "bar",
+          "from": 89,
+          "to": 99,
+          "y": 0.255
+        }
+      ]
+    },
+    {
+      "dur": 2.7,
+      "layers": [
+        {
+          "type": "full",
+          "src": "public/marketing/mockup-2.png",
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "zoom": [
+            1.08,
+            1.0
+          ],
+          "punch": 0.08
+        },
+        {
+          "type": "text",
+          "text": "Complete.",
+          "font": "inter-black",
+          "size": 84,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.135,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "bar",
+          "from": 99,
+          "to": 100,
+          "y": 0.255,
+          "fill": 0.3
+        },
+        {
+          "type": "text",
+          "text": "Their life, in chapters.",
+          "font": "inter-black",
+          "size": 54,
+          "color": "white",
+          "stroke": 6,
+          "stroke_color": "#000000",
+          "y": 0.31,
+          "maxw": 880,
+          "anim": "rise",
+          "in": 0.5,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "ourTailTales  |  link in bio",
+          "font": "inter-black",
+          "size": 44,
+          "color": "white",
+          "stroke": 5,
+          "stroke_color": "#000000",
+          "y": 0.36,
+          "maxw": 880,
+          "anim": "rise",
+          "in": 0.8,
+          "leading": 1.05
+        }
+      ]
+    }
+  ]
+}
