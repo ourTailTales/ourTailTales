@@ -1,6 +1,6 @@
 import { chapterPlace, closingLineOf, fittedWords, fromPt, lineAt, nameLines, textHeight } from "@/lib/book/design/common";
 import { arcPolygon, insidePage, ornamentPolygon, photoPolygon, polygonBounds, polygonsTouch, printPolygon, textPolygon, type Polygon } from "@/lib/book/design/geometry";
-import { FACES } from "@/lib/book/design/faces";
+import { FACES, type FaceId } from "@/lib/book/design/faces";
 import { FACE_METRICS } from "@/lib/book/design/font-metrics";
 import { artOf } from "@/lib/book/design/ornaments/art";
 import { faceFor, measure } from "@/lib/book/design/text";
@@ -91,6 +91,11 @@ export type Setting = {
    * page having to know what the other drew.
    */
   turn: number;
+  /**
+   * The face the name is lettered in on the cover, when the owner chose
+   * the theme's script or display face for it (`BookMeta.coverLettering`).
+   */
+  lettering?: FaceId;
 };
 
 export function settingFor(theme: ScrapbookTheme, page: BookPage, context: DesignContext): Setting {
@@ -392,6 +397,13 @@ export function titleWords(
 ): void {
   const { style, memorial } = setting;
   const name = petName(context);
+  // The owner's lettering, set to stand about as wide as the theme's own.
+  const nameFont = setting.lettering ?? options.nameFont;
+  let nameSize = options.nameSize;
+  if (nameFont !== options.nameFont) {
+    const ratio = measure(name, faceFor(options.nameFont, name), 100) / Math.max(1, measure(name, faceFor(nameFont, name), 100));
+    nameSize = Math.round(options.nameSize * Math.min(Math.max(ratio, 0.6), 1.15));
+  }
   const nameAt = (size: number) =>
     nameLines({
       baseline: options.baseline,
@@ -399,7 +411,7 @@ export function titleWords(
       oneLine: 28,
       paragraph: {
         text: name,
-        font: options.nameFont,
+        font: nameFont,
         size,
         color: options.nameColor,
         align: "center",
@@ -410,22 +422,39 @@ export function titleWords(
   // A name too long for one line takes two, the second above where the one
   // line would be: a little smaller if that would reach the photograph, and
   // below it, pushing the tagline down, if even that would.
-  let block = nameAt(options.nameSize);
+  let block = nameAt(nameSize);
   let below = 0;
   const twoLines = block.paragraphs[0]?.maxLines === 2;
+  // Clear of the photographs — and, where the room allows, of what frames
+  // them too: a wreath's bow hangs below its ring.
+  const prints = sheet.design.prints.map((print) => printPolygon(print));
+  const frames = sheet.design.over.flatMap((shape) => (shape.kind === "ornament" && !shape.bleed ? [ornamentPolygon(shape)] : []));
+  const clearOf = (art: Polygon[]) => (candidate: TextBlock) => {
+    const polygon = textPolygon(candidate);
+    return !polygon || (insidePage(polygon, SAFE) && !art.some((other) => polygonsTouch(polygon, other, 0.006)));
+  };
+  const clear = clearOf([...prints, ...frames]);
   if (twoLines) {
-    const prints = sheet.design.prints.map((print) => printPolygon(print));
-    const clear = (candidate: TextBlock) => {
-      const polygon = textPolygon(candidate);
-      return !polygon || (insidePage(polygon, SAFE) && !prints.some((print) => polygonsTouch(polygon, print, 0.006)));
-    };
-    const floor = FACES[options.nameFont].minSize;
-    for (let size = block.paragraphs[0]!.size; !clear(block) && size - 1 >= floor; size -= 1) block = nameAt(size);
-    if (!clear(block)) {
-      block = nameAt(options.nameSize);
-      below = block.paragraphs[0]!.leading!;
-      block = { ...block, y: block.y + fromPt(below) };
+    const floor = FACES[nameFont].minSize;
+    let fitted: TextBlock | null = null;
+    // Not much smaller than the theme set it, though: a name worth reading beats a tidy bow.
+    for (let size = block.paragraphs[0]!.size; size >= Math.max(floor, nameSize * 0.72) && !fitted; size -= 1) {
+      const candidate = nameAt(size);
+      if (clear(candidate)) fitted = candidate;
     }
+    if (fitted) block = fitted;
+    else {
+      const clearOfPrints = clearOf(prints);
+      for (let size = block.paragraphs[0]!.size; !clearOfPrints(block) && size - 1 >= floor; size -= 1) block = nameAt(size);
+      if (!clearOfPrints(block)) {
+        block = nameAt(nameSize);
+        below = block.paragraphs[0]!.leading!;
+        block = { ...block, y: block.y + fromPt(below) };
+      }
+    }
+  } else if (nameFont !== options.nameFont) {
+    // A taller face than the theme's own may reach up into the photograph.
+    for (let size = nameSize; !clear(block) && size - 2 >= Math.max(FACES[nameFont].minSize, 28); size -= 2) block = nameAt(size - 2);
   }
   sheet.text(block);
   const words = setting.theme.tagline;
@@ -435,10 +464,10 @@ export function titleWords(
   // Under a name of two lines, set smaller, the tagline comes up under the
   // last line: clear of its descenders, its white edge and its shadow.
   let under = options.nameSize * 0.42 + 8;
-  if (twoLines) {
+  if (twoLines || nameFont !== options.nameFont) {
     const size = block.paragraphs[0]!.size;
     const edge = (options.outline ? 5 : 0) + (options.shadow ? 3.5 : 0);
-    const clearance = FACE_METRICS[faceFor(options.nameFont, name)].descent * size + edge + 5 + FACE_METRICS[faceFor(taglineFont, tagline)].ascent * taglineSize * 0.8;
+    const clearance = FACE_METRICS[faceFor(nameFont, name)].descent * size + edge + 5 + FACE_METRICS[faceFor(taglineFont, tagline)].ascent * taglineSize * 0.8;
     under = below + Math.max(size * 0.42 + 8, clearance);
   }
   sheet.text(

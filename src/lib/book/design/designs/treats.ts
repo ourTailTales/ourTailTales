@@ -329,4 +329,5 @@ export const TREATS_THEME = defineScrapbookTheme({
   tagline: { cheerful: "zoomies, treats & party hats", memorial: "the sweetest memories", font: "script", size: 22, color: "ink", years: true, yearsColor: "deep" },
   imprint: (memorial) => [memorial ? ORN.treatsMacarons : ORN.treatsCupcake, 0.1],
   back: { paper: (style) => [texture({ id: "dots", ink: "#FBE1EA" }), drip(style)], scriptHeading: true, closingFont: "hand" },
+  cover: { ground: "drip", wreath: { cheerful: ORN.treatsWreath, memorial: ORN.treatsWreathMemorial }, topper: { cheerful: ORN.bow, memorial: ORN.bow }, label: "scallop", portrait: "oval" },
 });

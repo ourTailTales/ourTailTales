@@ -324,4 +324,5 @@ export const CAFE_THEME = defineScrapbookTheme({
   tagline: { cheerful: "a little life, about town", memorial: "every street, remembered", font: "label", size: 11, color: "ink", years: true },
   imprint: () => [ORN.cafeCup, 0.11],
   back: { paper: (style) => [wash(ORN.cafeConfetti, 0.5, 0.5, 1.04, style)], scriptHeading: true, closingFont: "hand" },
+  cover: { ground: "confetti", wreath: null, topper: { cheerful: ORN.cafeBlossom, memorial: ORN.cafeBlossom }, label: "ticket", portrait: "arch" },
 });

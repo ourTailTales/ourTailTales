@@ -2,7 +2,6 @@ import * as fontkit from "fontkit";
 import { StandardFonts, type PDFDocument, type PDFFont } from "pdf-lib";
 
 import { FONT_FILES, type FontFile, type FontRoleName } from "@/lib/book/font-files";
-import type { CoverFontId } from "@/types/book";
 
 /**
  * The book's real typefaces, embedded in the PDF.
@@ -298,32 +297,6 @@ function bookFontsFor(pdf: PDFDocument): BookFonts {
     Object.defineProperty(fonts, name, { get: () => face(name), enumerable: true });
   }
   return fonts;
-}
-
-/** The face file behind each of the cover editor's name fonts. */
-export function coverNameFace(fontId: CoverFontId, bold: boolean): FontRoleName {
-  switch (fontId) {
-    case "sans":
-      return bold ? "interBold" : "inter";
-    case "display":
-      return bold ? "meriendaBold" : "merienda";
-    case "caveat":
-      return bold ? "handBold" : "hand";
-    case "playfair":
-      return bold ? "playfairBold" : "playfair";
-    case "cover":
-    default:
-      return bold ? "serifBold" : "serif";
-  }
-}
-
-/** The cover editor's five name fonts, as the real embedded faces (load `coverNameFace` first). */
-export function coverNameFont(
-  fontId: CoverFontId,
-  fonts: BookFonts,
-  bold: boolean,
-): PDFFont {
-  return fonts.face(coverNameFace(fontId, bold));
 }
 
 /**

@@ -347,4 +347,5 @@ export const WINTER_THEME = defineScrapbookTheme({
   tagline: { cheerful: "warm paws, cold noses & cozy days", memorial: "warm memories for cold days", font: "hand", size: 15, color: "ink", years: true },
   imprint: () => [ORN.winterKnitHeart, 0.08],
   back: { paper: (style) => [gradientTop("#E7EFF8", style.colors.paper, 0.55), wash(ORN.winterSnowfall, 0.5, 0.5, 1.04, style)], scriptHeading: false, closingFont: "hand" },
+  cover: { ground: "snow", wreath: { cheerful: ORN.winterWreath, memorial: ORN.winterWreathGentle }, topper: { cheerful: ORN.winterKnitHeart, memorial: ORN.winterFlake }, label: "scallop", portrait: "oval" },
 });

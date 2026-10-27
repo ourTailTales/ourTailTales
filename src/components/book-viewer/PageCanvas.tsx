@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 
-import { CoverFrontArt, coverImageUrl } from "@/components/book-viewer/CoverArt";
+import { CoverFrontArt } from "@/components/book-viewer/CoverArt";
 import { DesignView } from "@/components/book-viewer/DesignView";
 import { designContext, designPage } from "@/lib/book/design";
 import { coverContext, designBackCover } from "@/lib/book/design/cover";
@@ -165,10 +165,6 @@ export function CoverCanvas({
   surface?: "front" | "back";
 }) {
   const editing = useOurTailTalesStore((state) => state.chapters);
-  const photoUrl = useMemo(
-    () => coverImageUrl(photos, meta.coverPhotoId, full),
-    [photos, meta.coverPhotoId, full],
-  );
   const book = chapters ?? editing;
   const back = useMemo(
     () => (surface === "back" ? designBackCover(coverContext({ meta, chapters: book })) : null),
@@ -191,7 +187,7 @@ export function CoverCanvas({
       className="relative aspect-square w-full overflow-hidden bg-white"
       style={{ containerType: "inline-size" }}
     >
-      <CoverFrontArt meta={meta} photoUrl={photoUrl} chapters={chapters ?? editing} photos={photos} />
+      <CoverFrontArt meta={meta} chapters={book} photos={photos} full={full} />
     </div>
   );
 }

@@ -336,4 +336,5 @@ export const GARDEN_THEME = defineScrapbookTheme({
   back: { paper: () => [ditsyBackground()], scriptHeading: true, closingFont: "display" },
   // A garden book ties its bows in the pet's colour, softened.
   petTint: (pet) => ({ ribbon: mixHex(pet, "#ffffff", 0.35), ribbonDeep: mixHex(pet, "#000000", 0.08) }),
+  cover: { ground: "ditsy", wreath: { cheerful: ORN.garden, memorial: ORN.memorial }, topper: { cheerful: ORN.bow, memorial: ORN.bow }, label: "scallop", portrait: "arch" },
 });

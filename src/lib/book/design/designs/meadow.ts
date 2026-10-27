@@ -344,4 +344,5 @@ export const MEADOW_THEME = defineScrapbookTheme({
   tagline: { cheerful: "sunshine, wildflowers & muddy paws", memorial: "every sunny field, remembered", font: "hand", size: 16, color: "ink", years: true },
   imprint: (memorial) => [memorial ? ORN.meadowChamomile : ORN.meadowButtercups, 0.11],
   back: { paper: (style) => [texture({ id: "linen", ink: style.colors.rule })], scriptHeading: true, closingFont: "hand" },
+  cover: { ground: "linen", wreath: { cheerful: ORN.meadowWreath, memorial: ORN.meadowWreathGentle }, topper: { cheerful: ORN.meadowButterfly, memorial: ORN.meadowChamomile }, label: "deckle", portrait: "arch" },
 });

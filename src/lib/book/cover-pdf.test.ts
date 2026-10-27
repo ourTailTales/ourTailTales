@@ -37,10 +37,7 @@ const CHAPTER: Chapter = {
 
 const DIMENSIONS = { width: 1300, height: 640 };
 
-/**
- * A book in Clean Classic, whose covers are the editor's styles exactly as
- * the owner set them. The scrapbook themes' own covers are tested below.
- */
+/** A book in Clean Classic, in one of the cover styles; tests set another theme where they need one. */
 function meta(coverLayoutId: CoverLayoutId): BookMeta {
   return {
     petName: "Biscuit",
@@ -71,12 +68,15 @@ describe("printing a cover", () => {
     }
   });
 
-  it("prints the covers that carry no photograph without one", async () => {
-    // Nothing is in the asset store, so a photographic cover falls back to a
-    // flat panel; the keepsake covers are finished as they are.
-    for (const layout of COVER_LAYOUTS.filter((entry) => !entry.usesPhoto)) {
-      const blob = await renderCoverPdf({ meta: meta(layout.id), dimensions: DIMENSIONS });
-      expect(blob.size).toBeGreaterThan(1000);
+  it("draws every style in the theme's own design, on screen and on paper alike", async () => {
+    for (const themeId of ["garden", "classic"] as const) {
+      for (const layout of COVER_LAYOUTS) {
+        const context = coverContext({ meta: { ...meta(layout.id), themeId } });
+        const front = designFrontCover(context);
+        expect(front.texts.some((block) => block.paragraphs.some((paragraph) => paragraph.text === "Biscuit")), `${themeId} ${layout.id}`).toBe(true);
+        const blob = await renderCoverPdf({ meta: { ...meta(layout.id), themeId }, dimensions: DIMENSIONS });
+        expect(blob.size).toBeGreaterThan(1000);
+      }
     }
   });
 });
@@ -129,17 +129,6 @@ async function renderAndRecord(
   } finally {
     spy.mockRestore();
   }
-}
-
-/** The box a level line of text inks, by its glyphs' own outlines. */
-function levelBox(line: Drawn): Rect {
-  const ink = inkExtent(line.font, line.text, line.size);
-  return {
-    x: line.x,
-    y: line.y - ink.below,
-    width: line.font.widthOfTextAtSize(line.text, line.size),
-    height: ink.above + ink.below,
-  };
 }
 
 /** The same for a line turned a quarter clockwise: it runs down from (x, y), tops to the right. */
@@ -224,44 +213,6 @@ describe("the printed wrap", () => {
     }
   });
 
-  it("keeps the name inside the front's safe area wherever the editor puts it", async () => {
-    const anchors = ["top-left", "top-center", "top-right", "middle-left", "middle-center", "middle-right", "bottom-left", "bottom-center", "bottom-right"] as const;
-    // Every anchor, at the largest size, underlined, in the tallest face.
-    const cases: Partial<BookMeta>[] = anchors.flatMap((coverNameAnchor) =>
-      ["Biscuit", "Sir Reginald Fluffington"].map((petName) => ({
-        petName,
-        coverNameAnchor,
-        coverFontId: "display" as const,
-      })),
-    );
-    // Every face, at the two corners furthest from the middle.
-    for (const coverFontId of ["cover", "display", "playfair", "caveat", "sans"] as const) {
-      for (const coverNameAnchor of ["top-left", "bottom-right"] as const) {
-        cases.push({ petName: "Ågot Sjöberg", coverNameAnchor, coverFontId, coverLayoutId: "keepsake" });
-      }
-    }
-    for (const overrides of cases) {
-      const { drawn } = await renderAndRecord({ coverNameSize: 10, coverNameUnderline: true, ...overrides });
-      const name = drawn.find((line) => line.text === overrides.petName && line.angle === 0);
-      expect(name, JSON.stringify(overrides)).toBeDefined();
-      expectInside(levelBox(name!), PANELS.front.safe);
-    }
-  }, 60_000);
-
-  it("places the name by the trim, as the editor does", async () => {
-    // Middle-centre: the middle of the front's trim, not of the art beside it.
-    const { drawn } = await renderAndRecord({ petName: "Biscuit", coverNameAnchor: "middle-center" });
-    const name = drawn.find((line) => line.text === "Biscuit" && line.angle === 0)!;
-    const box = levelBox(name);
-    const trim = PANELS.front.trim;
-    expect(box.x + box.width / 2).toBeCloseTo(trim.x + trim.width / 2, 3);
-    expect(name.y).toBeCloseTo(trim.y + trim.height / 2 - name.size * 0.35, 3);
-    // Left-anchored: 8% of the trim in from its left edge.
-    const left = await renderAndRecord({ petName: "Biscuit", coverNameAnchor: "middle-left" });
-    const leftName = left.drawn.find((line) => line.text === "Biscuit" && line.angle === 0)!;
-    expect(leftName.x).toBeCloseTo(trim.x + 0.08 * trim.width, 3);
-  });
-
   it("leaves out what the faces cannot draw instead of printing boxes", async () => {
     const { drawn } = await renderAndRecord({ petName: "Mochi 🐾 李", coverLayoutId: "monogram" });
     expect(drawn.length).toBeGreaterThan(0);
@@ -272,7 +223,7 @@ describe("the printed wrap", () => {
     expect(drawn.some((line) => line.text === "Mochi")).toBe(true);
   });
 
-  it("says when a photographic cover has no photograph to print", async () => {
+  it("says when a cover has no photograph to print", async () => {
     const none = await renderAndRecord({ coverLayoutId: "classic", coverPhotoId: "gone" });
     expect(none.report.photoMissing).toBe(true);
 
@@ -281,39 +232,37 @@ describe("the printed wrap", () => {
     const broken = await renderAndRecord({ coverLayoutId: "portrait", coverPhotoId: "broken" });
     expect(broken.report.photoMissing).toBe(true);
 
-    const keepsake = await renderAndRecord({ coverLayoutId: "keepsake", coverPhotoId: null });
-    expect(keepsake.report.photoMissing).toBe(false);
+    // A collage's photographs come from the chapters: one of them missing is a missing photograph too.
+    const chapters = [0, 1, 2, 3].map((index) => ({ ...CHAPTER, id: `c${index}`, index, photoIds: [`p${index}`], heroPhotoId: `p${index}` }));
+    const collage = await renderCoverPdfWithReport({ meta: { ...meta("collage"), coverPhotoId: "broken" }, dimensions: SHEET, targetPpi: 72, chapters });
+    expect(collage.photoMissing).toBe(true);
   });
 
-  it("embeds every font it uses", async () => {
-    const { report } = await renderAndRecord({ petName: "Biscuit", coverFontId: "sans" });
-    expect(report.fontsEmbedded).toBe(true);
-    const pdf = await PDFDocument.load(new Uint8Array(await report.blob.arrayBuffer()));
-    const embedding = fontEmbedding(pdf);
-    expect(embedding.unembedded).toEqual([]);
-    expect(embedding.fonts.length).toBeGreaterThan(2);
-    // The name is bold unless the owner says otherwise, and only the faces
-    // the cover sets are carried.
-    expect(embedding.fonts.some((name) => name.includes("Inter-Bold"))).toBe(true);
-    expect(embedding.fonts.some((name) => name.includes("Inter-Regular"))).toBe(false);
-    expect(embedding.fonts.some((name) => name.includes("Arimo"))).toBe(true);
+  it("embeds every font it uses, and only those", async () => {
+    for (const [themeId, coverLayoutId] of [["garden", "full-photo"], ["classic", "monogram"], ["bold", "portrait"], ["seaside", "collage"]] as const) {
+      const { report } = await renderAndRecord({ petName: "Biscuit", themeId, coverLayoutId });
+      expect(report.fontsEmbedded, themeId).toBe(true);
+      const pdf = await PDFDocument.load(new Uint8Array(await report.blob.arrayBuffer()));
+      const embedding = fontEmbedding(pdf);
+      expect(embedding.unembedded, themeId).toEqual([]);
+      expect(embedding.fonts.length, themeId).toBeGreaterThan(1);
+      // The old cover editor's Inter is no longer set on any cover.
+      expect(embedding.fonts.some((name) => name.includes("Inter")), themeId).toBe(false);
+    }
   });
 });
 
 describe("the front cover alone, on a preview's opening page", () => {
-  it("lays the name out on the page's trim, like the wrap's front", async () => {
+  it("draws the same design the wrap's front does", async () => {
     const pdf = await PDFDocument.create();
     const page = pdf.addPage([630, 630]);
     const spy = vi.spyOn(PDFPage.prototype, "drawText");
     try {
-      await drawFrontCoverPage(pdf, page, {
-        meta: { ...meta("classic"), coverNameAnchor: "middle-center" },
-      });
-      // The name is the editor's on a Clean Classic book, so it is set where they put it.
-      const [text, options] = spy.mock.calls.find(([drawnText]) => drawnText === "Biscuit")!;
-      const width = options!.font!.widthOfTextAtSize(text, options!.size!);
-      expect(options!.x! + width / 2).toBeCloseTo(315, 3);
-      expect(options!.size).toBeCloseTo(90, 3);
+      await drawFrontCoverPage(pdf, page, { meta: { ...meta("monogram"), themeId: "garden" } });
+      const drawn = spy.mock.calls.map(([text]) => text);
+      expect(drawn).toContain("Biscuit");
+      // Garden Party's monogram letters the initial in its script.
+      expect(drawn).toContain("B");
     } finally {
       spy.mockRestore();
     }

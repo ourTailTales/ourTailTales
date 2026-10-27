@@ -1,5 +1,4 @@
 import { renderCoverPdfWithReport, wrapImageAsCoverPdf } from "@/lib/book/cover-pdf";
-import { coverUsesPhoto, DEFAULT_COVER_LAYOUT } from "@/lib/book/coverLayouts";
 import { printReadyCustomCoverPdf } from "@/lib/book/customCover";
 import { getCustomCoverFile } from "@/lib/book/customCoverStore";
 import { LOW_PPI_THRESHOLD, renderInteriorPdf } from "@/lib/book/interior-pdf";
@@ -256,14 +255,12 @@ export async function prepareOrder(args: {
  * The book with the photo its cover shows on screen.
  *
  * With no photo picked, the editor's cover shows the album's first photo
- * (`coverImageUrl`); the print file used to print a flat blue panel instead.
+ * (`coverContext`); the print file used to print a flat blue panel instead.
  * The first photo whose original this browser still has stands in, the
- * same choice the screen makes. A cover made of type and paper is left as
- * it is.
+ * same choice the screen makes. Every cover style shows the cover photo.
  */
 function withCoverPhoto(meta: BookMeta, photos: Map<string, PhotoAsset>): BookMeta {
-  const layoutId = meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
-  if (meta.coverPhotoId || !coverUsesPhoto(layoutId)) return meta;
+  if (meta.coverPhotoId) return meta;
   const first = [...photos.values()].find(
     (photo) => photo.thumbUrl && assetStore.getFile(photo.id),
   );

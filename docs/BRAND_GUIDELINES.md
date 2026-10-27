@@ -135,6 +135,18 @@ happened ("Summer 2019 · Cannon Beach") on a place badge: a luggage tag, a
 ticket, a trail pass or a postmark. The back cover collects the places the pet
 has been.
 
+**The cover is the theme's, in the owner's style.** Six cover styles, each a
+composition the theme dresses in its own paper, type, tape and flowers:
+Classic (the theme's own cover), Snapshot (one big taped polaroid, the name
+written under it), Full photo (the photograph edge to edge under a torn paper
+band tucked with flowers), Collage (the chapters' best photographs, scattered
+and taped, never the cover photograph), Portrait (a tall arch or oval on a mat
+of the theme's paper) and Monogram (the initial set large on a card plate over
+patterned paper, with a small round photograph). Clean Classic and Clean Bold
+draw the same six with no ornament. The back and the spine follow the front's
+style. Nothing sits on the pet's face; a book of remembering takes the gentle
+set and no stickers. Code: `src/lib/book/design/covers/`.
+
 **The book's colors are the pet's too.** The theme's palette is merged with the
 palette chosen for the pet (their collar, harness or coat,
 `src/lib/book/palette.ts`); the pet's signature accessory color recurs as one

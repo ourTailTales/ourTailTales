@@ -421,4 +421,5 @@ export const SEASIDE_THEME = defineScrapbookTheme({
   tagline: { cheerful: "salty kisses & sandy paws", memorial: "always by the sea", font: "hand", size: 19, color: "ink", years: true, yearsColor: "deep" },
   imprint: () => [ORN.shells, 0.17],
   back: { paper: (style) => [sky(style, 0.5)], scriptHeading: false, closingFont: "hand" },
+  cover: { ground: "sky", wreath: { cheerful: ORN.wreathShells, memorial: ORN.wreathShells }, topper: { cheerful: ORN.starfish, memorial: ORN.scallop }, label: "ticket", portrait: "arch" },
 });

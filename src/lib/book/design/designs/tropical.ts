@@ -316,4 +316,5 @@ export const TROPICAL_THEME = defineScrapbookTheme({
   tagline: { cheerful: "sunshine, sea breeze & a happy tail", memorial: "aloha, sweet one", font: "script", size: 24, color: "title", years: true, yearsColor: "deep" },
   imprint: (memorial) => [memorial ? ORN.tropicalPlumeria : ORN.tropicalHibiscus, 0.1],
   back: { paper: (style, random) => [fronds(style, random), lagoon(style, 0.9)], scriptHeading: true, closingFont: "hand" },
+  cover: { ground: "plumeria", wreath: { cheerful: ORN.tropicalWreath, memorial: ORN.tropicalWreathMemorial }, topper: { cheerful: ORN.tropicalHibiscus, memorial: ORN.tropicalPlumeria }, label: "scallop", portrait: "arch" },
 });

@@ -44,7 +44,8 @@ export type CardStyle = {
 export type FrameShapes = { single: readonly PrintShape[]; pair: readonly PrintShape[]; hero: readonly PrintShape[] };
 
 export type ThemeStyle = {
-  id: DecoratedThemeId;
+  /** The theme it belongs to; a clean theme's cover borrows the shape (`design/covers/dress.ts`). */
+  id: ThemeId;
   colors: {
     paper: string;
     ink: string;

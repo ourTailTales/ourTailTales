@@ -33,6 +33,7 @@ export type FunnelEvent =
   | "page_layout_changed"
   | "page_note_written"
   | "cover_style_changed"
+  | "cover_lettering_changed"
   | "cover_style_locked_tapped"
   | "lead_captured"
   | "free_pdf_downloaded"
