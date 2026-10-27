@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   adoptLegacyDraft,
+  createDraft,
   ensureDraft,
   loadAddressDraft,
   loadStoredDraft,
@@ -174,5 +175,55 @@ describe("draft credentials follow the book on screen", () => {
     data.set("ourtailtales.draft:email:owner@example.com", JSON.stringify(alice));
     expect(loadAddressDraft("owner@example.com")).toEqual(alice);
     expect(loadAddressDraft("someone@example.com")).toBeNull();
+  });
+});
+
+describe("callers that ask for a new draft at the same moment", () => {
+  beforeEach(() => {
+    installStorage();
+  });
+
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+    vi.unstubAllGlobals();
+  });
+
+  it("share one draft instead of each replacing the other", async () => {
+    let made = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        made += 1;
+        return new Response(JSON.stringify(made === 1 ? alice : bob), { status: 200 });
+      }),
+    );
+
+    const [first, second] = await Promise.all([ensureDraft(null), ensureDraft(null)]);
+
+    expect(first).toEqual(alice);
+    expect(second).toEqual(alice);
+    expect(loadStoredDraft(null)).toEqual(alice);
+    expect(made).toBe(1);
+  });
+
+  it("start a fresh draft once the first one has landed", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(bob), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createDraft(null);
+    await createDraft(null);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("let the next caller try again after a failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "down" }), { status: 500 })),
+    );
+    await expect(createDraft(null)).rejects.toThrow("down");
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(alice), { status: 200 })));
+    await expect(createDraft(null)).resolves.toEqual(alice);
   });
 });

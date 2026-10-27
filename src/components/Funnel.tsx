@@ -111,6 +111,9 @@ const STORY_RETRY_DELAY_MS = 5_000;
 /** How long a downloaded file's link is kept for the browser to finish with it. */
 const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 
+/** How long to wait before the sample email asks again for a PDF the server could not find yet. */
+const SAMPLE_RETRY_DELAY_MS = 3_000;
+
 const BOOK_ELSEWHERE_NOTICE =
   "This book is open in another tab or window, so changes made here are not being saved. Carry on in the other one, or close it and reload this page.";
 
@@ -2067,22 +2070,30 @@ async function deliverTeaserOnce(): Promise<TeaserOutcome> {
   const to = normalizedEmail(email);
   if (!email || !to) return { sent: false, to: null };
 
-  const draft = loadStoredDraft(email);
-  if (!draft) return { sent: false, to };
-
-  const response = await fetch("/api/email/send-sample", {
-    method: "POST",
-    headers: {
-      ...draftHeaders(draft.draftId, draft.secret),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      email,
-      petName: state.meta.petName,
-      hiddenChapters: teaser.hiddenChapters,
-      hiddenPages: teaser.hiddenPages,
-    }),
-  });
+  // The draft the teaser was just banked on. Read back from storage, it could
+  // be a different draft by now, one with no PDF to attach.
+  const send = () =>
+    fetch("/api/email/send-sample", {
+      method: "POST",
+      headers: {
+        ...draftHeaders(banked.draftId, banked.secret),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email,
+        petName: state.meta.petName,
+        hiddenChapters: teaser.hiddenChapters,
+        hiddenPages: teaser.hiddenPages,
+      }),
+    });
+  let response = await send();
+  if (response.status === 409) {
+    const refused = (await response.clone().json().catch(() => ({}))) as { code?: string };
+    if (refused.code === "pdf_not_ready") {
+      await new Promise((resolve) => setTimeout(resolve, SAMPLE_RETRY_DELAY_MS));
+      response = await send();
+    }
+  }
   const data = (await response.json().catch(() => ({}))) as {
     sent?: boolean;
     reason?: string;
