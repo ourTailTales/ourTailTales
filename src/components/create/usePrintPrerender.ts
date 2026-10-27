@@ -33,8 +33,9 @@ function deviceCanPrerender(): boolean {
 }
 
 /**
- * Makes the hardcover's print files in the background while the buy sheet
- * is open, so that "Order the hardcover" finds them made (`print-files.ts`).
+ * Makes the hardcover's print files in the background while the book is
+ * open to buy — the reveal, with its buy bar (`BuyBar`) — so that ordering
+ * finds them made (`print-files.ts`).
  *
  * Starts once the book has been left alone for a few seconds, and only when
  * nothing else is rendering the book: not while the saved copy or the
@@ -113,7 +114,7 @@ export function usePrintPrerender({
       stopped = true;
       window.clearTimeout(timer);
       unsubscribe();
-      // Off the buy sheet the book may be changed with nothing here to see
+      // Away from the reveal the book may be changed with nothing here to see
       // it, so a render still under way stops. Finished files are kept: the
       // order checks them against the book before it uses them.
       printFiles?.cancelPrerender({ keepFinished: true });

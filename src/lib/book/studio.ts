@@ -1,4 +1,4 @@
-import { TEASER_INTERIOR_PAGES } from "@/lib/book/teaser";
+import { isLeafLocked } from "@/lib/book/teaser";
 import type { BookPage, Chapter, PageKind } from "@/types/book";
 
 /**
@@ -55,7 +55,7 @@ export function buildSlides(
     surface: "front",
     chapterId: null,
     chapterStart: false,
-    locked: false,
+    locked: isLeafLocked("cover", options.unlocked),
     editable: true,
   };
 
@@ -71,7 +71,7 @@ export function buildSlides(
       page,
       chapterId,
       chapterStart: firstOfChapter,
-      locked: !options.unlocked && index >= TEASER_INTERIOR_PAGES,
+      locked: isLeafLocked(index, options.unlocked),
       editable: !FIXED_KINDS.has(page.kind),
     };
   });
@@ -86,7 +86,7 @@ export function buildSlides(
     surface: "back",
     chapterId: null,
     chapterStart: false,
-    locked: !options.unlocked,
+    locked: isLeafLocked("back-cover", options.unlocked),
     editable: true,
   };
 

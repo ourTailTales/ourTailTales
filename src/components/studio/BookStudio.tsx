@@ -469,7 +469,8 @@ export function BookStudio({
    */
   //
   // Asked from outside the editor too: the print check sends the customer
-  // here to look at a page it found a problem on. The book is not rebuilt for
+  // here to look at a page it found a problem on, and the reveal's pencils
+  // send them to the page they were looking at. The book is not rebuilt for
   // that, so the ask is listened to as well as the book, and on arrival the
   // book turns to the page instead of opening on its cover.
   const shelf = useRef(slides);
@@ -480,8 +481,10 @@ export function BookStudio({
     if (before === slides && !revealAsked) return;
 
     const asked = useOurTailTalesStore.getState().revealPageId;
+    // By slide key, which is an interior page's own id, so the boards can be
+    // asked for too (`cover`, `back-cover`) — the reveal's pencils do.
     const revealed = asked
-      ? slides.findIndex((entry) => entry.page?.id === asked)
+      ? slides.findIndex((entry) => entry.key === asked)
       : -1;
     // An ask for a page that is not built yet waits for the rebuild that
     // makes it.
