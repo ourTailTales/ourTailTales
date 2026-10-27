@@ -20,8 +20,8 @@ export function Footer() {
         <div>
           <BrandMark href="/" size="sm" />
           <p className="ott-hand mt-1 text-xl text-ink-soft">{brand.line}</p>
-          <p className="mt-2 text-sm text-ink-soft">
-            Follow the pets we make books for:{" "}
+          <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-ink-soft">
+            Follow the pets we make books for:
             <InstagramLink className={`${linkClass} gap-1.5 font-medium`} />
           </p>
         </div>
