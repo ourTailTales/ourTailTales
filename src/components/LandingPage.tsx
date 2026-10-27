@@ -5,6 +5,7 @@ import { Footer } from "@/components/landing/Footer";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { ProductListing } from "@/components/landing/ProductListing";
+import { ReelSection } from "@/components/landing/ReelSection";
 import { ThemeShowcase } from "@/components/landing/ThemeShowcase";
 import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
 
@@ -12,11 +13,13 @@ import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
  * The landing page, in the order a visitor's questions come up:
  *
  * 1. What is it? The promise, the book itself, and one button.
- * 2. Is it nice? Flip through real pages.
- * 3. How does it work? Three steps, ending in their hands.
- * 4. Will it feel like *my* pet? The same chapter in three designs.
- * 5. What does it cost, and what if something goes wrong? Prices and promises.
- * 6. Anything else? The FAQ, then the button one last time.
+ * 2. How much do I have to do? A twenty-second film of the app on a phone.
+ *    Only its poster loads until it is near the screen.
+ * 3. Is it nice? Flip through real pages.
+ * 4. How does it work? Three steps, ending in their hands.
+ * 5. Will it feel like *my* pet? The same chapter in three designs.
+ * 6. What does it cost, and what if something goes wrong? Prices and promises.
+ * 7. Anything else? The FAQ, then the button one last time.
  *
  * Every button on it says the same thing and goes to the same place: /create.
  *
@@ -34,6 +37,7 @@ export function LandingPage() {
       <FloralSprite />
 
       <LandingHero />
+      <ReelSection />
       <BookPeek />
       <HowItWorks videoMemoriesEnabled={videoMemoriesEnabled()} />
       <ThemeShowcase />

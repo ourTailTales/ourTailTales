@@ -1380,6 +1380,10 @@ export function Funnel({
     setNotice(null);
     checkoutRunning.current = true;
     const state = useOurTailTalesStore.getState();
+    // The print files take minutes to render on a phone, longer than most
+    // screens stay on untouched. A locked screen suspends the page and the
+    // render with it, so the order never reaches checkout.
+    const letScreenSleep = holdScreenAwake();
 
     // With Video Memories off, anything a draft still holds is treated as
     // absent: no readiness gate, no codes in the print file, and no call to
@@ -1540,6 +1544,8 @@ export function Funnel({
         ),
       );
       checkoutRunning.current = false;
+    } finally {
+      letScreenSleep();
     }
   }, [router, videoMemoriesEnabled, askAboutSoftPages, askAboutEditedPages, endCheckout]);
 

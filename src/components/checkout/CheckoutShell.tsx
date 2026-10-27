@@ -42,21 +42,27 @@ export function CheckoutShell({
       </header>
 
       <nav aria-label="Checkout steps" className="mt-8">
-        <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        {/* One line on a phone too. It used to wrap "3 Payment" onto a line
+            of its own behind a dangling connector, which read as a
+            different, unfinished step. */}
+        <ol className="flex items-center gap-x-2 text-[0.8125rem] sm:gap-x-3 sm:text-sm">
           {STEPS.map((step, index) => {
             const done = index < at;
             const here = index === at;
             return (
-              <li key={step.id} className="flex items-center gap-3">
+              <li
+                key={step.id}
+                className={`flex items-center gap-2 sm:gap-3 ${index > 0 ? "flex-1 sm:flex-none" : ""}`}
+              >
                 {index > 0 ? (
-                  <span aria-hidden className="h-px w-6 bg-line sm:w-10" />
+                  <span aria-hidden className="h-px min-w-2 flex-1 bg-line sm:w-10 sm:flex-none" />
                 ) : null}
                 {done ? (
                   // Only a step already completed can be returned to: the ones
                   // ahead have nothing to show yet.
                   <Link
                     href={href(step.id)}
-                    className="flex items-center gap-2 text-ink-soft underline decoration-line underline-offset-4 hover:text-periwinkle-deep"
+                    className="flex items-center gap-1.5 whitespace-nowrap text-ink-soft underline decoration-line underline-offset-4 hover:text-periwinkle-deep"
                   >
                     <Count index={index} state="done" />
                     {step.label}
@@ -64,7 +70,7 @@ export function CheckoutShell({
                 ) : (
                   <span
                     aria-current={here ? "step" : undefined}
-                    className={`flex items-center gap-2 ${
+                    className={`flex items-center gap-1.5 whitespace-nowrap ${
                       here ? "font-semibold text-ink" : "text-ink-faint"
                     }`}
                   >

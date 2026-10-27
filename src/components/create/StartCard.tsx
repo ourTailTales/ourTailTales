@@ -83,6 +83,7 @@ export function StartCard({
   const touch = useCoarsePointer();
 
   const photosRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const [zoneOver, setZoneOver] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -105,6 +106,11 @@ export function StartCard({
 
   const name = meta.petName.trim();
   const species = (meta.species?.toLowerCase() ?? "") as "dog" | "cat" | "";
+  // Asked again beside the button when it is all that is missing. Once the
+  // photographs arrive the mosaic scrolls the first question off a phone's
+  // screen, and "Tap Dog or Cat" under a grey button sent people hunting
+  // back up the page for it.
+  const askSpecies = Boolean(name) && !meta.species?.trim();
   const lit = zoneOver || pageDragOver;
   const missing = Math.max(0, MIN_PHOTOS_FOR_BOOK - placeable);
   const left = processing ? secondsRemaining(read) : null;
@@ -187,6 +193,7 @@ export function StartCard({
         </label>
         <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-stretch">
           <input
+            ref={nameRef}
             id={nameId}
             type="text"
             value={meta.petName}
@@ -392,11 +399,54 @@ export function StartCard({
             <Sparkles aria-hidden className="size-5 text-(--ott-rose)" />
             Starting {name ? possessive(name) : "their"} book&hellip;
           </p>
+        ) : action && askSpecies ? (
+          <div
+            role="group"
+            aria-labelledby="startSpeciesAsk"
+            className="mt-5 rounded-3xl bg-(--ott-blush-wash) px-4 pb-4 pt-3.5 text-center"
+          >
+            <p id="startSpeciesAsk" className="font-display text-xl text-(--ott-ink)">
+              Is {name} a dog or a cat?
+            </p>
+            <p className="mt-0.5 text-sm text-(--ott-ink-soft)">
+              {processing
+                ? "Tap one now. We start as soon as your photos are read."
+                : missing > 0
+                  ? `Then add ${missing} more photo${missing === 1 ? "" : "s"} and we start.`
+                  : `Tap one and we start ${possessive(name)} book.`}
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(["dog", "cat"] as const).map((kind) => {
+                const Icon = kind === "dog" ? Dog : Cat;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => setMeta({ species: kind })}
+                    className={`flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-(--ott-blush) bg-white text-lg font-semibold text-(--ott-ink) transition-colors hover:border-(--ott-rose) ${styles.sticker}`}
+                  >
+                    <Icon aria-hidden className="size-5 text-(--ott-rose)" strokeWidth={1.75} />
+                    {kind === "dog" ? "Dog" : "Cat"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         ) : action ? (
           <div className="mt-5">
             <button
               type="button"
-              onClick={action.onClick}
+              onClick={() => {
+                // A missing name is the one thing that can be off screen by
+                // now; the press takes them to it rather than doing nothing.
+                if (!name) {
+                  setNameTouched(true);
+                  nameRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+                  nameRef.current?.focus({ preventScroll: true });
+                  return;
+                }
+                action.onClick();
+              }}
               aria-disabled={action.hint !== null}
               aria-describedby={action.hint ? "startActionHint" : undefined}
               className={`inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full px-6 text-lg font-semibold transition-colors ${
