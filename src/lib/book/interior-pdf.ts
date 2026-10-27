@@ -1,6 +1,5 @@
 import {
   PDFDocument,
-  degrees,
   rgb,
   type RGB,
   type PDFFont,
@@ -21,6 +20,7 @@ import { noteBookRender } from "@/lib/book/render-activity";
 import { printConcurrency, rasterizeForPrint, releasePrintCanvas } from "@/lib/book/print-raster";
 import type { Placement } from "@/lib/photo/pipeline";
 import { brand, hexToRgb01 } from "@/lib/brand";
+import { drawTiledWatermark } from "@/lib/book/watermark";
 import * as assetStore from "@/lib/photo/assetStore";
 import type { BookMeta, BookPage, Chapter, Slot } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
@@ -39,7 +39,6 @@ function brandRgb(hex: string) {
 const PAPER = brandRgb(brand.colors.white);
 const INK = brandRgb(brand.colors.ink);
 const INK_SOFT = brandRgb(brand.colors.inkSoft);
-const ACCENT = brandRgb(brand.colors.periwinkle);
 
 /** Below this effective resolution a placement is flagged to the customer. */
 export const LOW_PPI_THRESHOLD = 180;
@@ -644,15 +643,7 @@ function drawCentered(
 }
 
 function drawWatermark(page: PDFPage, font: PDFFont, text: string): void {
-  page.drawText(drawable(font, text), {
-    x: PAGE_PT * 0.12,
-    y: PAGE_PT * 0.28,
-    font,
-    size: 46,
-    color: ACCENT,
-    opacity: 0.16,
-    rotate: degrees(38),
-  });
+  drawTiledWatermark(page, font, drawable(font, text));
 }
 
 function nextTick(): Promise<void> {
