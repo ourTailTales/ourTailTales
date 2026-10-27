@@ -20,18 +20,18 @@ export function ReelSection() {
           a wide screen. */}
       <div className="mx-auto grid max-w-6xl items-center gap-x-16 gap-y-8 px-4 sm:px-8 md:grid-cols-[minmax(0,1fr)_auto]">
         <div className="max-w-xl text-center md:self-end md:text-left">
-          <p className="ott-eyebrow">See it in action</p>
-          <h2 id="reel-heading" className="mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
+          <p className="ott-eyebrow ott-reveal">See it in action</p>
+          <h2 id="reel-heading" style={{ ["--i" as string]: 1 }} className="ott-reveal mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
             From your camera roll to their book, in minutes
           </h2>
-          <p className="mt-3 hidden text-pretty text-base leading-7 text-ink-soft sm:block sm:text-lg">
+          <p style={{ ["--i" as string]: 2 }} className="ott-reveal mt-3 hidden text-pretty text-base leading-7 text-ink-soft sm:block sm:text-lg">
             Pick their photos and type their name. We sort them into chapters,
             write the words and lay out every page. Then you read it, change
             anything you like, and order it when you love it.
           </p>
         </div>
 
-        <div className="md:col-start-2 md:row-span-2 md:row-start-1">
+        <div className="ott-reveal md:col-start-2 md:row-span-2 md:row-start-1" style={{ ["--i" as string]: 2 }}>
           <ReelPlayer />
         </div>
 
@@ -42,7 +42,7 @@ export function ReelSection() {
               "Read the whole book, free",
               "Order the hardcover or the PDF",
             ].map((line, i) => (
-              <li key={line} className="flex items-center gap-3">
+              <li key={line} className="ott-reveal flex items-center gap-3" style={{ ["--i" as string]: i + 3 }}>
                 <span
                   aria-hidden
                   className="flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-white font-display text-sm font-bold text-ink shadow-lift"

@@ -189,8 +189,8 @@ export function ThemeShowcase() {
 
       <div className="relative mx-auto max-w-6xl px-4 sm:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="ott-eyebrow">Made to match</p>
-          <h2 id="themes-heading" className="mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
+          <p className="ott-eyebrow ott-reveal">Made to match</p>
+          <h2 id="themes-heading" style={{ ["--i" as string]: 1 }} className="ott-reveal mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
             The book matches your pet
           </h2>
           <p className="mt-3 text-pretty text-base leading-7 text-ink-soft sm:text-lg">
@@ -246,11 +246,13 @@ export function ThemeShowcase() {
           className="mt-6 rounded-[2rem] p-4 transition-colors duration-500 sm:mt-8 sm:p-8"
           style={{ backgroundColor: theme.wash }}
         >
-          <div key={theme.id} className="animate-fade-up grid grid-cols-2 gap-3 sm:gap-5">
+          <div key={theme.id} className="grid grid-cols-2 gap-3 sm:gap-5">
             {(["opener", "photos"] as const).map((which, i) => (
               <div
                 key={which}
-                className={`overflow-hidden rounded-[4px] bg-card shadow-book ${i ? "rotate-[1.5deg]" : "-rotate-[1.5deg]"}`}
+                // Dealt onto the table, one and then the other, each time a design is chosen.
+                className="ott-deal overflow-hidden rounded-[4px] bg-card shadow-book"
+                style={{ ["--i" as string]: i, ["--deal-r" as string]: i ? "1.5deg" : "-1.5deg" }}
               >
                 <Image
                   src={page(theme.id, which)}
@@ -267,7 +269,7 @@ export function ThemeShowcase() {
               </div>
             ))}
           </div>
-          <div className="mt-6 text-center sm:mt-8">
+          <div key={`${theme.id}-words`} className="ott-note-in mt-6 text-center sm:mt-8">
             <p className="font-display text-xl font-bold text-ink sm:text-2xl">{theme.name}</p>
             <p className="ott-hand mt-1 text-2xl text-rose sm:text-[1.75rem]">{theme.forWho}</p>
             <p className="mx-auto mt-1 max-w-lg text-base leading-7 text-ink-soft">{theme.blurb}</p>

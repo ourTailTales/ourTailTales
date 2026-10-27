@@ -40,8 +40,8 @@ export function ProductListing() {
     <section aria-labelledby="pricing-heading" className="relative w-full ott-paper-dots">
       <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="ott-eyebrow">Pricing, plainly</p>
-          <h2 id="pricing-heading" className="mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
+          <p className="ott-eyebrow ott-reveal">Pricing, plainly</p>
+          <h2 id="pricing-heading" style={{ ["--i" as string]: 1 }} className="ott-reveal mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
             Make it free. Love it, then keep it.
           </h2>
           <p className="mt-3 text-pretty text-base leading-7 text-ink-soft sm:text-lg">

@@ -1,6 +1,9 @@
 import type { Spread } from "@/lib/book/spreads";
 import {
   centerShift,
+  curlAngles,
+  CURL_STRIPS,
+  CURL_STRIPS_PAGE,
   dragProgress,
   leafPose,
   nextSegment,
@@ -9,6 +12,7 @@ import {
   releaseSpeed,
   settleEase,
   slotsOf,
+  stripLight,
   TURN_MS,
   turnMs,
   viewAt,
@@ -32,6 +36,32 @@ const RESTING = 1e-4;
 /** The parts of a drawn side that a turn moves and lights, frame by frame. */
 export type SideParts = { root?: HTMLElement | null; shade?: HTMLElement | null; cast?: HTMLElement | null };
 
+/** A bending leaf (`CurlLeaf`): its strips, spine to edge, and the light on each face of each. */
+export type CurlParts = {
+  root: HTMLElement;
+  strips: HTMLElement[];
+  frontShades: HTMLElement[];
+  backShades: HTMLElement[];
+  shines: HTMLElement[];
+  /** A board: turns as one piece, without bending. */
+  stiff: boolean;
+};
+
+/** The strips a leaf is drawn in: a page on a phone, a spread's leaf otherwise. */
+export function curlStrips(single: boolean): readonly number[] {
+  return single ? CURL_STRIPS_PAGE : CURL_STRIPS;
+}
+
+/** How far a phone page swings away before it has left the screen, in degrees. */
+const PAGE_MAX_TURN = 168;
+/** How quickly a leaf changes which edge leads when it changes direction, per frame at 60fps. */
+const LEAN_RATE = 0.16;
+/** How far a full page block shows past a page's outer edge and its foot, as a share of the page. */
+const EDGE_OUT = 1.6;
+const EDGE_DOWN = 2.2;
+/** How far in front of the flat book the leaf in the air hinges: always in front, never through it. */
+const LEAF_LIFT_PX = 3;
+
 /** What the engine is told by the book each render. */
 export type EngineSetup = {
   spreads: readonly Spread[];
@@ -45,6 +75,8 @@ export type EngineSetup = {
   onView: (view: View) => void;
   onSparkle: () => void;
   onInvite: () => void;
+  /** How far an open book leans back from the reader, in degrees: it floats rather than lies flat. */
+  restTilt?: number;
 };
 
 /** A leaf easing from `start` to `goal` (positions in spreads). */
@@ -99,11 +131,16 @@ export class TurnEngine {
   private edgeLeft: HTMLElement | null = null;
   private edgeRight: HTMLElement | null = null;
   private parts = new Map<string, SideParts>();
+  private curls = new Map<number, CurlParts>();
+  /** Which way the leaf in the air is going: 1 on, -1 back, eased between when it changes. */
+  private lean = 1;
+  private lastX: number;
 
   constructor(start: number, count: number, closed: boolean) {
     this.x = start;
     this.target = start;
     this.restedAt = start;
+    this.lastX = start;
     this.wasClosed = closed;
     this.shown = viewAt(start, count);
   }
@@ -121,10 +158,23 @@ export class TurnEngine {
     this.paint(this.x);
   }
 
-  /** The book, its shadow on the table, and the page block's two edges. */
-  attach(part: "book" | "ground" | "edgeLeft" | "edgeRight", node: HTMLElement | null): void {
+  /**
+   * The book, its shadow on the table, and the page block under each half
+   * (slid out as that half grows thicker).
+   */
+  attach(
+    part: "book" | "ground" | "edgeLeft" | "edgeRight",
+    node: HTMLElement | null,
+  ): void {
     this[part] = node;
   }
+
+  /** The bending leaf after spread `a`, drawn (or gone). */
+  readonly registerCurl = (a: number, parts: CurlParts | null): void => {
+    if (parts) this.curls.set(a, parts);
+    else this.curls.delete(a);
+    this.paint(this.x);
+  };
   readonly register = (key: string, part: keyof SideParts, node: HTMLElement | null): void => {
     const entry = this.parts.get(key) ?? {};
     entry[part] = node;
@@ -274,6 +324,12 @@ export class TurnEngine {
       return;
     }
     const tilt = motion && (closed || this.opening) ? Math.max(0, 1 - at) : 0;
+    const rest = motion ? (this.setup.restTilt ?? 0) : 0;
+    // Which way a leaf is going, for which edge leads its bend.
+    const moved = at - this.lastX;
+    this.lastX = at;
+    const heading = this.press?.live && this.press.dir ? this.press.dir : this.segment ? Math.sign(this.segment.goal - this.segment.start) : Math.sign(moved);
+    if (heading) this.lean += (heading - this.lean) * LEAN_RATE;
     const turning = next.kind === "turn";
     const a = turning ? next.a : next.s;
     const p = turning ? at - next.a : 0;
@@ -281,9 +337,12 @@ export class TurnEngine {
     const shiftFrom = centerShift(spreads[a], single);
     const shift = turning ? shiftFrom + (centerShift(spreads[a + 1], single) - shiftFrom) * p : shiftFrom;
     if (this.book) {
+      // Shut, it is held up toward the reader at an angle that shows its
+      // spine and the thickness of its pages; open, it leans back a little.
+      const lean = rest + (single ? 10 : 16) * tilt;
       this.book.style.transform =
-        tilt > 0
-          ? `translate3d(${shift * 100}%,0,0) rotateX(${(4 * tilt).toFixed(3)}deg) rotateY(${(-14 * tilt).toFixed(3)}deg) scale(${(1 - 0.07 * tilt).toFixed(4)})`
+        tilt > 0 || rest
+          ? `translate3d(${shift * 100}%,0,0) rotateX(${lean.toFixed(3)}deg) rotateY(${(-24 * tilt).toFixed(3)}deg) rotateZ(${(2.5 * tilt).toFixed(3)}deg) scale(${(1 - 0.08 * tilt).toFixed(4)})`
           : shift !== 0
             ? `translate3d(${shift * 100}%,0,0)`
             : "";
@@ -305,26 +364,37 @@ export class TurnEngine {
       const from = has(spreads[a]);
       return turning ? from + (has(spreads[a + 1]) - from) * p : from;
     };
-    if (this.edgeLeft) this.edgeLeft.style.transform = `scaleX(${single ? 0 : (read * lying("left")).toFixed(4)})`;
-    if (this.edgeRight) this.edgeRight.style.transform = `scaleX(${((1 - read) * lying("right")).toFixed(4)})`;
+    // The block under each half, slid out past the page's outer and bottom
+    // edges by how thick that half is (never quite nothing: the board's own
+    // thickness still shows under the last page). Drawn flat on the base, so
+    // a 2D slide, not depth.
+    const slide = (share: number, out: 1 | -1): string => {
+      const k = Math.max(0.12, share);
+      return `translate3d(${(out * k * EDGE_OUT).toFixed(3)}%,${(k * EDGE_DOWN).toFixed(3)}%,0)`;
+    };
+    const leftLying = single ? 0 : lying("left");
+    const rightLying = lying("right");
+    // A half with nothing left lying on it (the last leaf turning onto the
+    // back cover, the cover onto the first page) fades as the leaf goes.
+    if (this.edgeLeft) {
+      this.edgeLeft.style.transform = slide(read * leftLying, -1);
+      this.edgeLeft.style.opacity = leftLying.toFixed(3);
+    }
+    if (this.edgeRight) {
+      this.edgeRight.style.transform = slide((1 - read) * rightLying, 1);
+      this.edgeRight.style.opacity = rightLying.toFixed(3);
+    }
+
+    this.paintCurls(turning ? a : -1, p);
 
     const roles = new Map(this.placed.map((entry) => [entry.leaf.key, entry]));
     const pose = leafPose(p, single);
     for (const [key, side] of this.parts) {
       const entry = roles.get(key);
       const role = turning ? entry?.role : "static";
-      if (side.root) {
-        side.root.style.transform =
-          role === "front"
-            ? `rotateY(${pose.angle.toFixed(3)}deg) translateZ(1px)`
-            : role === "back"
-              ? `rotateY(${(180 + pose.angle).toFixed(3)}deg) translateZ(1px)`
-              : "";
-      }
-      if (side.shade) {
-        side.shade.style.opacity =
-          role === "front" ? pose.frontShade.toFixed(3) : role === "back" ? pose.backShade.toFixed(3) : "0";
-      }
+      // The leaf in the air is drawn bending (`paintCurls`); its flat sides wait, hidden.
+      if (side.root) side.root.style.transform = "";
+      if (side.shade) side.shade.style.opacity = "0";
       const cast = side.cast;
       if (!cast) continue;
       if (role === "under" && entry?.half === "left") {
@@ -333,14 +403,45 @@ export class TurnEngine {
       } else if (role === "under") {
         cast.style.opacity = pose.castUnder.toFixed(3);
         cast.style.transform = `translate3d(${(pose.castAt * 100).toFixed(2)}%,0,0)`;
-      } else if (role === "front" || role === "back") {
-        // The light catching the curve of the leaf as it stands up.
-        cast.style.opacity = (pose.shine * 0.9).toFixed(3);
-        cast.style.transform = "";
       } else {
         cast.style.opacity = "0";
         cast.style.transform = "";
       }
+    }
+  }
+
+  /**
+   * The bending leaf after spread `a`, `p` of the way over: every strip's
+   * turn and the light on both its faces. Leaves not in the air lie flat.
+   */
+  private paintCurls(a: number, p: number): void {
+    const single = this.setup.single;
+    const widths = curlStrips(single);
+    for (const [at, curl] of this.curls) {
+      const live = at === a;
+      const turn = single ? PAGE_MAX_TURN : 180;
+      const angles = !live
+        ? widths.map(() => 0)
+        : curl.stiff
+          ? widths.map(() => -turn * p)
+          : curlAngles(p, widths, this.lean, turn);
+      let before = 0;
+      angles.forEach((angle, i) => {
+        const strip = curl.strips[i];
+        // A leaf lying flat (drawn ahead, waiting) carries no turn at all.
+        if (strip) strip.style.transform = live ? `rotateY(${(angle - before).toFixed(3)}deg)` : "";
+        before = angle;
+        const light = stripLight(angle);
+        const front = curl.frontShades[i];
+        const back = curl.backShades[i];
+        const shine = curl.shines[i];
+        if (front) front.style.opacity = light.frontShade.toFixed(3);
+        if (back) back.style.opacity = light.backShade.toFixed(3);
+        if (shine) shine.style.opacity = light.shine.toFixed(3);
+      });
+      // A phone page leaving the screen fades as it goes.
+      curl.root.style.opacity = live && single ? Math.min(1, Math.max(0, (1 - p) / 0.3)).toFixed(3) : "1";
+      curl.root.style.transform = `translateZ(${LEAF_LIFT_PX}px)`;
     }
   }
 
