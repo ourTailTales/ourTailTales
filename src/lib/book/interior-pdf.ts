@@ -11,13 +11,15 @@ import {
 import { drawFrontCoverPage, drawPreviewKeptNote } from "@/lib/book/cover-pdf";
 import { designContext, designPage } from "@/lib/book/design";
 import { photoPlacement } from "@/lib/book/design/geometry";
-import { type Print } from "@/lib/book/design/primitives";
+import { type PageDesign, type Print } from "@/lib/book/design/primitives";
 import { drawDesign, hex } from "@/lib/book/design-pdf";
 import { BLEED_INCHES, PAGE_INCHES, TRIM_INCHES } from "@/lib/book/layouts";
 import { resolvePalette, type BookPalette } from "@/lib/book/palette";
 import { drawable, loadBookFonts, type BookFonts } from "@/lib/book/pdf-fonts";
 import { possessivePetName } from "@/lib/book/pagination";
-import { rasterizeForPrint, releasePrintCanvas } from "@/lib/book/print-raster";
+import { noteBookRender } from "@/lib/book/render-activity";
+import { printConcurrency, rasterizeForPrint, releasePrintCanvas } from "@/lib/book/print-raster";
+import type { Placement } from "@/lib/photo/pipeline";
 import { brand, hexToRgb01 } from "@/lib/brand";
 import * as assetStore from "@/lib/photo/assetStore";
 import type { BookMeta, BookPage, Chapter, Slot } from "@/types/book";
@@ -103,6 +105,19 @@ export type InteriorRenderOptions = {
   padToPageCount?: number;
   placements?: VideoMemoryPlacement[];
   onProgress?: (completed: number, total: number) => void;
+  /**
+   * Stops the render between pages; it then rejects with the signal's
+   * reason. For a render nobody is waiting for yet (`print-files.ts`).
+   */
+  signal?: AbortSignal;
+  /**
+   * Made ahead of being asked for, in the background. Every other render
+   * is in the foreground, and one starting tells background ones to stop
+   * (`render-activity.ts`), so two whole books are never decoded at once.
+   */
+  background?: boolean;
+  /** Photos decoded at once. Defaults to what the device can afford (`printConcurrency`). */
+  concurrency?: number;
 };
 
 export type LockedNotice = {
@@ -139,10 +154,12 @@ export type InteriorRenderResult = {
 export async function renderInteriorPdf(
   options: InteriorRenderOptions,
 ): Promise<InteriorRenderResult> {
+  const ended = noteBookRender({ background: options.background ?? false });
   try {
     return await renderPages(options);
   } finally {
-    // The one canvas every photo was drawn through.
+    ended();
+    // The canvases every photo was drawn through.
     releasePrintCanvas();
   }
 }
@@ -164,7 +181,10 @@ async function renderPages(options: InteriorRenderOptions): Promise<InteriorRend
     padToPageCount,
     placements = [],
     onProgress,
+    signal,
+    concurrency = printConcurrency(),
   } = options;
+  signal?.throwIfAborted();
 
   const pdf = await PDFDocument.create();
   pdf.setTitle(meta.petName ? `${meta.petName}, ourTailTales` : "ourTailTales");
@@ -210,44 +230,67 @@ async function renderPages(options: InteriorRenderOptions): Promise<InteriorRend
     await nextTick();
   }
 
-  for (const [index, bookPage] of selected.entries()) {
-    const page = addPage();
-    page.drawRectangle({ x: 0, y: 0, width: PAGE_PT, height: PAGE_PT, color: PAPER });
+  // Every page's design, worked out before any is drawn, so the photographs
+  // the next pages hold can be decoded while this one is drawn.
+  const designs = selected.map((bookPage) =>
+    bookPage
+      ? designPage(
+          bookPage,
+          designContext({
+            meta,
+            chapter: bookPage.chapterId ? chaptersById.get(bookPage.chapterId) : undefined,
+            chapters,
+            photos,
+          }),
+        )
+      : null,
+  );
+  const rasters = new PhotoQueue(
+    designs.flatMap((design) => design?.prints.filter((print) => print.photoId) ?? []),
+    (print) => rasterizePrint(print, { photos, targetPpi, jpegQuality }),
+    Math.max(1, Math.floor(concurrency)),
+  );
+  try {
+    for (const [index, bookPage] of selected.entries()) {
+      signal?.throwIfAborted();
+      const page = addPage();
+      page.drawRectangle({ x: 0, y: 0, width: PAGE_PT, height: PAGE_PT, color: PAPER });
 
-    if (bookPage) {
-      await drawPage({
-        chapters,
-        pdf,
-        page,
-        bookPage,
-        chapter: bookPage.chapterId
-          ? chaptersById.get(bookPage.chapterId)
-          : undefined,
-        meta,
-        photos,
-        fonts,
-        targetPpi,
-        jpegQuality,
-        lowResWarnings,
-        failedPhotos,
-      });
+      const design = designs[index];
+      if (bookPage && design) {
+        await drawPage({
+          pdf,
+          page,
+          bookPage,
+          design,
+          photos,
+          fonts,
+          rasters,
+          lowResWarnings,
+          failedPhotos,
+        });
 
-      const onPage = placements.filter((placement) => placement.pageId === bookPage.id);
-      if (onPage.length > 0) {
-        await fonts.load(["sans"]);
-        drawVideoMemoryPlaceholders(page, fonts.sans, onPage);
+        const onPage = placements.filter((placement) => placement.pageId === bookPage.id);
+        if (onPage.length > 0) {
+          await fonts.load(["sans"]);
+          drawVideoMemoryPlaceholders(page, fonts.sans, onPage);
+        }
       }
-    }
 
-    if (watermark) {
-      await fonts.load(["sans"]);
-      drawWatermark(page, fonts.sans, watermark);
-    }
-    onProgress?.(index + 1, selected.length);
+      if (watermark) {
+        await fonts.load(["sans"]);
+        drawWatermark(page, fonts.sans, watermark);
+      }
+      onProgress?.(index + 1, selected.length);
 
-    // Give the browser a frame between pages so the UI keeps painting.
-    await nextTick();
+      // Give the browser a frame between pages so the UI keeps painting.
+      await nextTick();
+    }
+  } finally {
+    // Nothing still drawing on a canvas when the canvases are given back.
+    await rasters.settle();
   }
+  signal?.throwIfAborted();
 
   if (lockedNotice) {
     await fonts.load(["serifBold", "serifItalic", "sans"]);
@@ -334,15 +377,12 @@ type Fonts = BookFonts;
 
 type DrawContext = {
   pdf: PDFDocument;
-  chapters: Chapter[];
   page: PDFPage;
   bookPage: BookPage;
-  chapter?: Chapter;
-  meta: BookMeta;
+  design: PageDesign;
   photos: Map<string, PhotoAsset>;
   fonts: Fonts;
-  targetPpi: number;
-  jpegQuality: number;
+  rasters: PhotoQueue;
   lowResWarnings: LowResWarning[];
   failedPhotos: FailedPhoto[];
 };
@@ -364,14 +404,119 @@ function pageColors(palette: BookPalette): PageColors {
  * design that draws it on screen, so the two agree.
  */
 async function drawPage(context: DrawContext): Promise<void> {
-  const design = designPage(
-    context.bookPage,
-    designContext({ meta: context.meta, chapter: context.chapter, chapters: context.chapters, photos: context.photos }),
-  );
-  await drawDesign({ page: context.page, pagePt: PAGE_PT }, design, {
+  await drawDesign({ page: context.page, pagePt: PAGE_PT }, context.design, {
     fonts: context.fonts,
     imageFor: (print) => embedPrintPhoto(context, print),
   });
+}
+
+/** One print's photograph, downsampled for its window, or why it is not there. */
+type Raster =
+  | { kind: "placed"; placement: Placement }
+  | { kind: "missing" }
+  | { kind: "failed" };
+
+/**
+ * Downsamples the photo for exactly one print's window. Pure work on the
+ * photograph, with nothing written into the PDF, so it can run ahead of the
+ * page that draws it (`PhotoQueue`).
+ */
+async function rasterizePrint(
+  print: Print,
+  context: { photos: Map<string, PhotoAsset>; targetPpi: number; jpegQuality: number },
+): Promise<Raster> {
+  const photoId = print.photoId;
+  if (!photoId) return { kind: "missing" };
+  const photo = context.photos.get(photoId);
+  const file = assetStore.getFile(photoId);
+  if (!photo || !file) return { kind: "missing" };
+
+  // The window — or, when the print is cropped round its subject, the whole
+  // photograph at the size it is drawn (`photoPlacement`).
+  const window = photoPlacement(print);
+  const widthInches = (window.w * PAGE_PT) / PT_PER_INCH;
+  const heightInches = (window.h * PAGE_PT) / PT_PER_INCH;
+
+  try {
+    const placement = await rasterizeForPrint(file, {
+      widthInches,
+      heightInches,
+      targetPpi: context.targetPpi,
+      quality: context.jpegQuality,
+      // Decoded straight at the size this window needs.
+      sourceSize: { width: photo.width, height: photo.height },
+    });
+    return { kind: "placed", placement };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+/**
+ * The book's photographs, decoded a few at a time ahead of the pages that
+ * draw them.
+ *
+ * Decoding and resampling a photograph is most of a render, and it waits on
+ * the browser rather than on this code. Done strictly one after another, the
+ * render sat idle for most of its time. Here up to `concurrency` photos are
+ * in hand at once, in book order and never more than a couple of pages
+ * ahead, while each page still takes its photos one by one, in the same
+ * order as before, so the file comes out the same.
+ */
+class PhotoQueue {
+  private next = 0;
+  private running = 0;
+  private taken = 0;
+  private readonly started = new Map<Print, Promise<Raster>>();
+  private readonly pending = new Set<Promise<Raster>>();
+
+  constructor(
+    private readonly prints: Print[],
+    private readonly work: (print: Print) => Promise<Raster>,
+    private readonly concurrency: number,
+  ) {
+    this.pump();
+  }
+
+  /** The photo for this print, waiting for it if it is still being made. */
+  async take(print: Print): Promise<Raster> {
+    const raster = this.started.get(print) ?? this.start(print);
+    this.started.delete(print);
+    try {
+      return await raster;
+    } finally {
+      this.taken += 1;
+      this.pump();
+    }
+  }
+
+  /** Waits for every photo already started, however each ends. */
+  async settle(): Promise<void> {
+    this.next = this.prints.length;
+    await Promise.all(this.pending);
+  }
+
+  private pump(): void {
+    // A finished photograph waits in memory for its page, so only a few
+    // are made ahead of the page being drawn.
+    const ahead = this.taken + this.concurrency * 2;
+    while (this.running < this.concurrency && this.next < this.prints.length && this.next < ahead) {
+      const print = this.prints[this.next++]!;
+      if (!this.started.has(print)) this.started.set(print, this.start(print));
+    }
+  }
+
+  private start(print: Print): Promise<Raster> {
+    this.running += 1;
+    const raster = this.work(print).catch((): Raster => ({ kind: "failed" }));
+    this.pending.add(raster);
+    void raster.finally(() => {
+      this.running -= 1;
+      this.pending.delete(raster);
+      this.pump();
+    });
+    return raster;
+  }
 }
 
 /**
@@ -390,7 +535,6 @@ async function embedPrintPhoto(
   if (!photoId) return null;
 
   const photo = context.photos.get(photoId);
-  const file = assetStore.getFile(photoId);
   const failed = (): null => {
     context.failedPhotos.push({
       pageNumber: context.bookPage.pageNumber,
@@ -399,24 +543,12 @@ async function embedPrintPhoto(
     });
     return null;
   };
-  if (!photo || !file) return failed();
 
-  // The window — or, when the print is cropped round its subject, the whole
-  // photograph at the size it is drawn (`photoPlacement`).
-  const window = photoPlacement(print);
-  const widthInches = (window.w * PAGE_PT) / PT_PER_INCH;
-  const heightInches = (window.h * PAGE_PT) / PT_PER_INCH;
+  const raster = await context.rasters.take(print);
+  if (raster.kind !== "placed" || !photo) return failed();
+  const { placement } = raster;
 
   try {
-    const placement = await rasterizeForPrint(file, {
-      widthInches,
-      heightInches,
-      targetPpi: context.targetPpi,
-      quality: context.jpegQuality,
-      // Decoded straight at the size this window needs.
-      sourceSize: { width: photo.width, height: photo.height },
-    });
-
     const embedded = await context.pdf.embedJpg(
       new Uint8Array(await placement.blob.arrayBuffer()),
     );

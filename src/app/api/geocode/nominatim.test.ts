@@ -62,6 +62,54 @@ function geocoder(fetchImpl: GeocoderOptions["fetch"], extra: Partial<GeocoderOp
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
+/**
+ * Answers recorded from nominatim.openstreetmap.org (`jsonv2`, `en`), cut to
+ * the fields this reads, for points the books of an audit printed badly:
+ * just outside Strawberry, Arizona, and just outside Regina, Saskatchewan.
+ */
+const recorded = {
+  // 34.41, -111.5
+  strawberryAt12: {
+    addresstype: "county",
+    name: "Gila County",
+    display_name: "Gila County, Arizona, United States",
+    address: { county: "Gila County", state: "Arizona", "ISO3166-2-lvl4": "US-AZ", country: "United States", country_code: "us" },
+  },
+  strawberryAt15: {
+    addresstype: "village",
+    name: "Strawberry",
+    display_name: "Strawberry, Gila County, Arizona, 85544, United States",
+    address: { village: "Strawberry", county: "Gila County", state: "Arizona", "ISO3166-2-lvl4": "US-AZ", postcode: "85544", country: "United States", country_code: "us" },
+  },
+  // 34.3, -111.1
+  thompsonDrawAt15: {
+    addresstype: "hamlet",
+    name: "Thompson Draw  Summer Homes Unit #1",
+    display_name: "Thompson Draw  Summer Homes Unit #1, Gila County, Arizona, United States",
+    address: { hamlet: "Thompson Draw  Summer Homes Unit #1", county: "Gila County", state: "Arizona", "ISO3166-2-lvl4": "US-AZ", country: "United States", country_code: "us" },
+  },
+  // 50.4, -104.7, the same at zoom 12 and 15
+  sherwood: {
+    addresstype: "county",
+    name: "Sherwood No. 159",
+    display_name: "Sherwood No. 159, Saskatchewan, Canada",
+    address: { county: "Sherwood No. 159", state: "Saskatchewan", "ISO3166-2-lvl4": "CA-SK", country: "Canada", country_code: "ca" },
+  },
+};
+
+/** A fake service answering by zoom, and the zooms it was asked at. */
+function byZoom(answers: Record<number, unknown>) {
+  const zooms: number[] = [];
+  const starts: number[] = [];
+  const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+    const zoom = Number(new URL(String(input instanceof Request ? input.url : input)).searchParams.get("zoom"));
+    zooms.push(zoom);
+    starts.push(Date.now());
+    return ok(answers[zoom] ?? { error: "Unable to geocode" });
+  });
+  return { fetchMock, zooms, starts };
+}
+
 describe("preferredLanguages", () => {
   it("reads the header in its own order of preference, with English as the fallback", () => {
     expect(preferredLanguages("da-DK,da;q=0.9,en-US;q=0.8,en;q=0.7")).toBe("da-DK,da,en-US");
@@ -110,6 +158,27 @@ describe("placeFromNominatim", () => {
       "state",
     );
     expect(placeFromNominatim({ address: { country: "Denmark" } })?.kind).toBe("country");
+  });
+
+  it("never prints a numbered division or a numbered subdivision as a place", () => {
+    // A Canadian rural municipality: the province is what reads.
+    expect(placeFromNominatim(recorded.sherwood)).toEqual({
+      region: "Saskatchewan",
+      country: "Canada",
+      kind: "state",
+    });
+    // A "hamlet" that is a lot of summer homes: the county around it instead.
+    expect(placeFromNominatim(recorded.thompsonDrawAt15)).toEqual({
+      city: "Gila County",
+      region: "Arizona",
+      country: "United States",
+      kind: "county",
+    });
+    // A town with a number in its name is still a town.
+    expect(placeFromNominatim({ address: { town: "100 Mile House", state: "British Columbia" } })).toMatchObject({
+      city: "100 Mile House",
+      kind: "town",
+    });
   });
 
   it("is null for an answer that names nothing", () => {
@@ -252,6 +321,58 @@ describe("createGeocoder", () => {
     ]);
     expect(a).toEqual(b);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once more, closer in, when the answer is only a county, and keeps the village", async () => {
+    const { fetchMock, zooms, starts } = byZoom({ 12: recorded.strawberryAt12, 15: recorded.strawberryAt15 });
+    const { instance } = geocoder(fetchMock);
+
+    const place = await settle(instance.lookup(34.41, -111.5, "en"));
+    expect(place).toEqual({ city: "Strawberry", region: "Arizona", country: "United States", kind: "village" });
+    expect(zooms).toEqual([12, 15]);
+    // The second ask waits its turn like any other.
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1_000);
+
+    // And the closer answer is the one remembered.
+    expect(await settle(instance.lookup(34.41, -111.5, "en"))).toEqual(place);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the first answer when the closer one names no better place", async () => {
+    const gila = byZoom({ 12: recorded.strawberryAt12, 15: recorded.thompsonDrawAt15 });
+    const first = geocoder(gila.fetchMock).instance;
+    expect(await settle(first.lookup(34.3, -111.1, "en"))).toMatchObject({ city: "Gila County", kind: "county" });
+
+    const regina = byZoom({ 12: recorded.sherwood, 15: recorded.sherwood });
+    const second = geocoder(regina.fetchMock).instance;
+    expect(await settle(second.lookup(50.4, -104.7, "en"))).toEqual({
+      region: "Saskatchewan",
+      country: "Canada",
+      kind: "state",
+    });
+    expect(regina.zooms).toEqual([12, 15]);
+    await settle(second.lookup(50.4, -104.7, "en"));
+    expect(regina.fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask again for a place that is already a settlement", async () => {
+    const { fetchMock, zooms } = byZoom({ 12: odense });
+    const { instance } = geocoder(fetchMock);
+    await settle(instance.lookup(55.4, 10.39, "en"));
+    expect(zooms).toEqual([12]);
+  });
+
+  it("answers with the county when the closer ask fails, without remembering it", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(recorded.strawberryAt12))
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(ok(recorded.strawberryAt12))
+      .mockResolvedValueOnce(ok(recorded.strawberryAt15));
+    const { instance } = geocoder(fetchMock);
+    expect(await settle(instance.lookup(34.41, -111.5, "en"))).toMatchObject({ city: "Gila County" });
+    expect(await settle(instance.lookup(34.41, -111.5, "en"))).toMatchObject({ city: "Strawberry" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("sends the provider key only when there is one", async () => {

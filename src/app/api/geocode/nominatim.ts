@@ -22,6 +22,15 @@ import type { PlaceKind, PlaceLabel } from "@/types/book";
  *   language, so the same walk in the same park, asked for again by a
  *   regenerated chapter or another customer on the same instance, is never
  *   sent twice.
+ *
+ * A point just outside a village used to come back as the county or the
+ * rural municipality around it, and the book printed "Gila County" and
+ * "Sherwood No. 159" on its place tags and back cover. An answer that names
+ * nothing finer than a county, a municipality or a state is asked for once
+ * more, closer in (`detailZoom`), through the same queue, and the closer
+ * answer is kept when it names a city, town, village or hamlet. A numbered
+ * division ("Sherwood No. 159") or a hamlet that is really a subdivision
+ * ("… Summer Homes Unit #1") is never printed as a place name at all.
  */
 
 /** Re-exported from the shared types, where `PlaceLabel` now carries it. */
@@ -40,6 +49,24 @@ export type GeocodedPlace = PlaceLabel & { kind?: PlaceKind };
  */
 const SETTLEMENT_KEYS = ["city", "town", "village", "hamlet", "municipality", "county"] as const;
 
+/** Kinds that name a place someone would say they had been to. */
+const SETTLEMENT_KINDS: ReadonlySet<PlaceKind> = new Set(["city", "town", "village", "hamlet"]);
+
+/** Kinds worth asking about once more, closer in. */
+const COARSE_KINDS: ReadonlySet<PlaceKind> = new Set(["county", "municipality", "state"]);
+
+/**
+ * Whether a name reads as a place on a page. A numbered division, such as a
+ * Canadian rural municipality ("Sherwood No. 159") or a census division, is
+ * an administrative label rather than a name; so is a "hamlet" that OSM
+ * tags on a numbered subdivision ("Thompson Draw Summer Homes Unit #1").
+ */
+function printableName(key: (typeof SETTLEMENT_KEYS)[number], name: string): boolean {
+  if (/#|\bNo\.?\s*\d/i.test(name)) return false;
+  if (key === "hamlet" && /\d/.test(name)) return false;
+  return true;
+}
+
 /** The shape of the Nominatim `jsonv2` reverse answer this reads. */
 type NominatimReverse = {
   address?: Record<string, string | undefined>;
@@ -55,7 +82,10 @@ type NominatimReverse = {
  */
 export function placeFromNominatim(data: NominatimReverse): GeocodedPlace | null {
   const address = data.address ?? {};
-  const settlementKey = SETTLEMENT_KEYS.find((key) => Boolean(address[key]?.trim()));
+  const settlementKey = SETTLEMENT_KEYS.find((key) => {
+    const name = address[key]?.trim();
+    return Boolean(name) && printableName(key, name!);
+  });
   const city = settlementKey ? address[settlementKey]!.trim() : undefined;
   const region = (address.state ?? address.region)?.trim() || undefined;
   const country = address.country?.trim() || undefined;
@@ -163,6 +193,12 @@ export type GeocoderOptions = {
    * street, which starts at 16.
    */
   zoom?: number;
+  /**
+   * The zoom asked at, once, when the first answer names only a county, a
+   * municipality or a state. 15 is "any settlement": the village a point
+   * just outside of falls in, still short of a street.
+   */
+  detailZoom?: number;
   /** Least time between the starts of two requests. Nominatim's policy is one a second. */
   minIntervalMs?: number;
   /** Longest a lookup will wait for its turn before giving up on the name. */
@@ -198,6 +234,7 @@ export function createGeocoder(options: GeocoderOptions): Geocoder {
     apiKey,
     siteUrl,
     zoom = 12,
+    detailZoom = 15,
     minIntervalMs = 1_000,
     maxWaitMs = 10_000,
     backoffMs = 30_000,
@@ -235,20 +272,21 @@ export function createGeocoder(options: GeocoderOptions): Geocoder {
 
   const userAgent = `ourTailTales/1.0 (+${siteUrl})`;
 
-  const request = async (
+  /** One answer from the service: a place, "nothing here" (null), or a failure. */
+  const ask = async (
     lat: number,
     lng: number,
     language: string,
-    key: string,
+    atZoom: number,
     signal?: AbortSignal,
-  ): Promise<GeocodedPlace | null> => {
-    if (!(await takeTurn()) || signal?.aborted) return null;
+  ): Promise<{ place: GeocodedPlace | null } | "failed"> => {
+    if (!(await takeTurn()) || signal?.aborted) return "failed";
 
     const url = new URL(endpoint);
     url.searchParams.set("lat", String(lat));
     url.searchParams.set("lon", String(lng));
     url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("zoom", String(zoom));
+    url.searchParams.set("zoom", String(atZoom));
     url.searchParams.set("addressdetails", "1");
     // The place's own OSM tags (`place=village`, `capital=yes`). Nothing
     // reads them yet; they cost nothing extra in the same answer, and are
@@ -271,17 +309,43 @@ export function createGeocoder(options: GeocoderOptions): Geocoder {
         // Told to slow down: everyone on this instance waits, rather than
         // the next request finding out the same way a second later.
         nextStart = Math.max(nextStart, now() + backoffMs);
-        return null;
+        return "failed";
       }
-      if (!response.ok) return null;
-
-      const place = placeFromNominatim((await response.json()) as NominatimReverse);
-      cache.set(key, place);
-      return place;
+      if (!response.ok) return "failed";
+      return { place: placeFromNominatim((await response.json()) as NominatimReverse) };
     } catch {
-      // A failed lookup is fine: the chapter falls back to dates alone.
-      return null;
+      return "failed";
     }
+  };
+
+  const request = async (
+    lat: number,
+    lng: number,
+    language: string,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<GeocodedPlace | null> => {
+    const first = await ask(lat, lng, language, zoom, signal);
+    // A failed lookup is fine: the chapter falls back to dates alone.
+    if (first === "failed") return null;
+    const place = first.place;
+
+    if (place?.kind && COARSE_KINDS.has(place.kind) && detailZoom !== zoom) {
+      // Only a county, a municipality or a state: once more, closer in.
+      const closer = await ask(lat, lng, language, detailZoom, signal);
+      if (closer === "failed") {
+        // Better than nothing for now, but not remembered: next time the
+        // closer answer may come.
+        return place;
+      }
+      if (closer.place?.kind && SETTLEMENT_KINDS.has(closer.place.kind)) {
+        cache.set(key, closer.place);
+        return closer.place;
+      }
+    }
+
+    cache.set(key, place);
+    return place;
   };
 
   return {

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { ClaimAndBuyDigital } from "@/components/ClaimAndBuyDigital";
 import { Blossom, Sprig } from "@/components/create/Florals";
 import { possessive } from "@/components/create/labels";
+import { usePrintPrerender } from "@/components/create/usePrintPrerender";
 import styles from "@/components/create/warm.module.css";
 import { ThemePicker } from "@/components/studio/ThemePicker";
 import { track } from "@/lib/analytics";
@@ -77,6 +78,9 @@ export function BuySheet({
   );
   const preparing = funnelState === "exporting";
   const memoriesReady = placedMemoriesReadyForCheckout(placements, videoAssets);
+  // While this is open the hardcover's print files are made ahead, so the
+  // order button finds them ready instead of starting them.
+  usePrintPrerender({ enabled: memoriesReady, placements });
   const name = meta.petName.trim();
 
   const upgrades = useMemo(
@@ -344,10 +348,13 @@ function LengthUpgrade({
  * The wait between "Order the hardcover" and the address form.
  *
  * Every page is drawn again at print resolution in this browser before the
- * order exists (`prepareOrder`), which takes a minute or more on a laptop
- * and longer on a phone. It used to be one small grey line under a greyed
- * button, "Rendering page 13 of 36 at print resolution…", which read like a
- * stall at exactly the moment somebody had decided to buy. This says what is
+ * order exists (`prepareOrder`). That is usually done already, while this
+ * sheet was open (`usePrintPrerender`), and the upload carries on behind
+ * the address form, so the wait is often a second or two; tapped straight
+ * away on a slow phone it can still be most of a minute. It used to be one
+ * small grey line under a greyed button, "Rendering page 13 of 36 at print
+ * resolution…", which read like a stall at exactly the moment somebody had
+ * decided to buy. This says what is
  * happening in their words, how far along it is, and what comes next.
  */
 function PreparingProgress({ message }: { message: string | null }) {
@@ -379,7 +386,7 @@ function PreparingProgress({ message }: { message: string | null }) {
         {friendlyStep(message)}
       </p>
       <p className="mt-1 text-sm leading-5 text-(--ott-ink-soft)">
-        This takes a minute or two. Keep this page open, then you&rsquo;ll add the address.
+        Usually a few seconds, sometimes up to a minute. Keep this page open; next you&rsquo;ll add the address.
       </p>
     </div>
   );

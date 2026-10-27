@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { PrintUploadNote } from "@/components/checkout/PrintUploadNote";
 import { StepCard, linkButton, primaryButton } from "@/components/checkout/ui";
+import { waitForPrintUpload } from "@/lib/order/print-upload";
 import { captureClientException } from "@/lib/analytics";
 import { formatUsd } from "@/lib/pricing";
 import { postHogHeaders } from "@/lib/posthog-client";
@@ -56,6 +58,7 @@ export function ShippingStep({
   const [addressAccepted, setAddressAccepted] = useState(false);
   const [archivalConsent, setArchivalConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [waitingForFiles, setWaitingForFiles] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Bumped to ask for the delivery prices again after a failed attempt. */
   const [attempt, setAttempt] = useState(0);
@@ -111,6 +114,17 @@ export function ShippingStep({
     setError(null);
     setBusy(true);
     try {
+      // The print files may still be on their way up from this tab
+      // (`print-upload.ts`). Nothing is paid for until they are stored.
+      setWaitingForFiles(true);
+      const files = await waitForPrintUpload(orderId);
+      setWaitingForFiles(false);
+      if (files === "failed") {
+        throw new Error(
+          "Your book's print files could not be uploaded. Check your connection and try again. You have not been charged.",
+        );
+      }
+
       // Setting up the payment saves the chosen speed with the address, so
       // coming back to this page finds it.
       const response = await fetch("/api/stripe/payment-intent", {
@@ -145,6 +159,7 @@ export function ShippingStep({
           "Payment could not be set up. Check your connection and try again.",
         ),
       );
+      setWaitingForFiles(false);
       setBusy(false);
     }
   };
@@ -346,8 +361,13 @@ export function ShippingStep({
         }
         className={primaryButton}
       >
-        {busy ? "Preparing payment…" : "Continue to payment"}
+        {waitingForFiles
+          ? "Finishing your print files…"
+          : busy
+            ? "Preparing payment…"
+            : "Continue to payment"}
       </button>
+      <PrintUploadNote orderId={orderId} />
     </StepCard>
   );
 }
