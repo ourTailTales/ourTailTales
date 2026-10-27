@@ -204,7 +204,7 @@ export function ThemeShowcase() {
           role="tablist"
           aria-label="Book designs"
           onKeyDown={onKeyDown}
-          className="-mx-4 mt-8 flex snap-x gap-1 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-auto sm:mt-10 sm:grid sm:grid-cols-8 sm:gap-x-1 sm:gap-y-3 sm:overflow-visible sm:px-0 lg:grid-cols-[repeat(15,minmax(0,1fr))] [&::-webkit-scrollbar]:hidden"
+          className="-mx-4 mt-7 flex snap-x gap-1 overflow-x-auto px-4 pb-2 pt-1.5 [scrollbar-width:none] sm:mx-auto sm:mt-10 sm:grid sm:grid-cols-8 sm:gap-x-1 sm:gap-y-3 sm:overflow-visible sm:px-0 lg:grid-cols-[repeat(15,minmax(0,1fr))] [&::-webkit-scrollbar]:hidden"
         >
           {THEMES.map((t, i) => {
             const selected = i === active;

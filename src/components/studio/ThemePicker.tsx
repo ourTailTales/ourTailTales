@@ -113,7 +113,9 @@ export function ThemePicker({
             <div
               className={
                 compact
-                  ? "-mx-1 mt-2 flex snap-x gap-2.5 overflow-x-auto px-1 pb-2"
+                  ? // A scrolling row clips anything above it, so the room for
+                    // a card's hover lift and its border is padded in.
+                    "-mx-1 mt-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-2 pt-1.5"
                   : "mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5"
               }
             >
