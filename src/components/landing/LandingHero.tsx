@@ -1,71 +1,193 @@
 import Image from "next/image";
 import Link from "next/link";
-import { brand } from "@/lib/brand";
-import { EmailCaptureCta } from "@/components/landing/EmailCaptureCta";
+import type { CSSProperties } from "react";
+
+import { CtaButton, LaunchNotice } from "@/components/landing/CtaButton";
+import { Orn } from "@/components/landing/Orn";
 import { SiteHeader } from "@/components/SiteHeader";
 
+/**
+ * The first screen: the promise, the product, and one button.
+ *
+ * It used to be a dark navy photo with an email field, so the first thing a
+ * visitor saw was a form and the second was a book they could not see inside.
+ * The people this is for are buying a keepsake of somebody they love; they
+ * decide with their eyes. So the fold now holds the actual pages, the actual
+ * flowers, and a single "Make their book" that asks for nothing.
+ *
+ * On a phone the words and the button come first, and the open book follows
+ * close enough that the top of it already shows above the fold.
+ */
 export function LandingHero() {
   return (
-    // `pt-[env(safe-area-inset-top)]`: with `viewport-fit=cover` (set on the
-    // landing page) the photo runs up under the phone's status bar instead
-    // of leaving a strip of page colour there, and the content still clears it.
-    <section className="relative isolate flex min-h-[min(94dvh,50rem)] w-full flex-col overflow-hidden pt-[env(safe-area-inset-top)] sm:min-h-[min(98vh,54rem)]">
-      <Image
-        src="/marketing/banner-2.png"
-        alt=""
-        fill
-        priority
-        sizes="100vw"
-        className="object-cover object-[center_42%]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(115deg,rgb(31_36_51/0.98)_0%,rgb(31_36_51/0.9)_24%,rgb(31_36_51/0.72)_44%,rgb(31_36_51/0.38)_66%,rgb(31_36_51/0.12)_82%,transparent_100%),linear-gradient(180deg,rgb(31_36_51/0.52)_0%,rgb(31_36_51/0.16)_38%,transparent_62%),linear-gradient(200deg,rgb(91_104_200/0.18)_0%,transparent_42%)]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(42%-20px)] bg-[linear-gradient(180deg,transparent_0%,rgb(250_247_242/0.2)_28%,rgb(250_247_242/0.55)_58%,rgb(250_247_242/0.85)_82%,#faf7f2_100%)]"
-      />
+    <section
+      aria-labelledby="hero-heading"
+      className="relative isolate overflow-hidden pt-[env(safe-area-inset-top)]"
+    >
+      <HeroWashes />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[100rem] flex-1 flex-col px-5 pt-5 pb-16 sm:px-8 sm:pt-6 sm:pb-20 lg:pl-8 lg:pr-14">
-        {/* In the flow rather than floated over the hero, so it takes up its
-            own room and the headline can never slide up underneath it. */}
+      <div className="relative mx-auto w-full max-w-7xl px-4 pt-3 sm:px-8 sm:pt-5">
         <SiteHeader
-          className="text-white"
           right={
-            <Link
-              href="/library"
-              className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold text-white/90 underline decoration-white/40 underline-offset-4 hover:text-white"
-            >
+            <Link href="/library" className="ott-btn-soft px-4 text-sm">
               Your books
             </Link>
           }
         />
 
-        {/* LEFT — hook + email CTA */}
-        <div className="mt-12 flex max-w-5xl flex-1 flex-col justify-center sm:mt-16">
-          <h1 className="animate-fade-up font-display text-[3.3rem] font-bold leading-[1.1] text-white sm:text-[3.8rem] lg:text-[6rem] lg:leading-[1.08]">
-            {brand.title}
-          </h1>
+        <div className="grid items-center gap-x-10 gap-y-12 pb-16 pt-8 sm:pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)] lg:pb-24 lg:pt-14">
+          <div className="relative z-10 min-w-0">
+            <p className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-line bg-card/85 py-1.5 pl-2 pr-4 text-sm font-semibold text-ink-soft shadow-sm">
+              <Orn name="heart" className="size-6" />
+              A storybook made from your camera roll
+            </p>
 
-          <p className="animate-fade-up-delay mt-8 max-w-3xl font-cover text-2xl font-medium italic leading-8 text-white/80 sm:text-4xl sm:leading-9">
-            {brand.subtitle}
-          </p>
+            <h1
+              id="hero-heading"
+              className="animate-fade-up-delay mt-5 text-balance font-display text-[2.4rem] font-bold leading-[1.14] tracking-tight text-ink sm:text-[3.4rem] lg:text-[4rem] lg:leading-[1.1]"
+            >
+              Their whole{" "}
+              <span className="relative inline-block text-rose">
+                sweet life
+                <Swash className="absolute -bottom-2 left-0 h-3.5 w-full text-blush sm:-bottom-3 sm:h-4" />
+              </span>
+              , in a book you can hold.
+            </h1>
 
-          {/* Email capture inline */}
-          <div className="animate-fade-up-delay-2 mt-8 flex flex-col gap-3 sm:mt-10">
-            {/* The hero's offer does not change for anybody: the field and
-                the same words, signed in or not. */}
-            <EmailCaptureCta
-              source="hero"
-              inputId="hero-email"
-              buttonLabel="Get their Free Story"
-              theme="dark"
-            />
+            <p className="animate-fade-up-delay-2 mt-6 max-w-xl text-pretty text-lg leading-8 text-ink-soft sm:text-xl sm:leading-9">
+              Drop in your pet&rsquo;s photos. We sort them into chapters by the
+              places you went together, write their story, and print it as a
+              hardcover keepsake.
+            </p>
+
+            <div className="animate-fade-up-delay-3 mt-8 flex flex-col items-stretch gap-4 sm:items-start">
+              <CtaButton className="w-full sm:w-auto" />
+              <LaunchNotice className="max-w-md text-center text-pretty sm:text-left" />
+              <ul className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm font-medium text-ink-soft sm:justify-start">
+                {["Free to make and read", "No card needed", "Ready in minutes"].map((item) => (
+                  <li key={item} className="inline-flex items-center gap-1.5">
+                    <Check />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
-        </div>
 
+          <HeroBook />
+        </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * An open book (a chapter opener and the page after it) with its cover propped
+ * against it, a bouquet, a bow and a sticker, like a scrapbook page someone has
+ * just finished. Real renders of the Garden Party design, so what is promised
+ * here is what is printed.
+ */
+function HeroBook() {
+  return (
+    <div className="relative mx-auto aspect-[1/0.86] w-full max-w-[22rem] sm:max-w-[34rem] lg:max-w-none">
+      {/* Cover, propped at the back right. */}
+      <div
+        className="ott-float-slow absolute right-[-1%] top-[1%] z-20 w-[36%]"
+        style={{ "--r": "7deg" } as CSSProperties}
+      >
+        <span aria-hidden className="ott-tape ott-tape--gingham left-1/2 top-[-6%] w-[46%] -translate-x-1/2 rotate-[-4deg]" style={{ "--tape": "var(--color-sage)" } as CSSProperties} />
+        <div className="rounded-[4px] bg-card p-[4%] shadow-book">
+          <Image
+            src="/marketing/book/garden-cover.webp"
+            alt="The cover of a Garden Party book: a golden dog in an arched photo frame, framed by watercolour peonies, with the name Biscuit in script."
+            width={880}
+            height={880}
+            sizes="(min-width: 1024px) 210px, 36vw"
+            preload
+            className="h-auto w-full rounded-[2px]"
+          />
+        </div>
+      </div>
+
+      {/* The open spread. */}
+      <div className="absolute inset-x-[1%] top-[20%] z-10 -rotate-2">
+        {/* Page edges under the spread, so it reads as a thick book. */}
+        <div aria-hidden className="absolute inset-x-[1.5%] -bottom-[2.4%] h-full rounded-[6px] bg-[#f3e7df] shadow-lift" />
+        <div aria-hidden className="absolute inset-x-[0.75%] -bottom-[1.2%] h-full rounded-[6px] bg-[#faf1ea]" />
+        <div className="relative flex overflow-hidden rounded-[6px] bg-card shadow-book">
+          <div className="relative w-1/2">
+            <Image
+              src="/marketing/book/garden-opener.webp"
+              alt="Chapter One, Puppy Days on Hollyhock Lane: a round photo of a golden puppy in a flower wreath, with a luggage tag naming the place."
+              width={880}
+              height={880}
+              sizes="(min-width: 1024px) 300px, 47vw"
+              preload
+              className="h-auto w-full"
+            />
+            <span aria-hidden className="absolute inset-y-0 right-0 w-[14%] bg-gradient-to-l from-[rgb(59_42_49/0.18)] to-transparent" />
+          </div>
+          <div className="relative w-1/2">
+            <Image
+              src="/marketing/book/garden-photos.webp"
+              alt="The next page: two taped polaroids of the puppy, a handwritten journal card, and pressed flowers."
+              width={880}
+              height={880}
+              sizes="(min-width: 1024px) 300px, 47vw"
+              preload
+              className="h-auto w-full"
+            />
+            <span aria-hidden className="absolute inset-y-0 left-0 w-[10%] bg-gradient-to-r from-[rgb(59_42_49/0.14)] to-transparent" />
+          </div>
+        </div>
+      </div>
+
+      {/* Decoration. */}
+      <Orn name="posy" className="absolute -bottom-[10%] -left-[12%] z-20 w-[44%] rotate-[-8deg]" />
+      <Orn name="butterfly" className="ott-float absolute left-[6%] top-[3%] z-20 w-[11%]" style={{ "--r": "-14deg" } as CSSProperties} />
+      <Orn name="bow" className="absolute left-[38%] top-[13.5%] z-20 w-[16%] rotate-[-6deg]" />
+      <Orn name="heart" className="absolute bottom-[12%] right-[3%] z-20 w-[10%] rotate-12" />
+      <Orn name="sparkle" className="absolute right-[38%] top-[4%] z-0 w-[6%]" />
+      <Orn name="sparkle-rose" className="absolute bottom-[4%] right-[24%] z-0 w-[4%]" />
+
+      <p aria-hidden className="ott-hand absolute -bottom-[4%] right-[8%] z-20 rotate-[-3deg] text-xl text-rose sm:text-2xl">
+        chapter one, page eleven ♡
+      </p>
+    </div>
+  );
+}
+
+/** Soft watercolour washes behind the hero, in place of the old dark photo. */
+function HeroWashes() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 [mask-image:linear-gradient(to_bottom,black_75%,transparent)]">
+      <div className="absolute -right-40 -top-40 size-[44rem] rounded-full bg-[radial-gradient(closest-side,rgb(244_199_195/0.7),rgb(244_199_195/0.25)_60%,transparent)]" />
+      <div className="absolute -left-48 top-[38%] size-[36rem] rounded-full bg-[radial-gradient(closest-side,rgb(180_200_166/0.38),transparent)]" />
+      <div className="absolute left-[30%] -top-32 size-[26rem] rounded-full bg-[radial-gradient(closest-side,rgb(242_210_126/0.28),transparent)]" />
+      <div className="absolute -bottom-40 right-[20%] size-[30rem] rounded-full bg-[radial-gradient(closest-side,rgb(185_163_218/0.22),transparent)]" />
+    </div>
+  );
+}
+
+/** A hand-drawn underline under the words that matter. */
+function Swash({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 200 16" preserveAspectRatio="none" className={className}>
+      <path
+        d="M3 11 C48 3 112 2 197 8 M14 14 C70 9 130 8 186 12"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function Check() {
+  return (
+    <svg aria-hidden viewBox="0 0 20 20" className="size-4 shrink-0 text-sage-deep">
+      <path d="M4 10.5 L8.2 14.5 L16 5.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

@@ -2,6 +2,7 @@
 
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -11,6 +12,13 @@ import { captureClientException, track } from "@/lib/analytics";
 import { brand } from "@/lib/brand";
 import { formatUsd } from "@/lib/pricing";
 
+/** What the card form can start with, from the address already given. */
+export type BillingDefaults = {
+  name: string | null;
+  email: string | null;
+  postalCode: string | null;
+};
+
 /** The last step: the card, and nothing else to decide. */
 export function PaymentStep({
   orderId,
@@ -19,6 +27,7 @@ export function PaymentStep({
   clientSecret,
   publishableKey,
   shippingHref,
+  billing,
 }: {
   orderId: string;
   orderToken: string;
@@ -26,6 +35,7 @@ export function PaymentStep({
   clientSecret: string;
   publishableKey: string | null;
   shippingHref: string;
+  billing?: BillingDefaults;
 }) {
   const stripePromise = useMemo<Promise<Stripe | null> | null>(
     () => (publishableKey ? loadStripe(publishableKey) : null),
@@ -53,14 +63,25 @@ export function PaymentStep({
         stripe={stripePromise}
         options={{
           clientSecret,
+          // "flat" on a white card drew the inputs white on white: the card
+          // number read as a line of grey text, not a box to type in. The
+          // inputs now have the same edge as the address form's.
           appearance: {
-            theme: "flat",
+            theme: "stripe",
             variables: {
               colorPrimary: brand.colors.periwinkle,
               colorBackground: brand.colors.white,
               colorText: brand.colors.ink,
+              colorTextSecondary: brand.colors.inkSoft,
               fontFamily: "Inter, system-ui, sans-serif",
               borderRadius: "8px",
+            },
+            rules: {
+              ".Input": { borderColor: brand.colors.line, boxShadow: "none" },
+              ".Input:focus": {
+                borderColor: brand.colors.periwinkle,
+                boxShadow: `0 0 0 3px ${brand.colors.periwinkleWash}`,
+              },
             },
           },
         }}
@@ -70,6 +91,7 @@ export function PaymentStep({
           orderToken={orderToken}
           total={total}
           shippingHref={shippingHref}
+          billing={billing}
         />
       </Elements>
       <p className="mt-4">
@@ -86,11 +108,13 @@ function PayForm({
   orderToken,
   total,
   shippingHref,
+  billing,
 }: {
   orderId: string;
   orderToken: string;
   total: number;
   shippingHref: string;
+  billing?: BillingDefaults;
 }) {
   // The order page refuses a link without the token.
   const orderPath = `/order/${orderId}?t=${encodeURIComponent(orderToken)}`;
@@ -155,7 +179,26 @@ function PayForm({
         // Cards only. The payment is created for cards, but Link adds its own
         // "Bank" and pay-later tabs to the form unless it is told not to, and
         // a bank debit can bounce after the book has been printed.
-        options={{ wallets: { link: "never" } }}
+        //
+        // The newest form shows a single collapsed "Card" row that has to be
+        // tapped before there is anywhere to type; it opens straight away.
+        // The country defaulted to wherever the visitor's IP placed them,
+        // for a shop that only ships inside the US: it starts at the US and
+        // the ZIP already given, both still changeable.
+        options={{
+          wallets: { link: "never" },
+          layout: { type: "accordion", defaultCollapsed: false },
+          defaultValues: {
+            billingDetails: {
+              ...(billing?.name ? { name: billing.name } : {}),
+              ...(billing?.email ? { email: billing.email } : {}),
+              address: {
+                country: "US",
+                ...(billing?.postalCode ? { postal_code: billing.postalCode } : {}),
+              },
+            },
+          },
+        }}
         onLoadError={() =>
           setError(
             "The card form could not load. Reload this page, or turn off any content blocker for this site.",
@@ -166,10 +209,14 @@ function PayForm({
         type="button"
         onClick={() => void pay()}
         disabled={busy || !stripe}
-        className={primaryButton}
+        className={`${primaryButton} inline-flex w-full items-center justify-center gap-2 sm:w-auto`}
       >
+        <LockKeyhole aria-hidden className="size-4" />
         {busy ? "Processing…" : `Pay ${formatUsd(total)}`}
       </button>
+      <p className="mt-2 text-xs text-ink-faint">
+        Secure payment by Stripe. Your card details never reach our servers.
+      </p>
       {error ? (
         <p role="alert" className="mt-3 text-sm text-red-700">
           {error}

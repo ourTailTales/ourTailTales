@@ -51,6 +51,11 @@ export default async function CheckoutPaymentPage({
         clientSecret={clientSecret}
         publishableKey={readEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY") ?? null}
         shippingHref={stepHref("shipping", order.id, token)}
+        billing={{
+          name: shipping.address.name || null,
+          email: order.email,
+          postalCode: shipping.address.postcode || null,
+        }}
       />
     </CheckoutShell>
   );

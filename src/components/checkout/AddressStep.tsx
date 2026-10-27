@@ -3,9 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PrintUploadNote } from "@/components/checkout/PrintUploadNote";
 import { Field, StepCard, inputClass, primaryButton } from "@/components/checkout/ui";
 import { stateCode } from "@/components/checkout/us-states";
 import { captureClientException } from "@/lib/analytics";
+import { LULU_ADDRESS_LIMITS } from "@/lib/order/address-limits";
 import { EXTRA_COPY_DISCOUNT, MAX_COPIES, copiesTotal, extraCopyPrice, formatUsd } from "@/lib/pricing";
 import { postHogHeaders } from "@/lib/posthog-client";
 import type { ShippingAddress } from "@/types/order";
@@ -83,6 +85,13 @@ export function AddressStep({
     }
     if (!US_ZIP_PATTERN.test(address.postcode.trim())) {
       setError("Please enter a ZIP code like 78701.");
+      return;
+    }
+    // The printer's own limits. Checked here, where it can be fixed, rather
+    // than discovered by the printer after the book has been paid for.
+    const tooLong = overLongField(address);
+    if (tooLong) {
+      setError(tooLong);
       return;
     }
     // Shown as the code from here on, so what is on screen is what was saved.
@@ -260,6 +269,7 @@ export function AddressStep({
       <button type="submit" disabled={busy} className={primaryButton}>
         {busy ? "Saving…" : "See delivery options"}
       </button>
+      <PrintUploadNote orderId={orderId} />
       </form>
     </StepCard>
   );
@@ -273,5 +283,29 @@ function missingAddressField(address: ShippingAddress): string | null {
   if (!address.city.trim()) return "your city";
   if (!address.state.trim()) return "your state";
   if (!address.postcode.trim()) return "your ZIP code";
+  return null;
+}
+
+const FIELD_NAMES: Record<keyof typeof LULU_ADDRESS_LIMITS, string> = {
+  name: "The name",
+  street1: "The street address",
+  street2: "The apartment or suite line",
+  city: "The city",
+  phone: "The phone number",
+};
+
+/** What is too long for the printer's label, in words, or null. */
+function overLongField(address: ShippingAddress): string | null {
+  for (const field of Object.keys(LULU_ADDRESS_LIMITS) as (keyof typeof LULU_ADDRESS_LIMITS)[]) {
+    const value = (address[field] ?? "").trim();
+    const limit = LULU_ADDRESS_LIMITS[field];
+    if (value.length > limit) {
+      const hint =
+        field === "street1" || field === "street2"
+          ? " Short forms like St, Ave, Apt and Ste work, or move the rest to the next line."
+          : "";
+      return `${FIELD_NAMES[field]} can be at most ${limit} characters on the printer's label (it is ${value.length}).${hint}`;
+    }
+  }
   return null;
 }

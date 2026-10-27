@@ -220,3 +220,62 @@ holds the test-mode secret on production+preview.
 - **Payments.** Link is hidden in the card form (`wallets.link: "never"`). A partial refund adjusts the recorded sales tax.
 - **Editor.** `Funnel` selects only the store fields it renders from; filmstrip thumbnails are memoised. The upload step says how many photographs were set aside and why. The delivery step has a "Try again" after a failed quote.
 - **Tests.** The five page-layout tests were rewritten for the "company for a page of one, two at most" rule introduced in `ca76d59`. All tests pass.
+
+## Changes of 26 October 2026 (audit fixes)
+
+A full audit of create → preview → PDF → hardcover found the issues below; all are fixed in code on `claude/relaxed-cray-4d01xs` (three commits). 815 tests, lint, typecheck and `next build` pass; every migration was applied to a fresh Postgres 16.
+
+- **Printed cover.** The spine title printed on the back cover and the front design was laid out on trim + bleed + wrap (name on the bottom trim, off centre). Every panel now comes from `coverPanels()` in `src/lib/book/coverGeometry.ts`. Helvetica was never embedded: the book's sans is now Arimo (metrically identical to Helvetica, OFL) and the "Inter" cover option embeds Inter. Emoji and characters a font cannot draw are filtered, and the editor warns about them. `prepareOrder` renders and checks everything before creating the order and throws `PrintFileProblem` for missing photos or non-embedded fonts.
+- **Payments that never reached us.** Fulfilment and the PDF grant moved to `src/lib/order/fulfill-payment.ts` and `src/lib/drafts/grant-digital.ts`. A missed webhook is now recovered by the book page (from the Checkout `session_id` it returns with) and by the reconcile, which sweeps succeeded PaymentIntents on unpaid orders and paid Checkout sessions. A second cron entry runs the reconcile at 15:00 UTC.
+- **Money vs. files.** Cleanup cancels an abandoned checkout's PaymentIntent and closes the order (`EXPIRED_CHECKOUT_REASON`) before deleting files; `payable` refuses an order without print files; PDF checkouts expire inside the draft's lifetime; the grant requires the clean file; a second payment for an already-bought PDF is refunded automatically.
+- **Refunds and printing.** Submission re-checks `status = 'paid'` just before creating the job and records it only against a paid order (cancelling the job at Lulu otherwise). A refund after submission cancels the Lulu job when Lulu still allows it.
+- **Mode guard.** Test Stripe keys with `LULU_ENV=production` now close hardcover checkout (`ALLOW_TEST_PAYMENTS_TO_PRINT=true` for a deliberate test); `rk_live_` counts as live.
+- **Lulu** (checked against Lulu's published OpenAPI spec, `api.lulu.com/api-docs/openapi-specs/openapi_public.yml`): tracking is read from line items; the lost-job lookup uses `?search=` (`external_id` is not a list filter); `ERROR`/`PRODUCTION_READY` are mapped; Lulu-side rejections, errors and cancellations hold the order; long `UNPAID` jobs alert. The dotted `pod_package_id` is Lulu's current format (non-dotted support ends 1 February 2027). New operator route: `POST /api/admin/orders/<id>/reprint` (`?damaged=1` for a replacement copy).
+- **Addresses.** One server-side schema (`src/lib/order/address-rules.ts`) with Lulu's label limits (name 35, street/city 30), state and ZIP; PO boxes get mail only; a missing shipping cost is refused rather than charged as $0; shipping is not taxed twice under Stripe Tax.
+- **Email and alerts.** Resend's returned errors are checked; undelivered order/PDF/shipped emails alert; production on `resend.dev` logs loudly; `OPS_ALERT_WEBHOOK_URL` adds a second alert channel. The "Email me my book" dialog only says sent when it was.
+- **Creation flow.** The chapter count (and price) no longer changes when photos are added after the size is chosen; failed chapters are shown to everyone with a retry, retried once automatically, and a book with no words is never emailed; Stop stops; local drafts are keyed per book (migrated in place), so a second book under one email no longer overwrites the first; unreadable photos (HEIC in Chrome, etc.) are explained; two tabs no longer delete each other's photos; missing/soft photos are reported before checkout.
+- **Abuse and privacy.** Daily AI ceilings count only valid requests; IPv6 is limited per /64; payment setup is limited per caller; the sample email's one-inbox rule is atomic. Analytics redaction walks arrays and covers `token=`; Vercel Analytics URLs are redacted.
+- **Migrations.** `20260924071339` no longer fails on a fresh database. New: `20261026090000_order_reconcile_rotation.sql` (optional; the reconcile falls back without it).
+
+### Needs a human (not code)
+
+Checked on 26 October 2026 through the Vercel and Resend APIs:
+
+- **Already done.** `ourtailtales.com` is verified in Resend and `EMAIL_FROM` is `ourTailTales <hello@ourtailtales.com>` in every environment, so the §3 note about `onboarding@resend.dev` is out of date. `OPS_ALERT_EMAIL` is set. A live Stripe webhook (`ourtailtales-production`, `https://www.ourtailtales.com/api/stripe/webhook`) exists and its secret is in Production. Deployment Protection is "all except custom domains", so `www.ourtailtales.com` and its webhooks are not behind it.
+- **Still to do:**
+  1. Stripe dashboard: confirm the live webhook subscribes to all five events (`checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`).
+  2. Vercel: the team is on Hobby, which is non-commercial. Move to Pro, then make the second cron in `vercel.ts` hourly.
+  3. Supabase (project `alxobaxblbzmchrvvbbz`): apply `20261026090000_order_reconcile_rotation.sql`; raise the project's upload size limit to at least 300 MB (12-chapter print interiors are ~250 MB at 300 ppi).
+  4. Lulu: register the `PRINT_JOB_STATUS_CHANGED` webhook (Lulu deactivates a webhook after 5 failed deliveries in a row — re-activate it if so) and keep a card on file. `LULU_ENV` must be `production` in Production alongside the live Stripe keys, or hardcover checkout stays closed by design.
+  5. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
+  6. Order physical proofs of a 5- and a 12-chapter book in each theme before launch (at least Garden Party, Seaside Summer and Cozy Woodland: their patterned papers and light florals are the colours most likely to shift in print).
+
+## Changes of 26 October 2026, redesign (scrapbook themes and a three-tap flow)
+
+The brief: mostly women buyers, who want something cute, flowery and closer to a scrapbook than a photo book, and who should be able to buy while they are still delighted with what they made. `docs/BRAND_GUIDELINES.md` is rewritten to match.
+
+- **Site skin.** Cream paper, florals, a warm rose (`#B83F62`) for actions, plum-brown ink. The old Tailwind names (`periwinkle`…) hold the new values, so existing screens changed at once; new code uses `rose`, `blush`, `sage`… `src/lib/brand.ts` matches. The landing page is rebuilt around real book renders.
+- **Book themes** (`src/lib/book/design/theme.ts`, `themes/`, `ornaments/`): Garden Party (default), Seaside Summer, Cozy Woodland, Clean Classic, Clean Bold. `resolveTheme` = chosen `themeId`, else the old `designId`, else `suggestTheme` (chapter scenes from the AI, place names, the pet's personality). All artwork is our own vector drawing; fonts are OFL and embedded only when used. Screen and print stay within ~5/255.
+- **The AI now also returns** the pet's vibe (personality, energy), the best cover photo and each chapter's scene.
+- **Pricing.** The PDF is a flat `DIGITAL_PRICE` ($14.99) whatever the length; more chapters are offered as an add-on on the buy sheet (`lengthUpgrades`).
+- **Flow.** Landing → start card (name, dog/cat, photos) → the book assembles live (the email is asked here, "in case you step away") → the reveal → the buy sheet. Three taps from the landing page to a price. The password wall stays, written as an invitation. In the editor you tap the page itself to change a photo or words.
+- **Known limits.** The woodland "elevation" line says "up we go!" rather than a height (we have no elevation data). (The cover styles were redesigned on 27 October; see below.)
+- **Owner action.** No new environment variables or migrations. Proof each theme in print (item 6 above).
+
+## Changes of 26 October 2026, evening (15 themes, story text, full editing)
+
+- **15 themes.** Garden Party, Wildflower Meadow, Cozy Winter, Forget-Me-Not (memorial), Sweet Dreams, Sweet Treats, Seaside Summer, Lake Days, Tropical Getaway, Cozy Woodland, Cafe in the City, Desert Bloom, Road Trip, Clean Classic, Clean Bold. Themes are data (`src/lib/book/design/designs/registry.ts`); a new one is a registration plus its id in `ThemeId` and a card in `THEME_OPTIONS`. Consecutive pages never repeat a layout of stickers or background (tested); photos are framed to their own shape.
+- **Theme choice.** `openingTheme` picks once, before the cover shows, and the book keeps it; the picker may offer a better fit afterwards (`themeOffer`), never switching by itself. Road Trip opens only for short multi-place trips (`TRIP_DAYS` in `theme.ts`).
+- **Story text.** Every page photo is shown to the model (256px), so captions describe what is on the page. Chapters are written with an outline of the whole book; titles never repeat; the guard trims season-cycling and stock filler and re-asks only when the book would print something broken. The AI also writes the closing line. Cost about $0.06 per 12-chapter book on Flash-Lite. The AI's theme list follows `THEME_IDS` (`src/lib/ai/themes.ts`).
+- **Dates.** File modified dates order photos but are never printed or sent to the model (`src/lib/photo/dates.ts`); undated chapters print no date.
+- **Editing.** Every element on every page can be moved, resized, rotated, restyled or removed, stickers added, photos reframed; closing line, back cover, chapter and page order are editable. Edits are a layer over the theme's design (`src/lib/book/design/overrides.ts`), so screen and print match and new themes get editing for free. Text and photos are held inside the print safe area; overlaps are flagged in the pre-order check.
+- **Generation screen.** Shows the real book appearing in its theme, a checklist of what was learned from the album, a trail of places, and honest time left.
+- **Owner action.** Proof a book in a few of the new themes too (Road Trip's fine pinstripes and Cozy Winter's knit papers are the most likely to shift in print).
+
+## Changes of 27 October 2026 (cover styles redesigned)
+
+- **Six cover styles, every one in every theme** (`src/lib/book/coverLayouts.ts`, `src/lib/book/design/covers/`): Classic, Snapshot, Full photo, Collage, Portrait, Monogram. The style is the composition; the theme dresses it (`CoverDressing` in each theme file: its ground, wreath, topper, label cut and portrait frame). Clean Classic and Clean Bold have their own minimal versions of all six. The back cover and spine follow the front's style.
+- **One renderer.** The old editor-style covers (`CoverLayoutChrome`, `LayoutThumbnail`, `NamePositionPicker`, the cover-name, scrim and plate code in `cover-pdf.ts`, `gradient-png.ts`) are gone: screen and print both draw the design, so the edit layer works on every cover. An edge-to-edge photograph (`Print.edgeToEdge`) is mirrored into the bleed and board wrap in the print file only.
+- **Old drafts.** `coverStyleOf` reads minimal and editorial as Full photo, keepsake as Monogram; `coverLetteringOf` turns an old Caveat choice into the theme's script and the other fonts into its display face (only where the old setting ever showed). The old anchor, size, bold and underline are dropped (`migrateCoverMeta`, applied when a local book is restored).
+- **Controls.** The cover panel has the name, the style picker (each style drawn on this book), Script/Display lettering when the theme has two faces, colours and the photo. The name is moved and restyled on the cover itself. Picking a style keeps only the owner's words in the cover's edits.
+- **Owner action.** None. Proof a Full photo cover in print: its band and the mirrored wrap are new to the printer.

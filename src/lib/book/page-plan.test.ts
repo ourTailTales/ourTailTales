@@ -9,6 +9,7 @@ import {
   planFromIndexes,
   planPages,
   reconcilePlan,
+  splitWeeksApart,
   type PlannablePhoto,
 } from "@/lib/book/page-plan";
 
@@ -519,5 +520,186 @@ describe("whichever way the model numbered the photographs", () => {
       { photos: ["q2", "q3"], caption: "Middle", captionFor: ["q2", "q3"] },
       { photos: ["q4"], caption: "Last", captionFor: ["q4"] },
     ]);
+  });
+});
+
+
+describe("a page's note, written about one photograph", () => {
+  const ids = ["a", "b", "c", "d", "e"];
+
+  it("is anchored to the second photograph of a page of two, and to nothing else", () => {
+    const pages = planFromIndexes(ids, [
+      { photos: [1, 2], caption: "Hat on", note: "Eating the decorations." },
+      { photos: [3, 4, 5], caption: "Snow", note: "Not asked for here." },
+    ])!;
+    expect(pages[0]!.notes).toEqual([{ photo: "b", text: "Eating the decorations." }]);
+    expect(pages[1]).not.toHaveProperty("notes");
+  });
+
+  it("goes with its photograph when a chosen layout moves it onto the next page", () => {
+    const plan: PlannedPage[] = [
+      { photos: ["a", "b"], caption: "Hat on", captionFor: ["a", "b"], notes: [{ photo: "b", text: "Eating the decorations." }] },
+      { photos: ["c", "d"] },
+    ];
+    // The first page is made a page of one: "b" moves to the second page.
+    const { pages } = fitPlanToPages(plan, [1]);
+    expect(pages[0]!.photos).toEqual(["a"]);
+    expect(pages[0]).not.toHaveProperty("notes");
+    expect(pages[1]!.photos).toContain("b");
+    expect(pages[1]!.notes).toEqual([{ photo: "b", text: "Eating the decorations." }]);
+  });
+
+  it("survives a saved plan being brought back in line, and leaves with its photograph", () => {
+    const plan: PlannedPage[] = [
+      { photos: ["a", "b"], notes: [{ photo: "b", text: "Eating the decorations." }] },
+      { photos: ["c", "d"] },
+      { photos: ["e"] },
+    ];
+    expect(reconcilePlan(plan, ids)![0]!.notes).toEqual([{ photo: "b", text: "Eating the decorations." }]);
+    const without = reconcilePlan(plan, ["a", "c", "d", "e"])!;
+    expect(without.flatMap((page) => page.notes ?? [])).toEqual([]);
+  });
+});
+
+
+describe("photographs weeks apart on one page", () => {
+  const DAY_MS = 86_400_000;
+  const at = (id: string, day: number, lat = 38.9, lng = -77.04): PlannablePhoto => ({
+    id,
+    capturedAt: Date.UTC(2010, 0, 1) + day * DAY_MS,
+    lat,
+    lng,
+  });
+  const facts = (photos: PlannablePhoto[]) => new Map(photos.map((photo) => [photo.id, photo]));
+
+  it("are split onto pages of their own, the line staying with the first", () => {
+    const album = [at("oct", 0, 41.4, -70.6), at("dec", 50), at("dec2", 51)];
+    const pages = splitWeeksApart(
+      [{ photos: ["oct", "dec", "dec2"], caption: "Party hats", captionFor: ["oct", "dec", "dec2"] }],
+      facts(album),
+    );
+    expect(photosOf(pages)).toEqual([["oct"], ["dec", "dec2"]]);
+    expect(pages[0]!.caption).toBe("Party hats");
+    expect(captionBelongsOn(pages[0]!)).toBe(true);
+    expect(pages[1]).not.toHaveProperty("caption");
+  });
+
+  it("take their own lines with them, the second part printing its own as its caption", () => {
+    const pages = splitWeeksApart(
+      [{ photos: ["a", "b"], caption: "Hat on", notes: [{ photo: "b", text: "Snow to the ears." }] }],
+      facts([at("a", 0, 41.4, -70.6), at("b", 30)]),
+    );
+    expect(pages[0]!.caption).toBe("Hat on");
+    expect(pages[1]!.caption).toBe("Snow to the ears.");
+    expect(captionBelongsOn(pages[1]!)).toBe(true);
+    // Printed once, as the caption, not again as a note.
+    expect(pages[1]).not.toHaveProperty("notes");
+    expect(fitPlanToPages(pages).pages[1]!.caption).toBe("Snow to the ears.");
+  });
+
+  it("keep a note too long for a caption as a note", () => {
+    const long = "Snow to the ears, ".repeat(10).trim();
+    const pages = splitWeeksApart(
+      [{ photos: ["a", "b"], caption: "Hat on", notes: [{ photo: "b", text: long }] }],
+      facts([at("a", 0, 41.4, -70.6), at("b", 30)]),
+    );
+    expect(pages[1]).not.toHaveProperty("caption");
+    expect(pages[1]!.notes).toEqual([{ photo: "b", text: long }]);
+  });
+
+  it("give the page back its own line and notes when they are put together again", () => {
+    const many: PlannablePhoto[] = [];
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES; page += 1) {
+      const a = at(`p${page}a`, page * 100);
+      const b = at(`p${page}b`, page * 100 + 20);
+      many.push(a, b);
+      plan.push({ photos: [a.id, b.id], caption: `Line ${page}`, notes: [{ photo: b.id, text: `Note ${page}` }] });
+    }
+    const pages = splitWeeksApart(plan, facts(many));
+    expect(pages).toHaveLength(MAX_PHOTO_PAGES);
+    expect(pages[0]!.caption).toBe("Line 0");
+    expect(pages[0]!.notes).toEqual([{ photo: "p0b", text: "Note 0" }]);
+  });
+
+  it("stay together a few days apart, or when nothing says when they were taken", () => {
+    const pages = splitWeeksApart([{ photos: ["a", "b"] }], facts([at("a", 0), at("b", 6)]));
+    expect(photosOf(pages)).toEqual([["a", "b"]]);
+    expect(photosOf(splitWeeksApart([{ photos: ["x", "y"] }], new Map()))).toEqual([["x", "y"]]);
+  });
+
+  it("stay together in the same place only when the chapter has no pages left to give them", () => {
+    const many: PlannablePhoto[] = [];
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES; page += 1) {
+      const a = at(`p${page}a`, page * 100);
+      const b = at(`p${page}b`, page * 100 + 20);
+      many.push(a, b);
+      plan.push({ photos: [a.id, b.id] });
+    }
+    // Same place, weeks apart: split while there is room, then given back.
+    const pages = splitWeeksApart(plan, facts(many));
+    expect(pages.length).toBe(MAX_PHOTO_PAGES);
+    // Different places are never given back.
+    const far = many.map((photo, index) => (index % 2 === 1 ? { ...photo, lat: 41.4, lng: -70.6 } : photo));
+    expect(splitWeeksApart(plan, facts(far)).length).toBe(MAX_PHOTO_PAGES * 2);
+  });
+
+  it("are split when the writer's plan puts them together", () => {
+    const ids = ["a", "b", "c", "d"];
+    const album = [at("a", 0, 41.4, -70.6), at("b", 1, 41.4, -70.6), at("c", 60), at("d", 61)];
+    const pages = planFromIndexes(ids, [{ photos: [1, 2, 3] }, { photos: [4] }], [], facts(album))!;
+    expect(photosOf(pages)).toEqual([["a", "b"], ["c"], ["d"]]);
+  });
+});
+
+
+describe("two later parts of a split page put back together", () => {
+  it("do not print the page's line a second time", () => {
+    // The page the writer captioned "Snow days meant room to run" came back as
+    // two pages with that line, one after the other: split three ways, its
+    // last two parts given back, and the line restored to both.
+    const DAY_MS = 86_400_000;
+    const at = (id: string, day: number): PlannablePhoto => ({
+      id,
+      capturedAt: Date.UTC(2010, 0, 1) + day * DAY_MS,
+      lat: 38.9,
+      lng: -77,
+    });
+    const album = [at("dec", 0), at("jan", 40), at("feb", 60)];
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES - 2; page += 1) {
+      album.push(at(`p${page}`, 200 + page));
+      plan.push({ photos: [`p${page}`] });
+    }
+    plan.push({ photos: ["dec", "jan", "feb"], caption: "Snow days meant room to run" });
+    const pages = splitWeeksApart(plan, new Map(album.map((photo) => [photo.id, photo])));
+    expect(pages).toHaveLength(MAX_PHOTO_PAGES);
+    expect(photosOf(pages).slice(-2)).toEqual([["dec"], ["jan", "feb"]]);
+    expect(pages.filter((page) => page.caption === "Snow days meant room to run")).toHaveLength(1);
+  });
+});
+
+
+describe("a weeks-apart page given back because the chapter is full", () => {
+  it("keeps its line, anchored to all of its photographs", () => {
+    const DAY_MS = 86_400_000;
+    const facts = new Map<string, PlannablePhoto>();
+    const plan: PlannedPage[] = [];
+    for (let page = 0; page < MAX_PHOTO_PAGES; page += 1) {
+      const a = { id: `p${page}a`, capturedAt: Date.UTC(2010, 0, 1) + page * 100 * DAY_MS, lat: 38.9, lng: -77 };
+      const b = { ...a, id: `p${page}b`, capturedAt: a.capturedAt + 20 * DAY_MS };
+      facts.set(a.id, a);
+      facts.set(b.id, b);
+      plan.push({ photos: [a.id, b.id], caption: `Line ${page}`, captionFor: [a.id, b.id] });
+    }
+    const pages = splitWeeksApart(plan, facts);
+    expect(pages).toHaveLength(MAX_PHOTO_PAGES);
+    for (const page of pages) {
+      expect(page.caption).toBeTruthy();
+      expect(captionBelongsOn(page)).toBe(true);
+    }
+    // And all the way through to the printed pages.
+    expect(fitPlanToPages(pages).pages.every((page) => page.caption)).toBe(true);
   });
 });

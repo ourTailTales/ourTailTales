@@ -35,24 +35,32 @@ export function deploymentEnvironment(): DeploymentEnvironment {
   return "development";
 }
 
+/** Secret, publishable and restricted live keys all move real money. */
 export function isLiveKey(key: string): boolean {
-  return key.startsWith("sk_live_") || key.startsWith("pk_live_");
+  return /^(sk|pk|rk)_live_/.test(key);
 }
 
 /**
- * True when real money is being taken while print fulfilment still points at
- * Lulu's sandbox.
+ * True when payments and printing are in different modes, either way round.
  *
- * This is the one mismatch that looks healthy from every dashboard at once:
- * Stripe shows a successful live charge, Lulu's sandbox shows an accepted print
- * job, and the customer is waiting on a book that no printer will ever see.
- * Nothing else in the system notices, because each half is behaving correctly.
+ * Real money with Lulu's sandbox is the mismatch that looks healthy from every
+ * dashboard at once: Stripe shows a successful live charge, Lulu's sandbox
+ * shows an accepted print job, and the customer is waiting on a book no
+ * printer will ever see.
+ *
+ * The reverse was let through, and it is the expensive one: Stripe in test
+ * mode with Lulu in production. Anybody on the public site paying with the
+ * published test card 4242 4242 4242 4242 had a real book printed and posted
+ * to them, billed to our card at Lulu. That is a likely state while a launch
+ * is being staged, which is exactly when it would be found. A deliberate
+ * end-to-end run on test keys can set `ALLOW_TEST_PAYMENTS_TO_PRINT=true`.
  */
 export function fulfilmentModeMismatch(
   secretKey: string = readEnv("STRIPE_SECRET_KEY") ?? "",
 ): boolean {
-  if (!isLiveKey(secretKey)) return false;
-  return readEnv("LULU_ENV") !== "production";
+  const luluProduction = readEnv("LULU_ENV") === "production";
+  if (isLiveKey(secretKey)) return !luluProduction;
+  return luluProduction && readEnv("ALLOW_TEST_PAYMENTS_TO_PRINT") !== "true";
 }
 
 /**
@@ -88,9 +96,13 @@ export function assertStripeKeyMatchesEnvironment(
     // breaking their checkout would be the larger harm; the hardcover path
     // refuses on its own in `submitPaidOrderToLulu`.
     console.error(
-      "[ourTailTales] Stripe is LIVE but LULU_ENV is not \"production\". " +
-        "Hardcover orders will be flagged for review instead of printed. " +
-        "Set LULU_ENV=production with production Lulu credentials to fulfil them.",
+      live
+        ? "[ourTailTales] Stripe is LIVE but LULU_ENV is not \"production\". " +
+            "Hardcover checkout is closed. " +
+            "Set LULU_ENV=production with production Lulu credentials to fulfil orders."
+        : "[ourTailTales] Stripe is in TEST mode but LULU_ENV is \"production\". " +
+            "Hardcover checkout is closed, so a test card cannot print a real book. " +
+            "Use live Stripe keys, or set ALLOW_TEST_PAYMENTS_TO_PRINT=true for a deliberate test.",
     );
   }
 

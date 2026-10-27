@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ensureDraft, loadStoredDraft, storeDraft } from "@/lib/video-memory/client";
+import {
+  adoptLegacyDraft,
+  ensureDraft,
+  loadAddressDraft,
+  loadStoredDraft,
+  setDraftBook,
+  storeDraft,
+} from "@/lib/video-memory/client";
 
 /** Enough of localStorage for these functions, on a node runner. */
 function installStorage(): Map<string, string> {
@@ -121,5 +128,51 @@ describe("ensureDraft self-heals when the server no longer knows the draft", () 
     );
 
     await expect(ensureDraft(null)).resolves.toEqual(alice);
+  });
+});
+
+describe("draft credentials follow the book on screen", () => {
+  let data: Map<string, string>;
+
+  beforeEach(() => {
+    data = installStorage();
+  });
+
+  afterEach(() => {
+    setDraftBook(null);
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  it("gives a second book under the same address a draft of its own", () => {
+    setDraftBook("book-one");
+    storeDraft(alice, "owner@example.com");
+    setDraftBook("book-two");
+    expect(loadStoredDraft("owner@example.com")).toBeNull();
+    storeDraft(bob, "owner@example.com");
+
+    setDraftBook("book-one");
+    expect(loadStoredDraft("owner@example.com")).toEqual(alice);
+    setDraftBook("book-two");
+    expect(loadStoredDraft("owner@example.com")).toEqual(bob);
+  });
+
+  it("hands an address's old draft to its book once, and leaves the address empty", () => {
+    data.set("ourtailtales.draft:email:owner@example.com", JSON.stringify(alice));
+    adoptLegacyDraft("Owner@Example.com", "book-one");
+
+    setDraftBook("book-one");
+    expect(loadStoredDraft("owner@example.com")).toEqual(alice);
+    expect(loadAddressDraft("owner@example.com")).toBeNull();
+
+    // A book that already has credentials keeps them.
+    data.set("ourtailtales.draft:email:owner@example.com", JSON.stringify(bob));
+    adoptLegacyDraft("owner@example.com", "book-one");
+    expect(loadStoredDraft("owner@example.com")).toEqual(alice);
+  });
+
+  it("finds credentials left behind by a book this browser no longer has", () => {
+    data.set("ourtailtales.draft:email:owner@example.com", JSON.stringify(alice));
+    expect(loadAddressDraft("owner@example.com")).toEqual(alice);
+    expect(loadAddressDraft("someone@example.com")).toBeNull();
   });
 });

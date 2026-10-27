@@ -5,6 +5,7 @@ const sendMock = vi.fn();
 vi.mock("@/lib/email/resend", () => ({
   emailFrom: () => "ourTailTales <hello@ourtailtales.com>",
   resendClient: () => ({ emails: { send: sendMock } }),
+  warnIfSandboxSenderInProduction: () => undefined,
 }));
 
 import {

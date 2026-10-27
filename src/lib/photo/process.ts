@@ -1,4 +1,5 @@
 import * as assetStore from "@/lib/photo/assetStore";
+import { newId } from "@/lib/photo/id";
 import { processFile } from "@/lib/photo/pipeline";
 import type { WorkerRequest, WorkerResponse } from "@/lib/photo/worker";
 import type { ProcessedPhoto } from "@/types/photo";
@@ -10,7 +11,12 @@ const FALLBACK_CONCURRENCY = 4;
 export type IngestionHandlers = {
   /** Called with completed photos in batches, to bound React re-renders. */
   onBatch: (photos: ProcessedPhoto[]) => void;
-  onFailures: (count: number) => void;
+  /**
+   * Files that could not be opened, with the files themselves, so the
+   * customer can be told which kind and why rather than finding the album a
+   * few short with nothing said.
+   */
+  onFailures: (count: number, files: File[]) => void;
   onDone: () => void;
   onError: (message: string) => void;
 };
@@ -30,11 +36,11 @@ export function startIngestion(
   files: File[],
   handlers: IngestionHandlers,
 ): Ingestion {
-  const items = files.map((file) => ({ id: crypto.randomUUID(), file }));
+  const items = files.map((file) => ({ id: newId(), file }));
   const filesById = new Map(items.map((item) => [item.id, item.file]));
 
   let buffer: ProcessedPhoto[] = [];
-  let failures = 0;
+  let failures: File[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
 
@@ -43,9 +49,10 @@ export function startIngestion(
       clearTimeout(timer);
       timer = null;
     }
-    if (failures > 0) {
-      handlers.onFailures(failures);
-      failures = 0;
+    if (failures.length > 0) {
+      const failed = failures;
+      failures = [];
+      handlers.onFailures(failed.length, failed);
     }
     if (buffer.length === 0) return;
     const batch = buffer;
@@ -100,7 +107,8 @@ export function startIngestion(
         return;
       }
       if (message.type === "failed") {
-        failures += 1;
+        const file = filesById.get(message.id);
+        if (file) failures.push(file);
         scheduleFlush();
         return;
       }
@@ -122,8 +130,8 @@ export function startIngestion(
         finish();
         return;
       }
-      void runOnMainThread(remaining, acceptPhoto, () => {
-        failures += 1;
+      void runOnMainThread(remaining, acceptPhoto, (file) => {
+        failures.push(file);
       }, finish, () => stopped);
     });
 
@@ -142,8 +150,8 @@ export function startIngestion(
   void runOnMainThread(
     items,
     acceptPhoto,
-    () => {
-      failures += 1;
+    (file) => {
+      failures.push(file);
     },
     finish,
     () => stopped,
@@ -165,7 +173,7 @@ export function startIngestion(
 async function runOnMainThread(
   items: { id: string; file: File }[],
   onPhoto: (photo: ProcessedPhoto) => void,
-  onFailure: () => void,
+  onFailure: (file: File) => void,
   onDone: () => void,
   isStopped: () => boolean,
 ): Promise<void> {
@@ -179,7 +187,7 @@ async function runOnMainThread(
       try {
         onPhoto(await processFile(items[index].id, items[index].file));
       } catch {
-        onFailure();
+        onFailure(items[index].file);
       }
       // Yield so the progress meter keeps painting.
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -227,6 +235,14 @@ export function partitionMedia(files: File[]): {
 /**
  * Collects files from a drop, walking directories so a customer can drag a
  * whole album folder in.
+ *
+ * Everything that was dropped comes back, photographs or not. This used to
+ * keep only what looked like media, so a drop of nothing but PDFs or RAW
+ * files arrived as an empty list, and an empty list was quietly ignored: the
+ * page did nothing at all, which looks exactly like a broken page. Sorting is
+ * left to the one place every upload passes through, which says what it
+ * left out. Hidden files a folder carries along (`.DS_Store`) are not the
+ * customer's and are not counted against them.
  */
 export async function filesFromDataTransfer(
   transfer: DataTransfer,
@@ -236,14 +252,80 @@ export async function filesFromDataTransfer(
     .map((item) => item.webkitGetAsEntry?.() ?? null);
 
   if (entries.every((entry) => entry === null)) {
-    return Array.from(transfer.files).filter(isLikelyMedia);
+    return Array.from(transfer.files).filter(isCustomerFile);
   }
 
   const collected: File[] = [];
   for (const entry of entries) {
     if (entry) await walkEntry(entry, collected);
   }
-  return collected.filter(isLikelyMedia);
+  return collected.filter(isCustomerFile);
+}
+
+/** Anything but the hidden files an operating system leaves in a folder. */
+export function isCustomerFile(file: Pick<File, "name">): boolean {
+  return !file.name.startsWith(".");
+}
+
+const HEIC_PATTERN = /\.(heic|heif)$/i;
+const TIFF_PATTERN = /\.(tiff?)$/i;
+
+/** An iPhone photograph in Apple's own format, by its type or its name. */
+export function isHeic(file: Pick<File, "name" | "type">): boolean {
+  return /^image\/hei[cf]/i.test(file.type) || HEIC_PATTERN.test(file.name);
+}
+
+function isTiff(file: Pick<File, "name" | "type">): boolean {
+  return /^image\/tiff/i.test(file.type) || TIFF_PATTERN.test(file.name);
+}
+
+/**
+ * What to tell somebody whose photographs could not be opened.
+ *
+ * These were counted and never mentioned. The commonest cause by far is an
+ * iPhone library exported as HEIC and opened in Chrome or Firefox, which
+ * cannot decode it, and that has a fix the customer can act on — so the
+ * likeliest cause is named when the files point to it, and the count alone is
+ * never all they get.
+ */
+export function describeUnreadable(
+  files: Pick<File, "name" | "type">[],
+): string | null {
+  if (files.length === 0) return null;
+  const count = files.length;
+  const lead =
+    count === 1
+      ? "1 photo couldn\u2019t be read"
+      : `${count.toLocaleString()} photos couldn\u2019t be read`;
+  const heic = files.filter(isHeic).length;
+  const tiff = files.filter(isTiff).length;
+
+  if (heic > 0 && heic >= count / 2) {
+    return `${lead}. ${
+      heic === count ? (count === 1 ? "It is" : "They are") : "Most are"
+    } HEIC photos from an iPhone, and this browser can\u2019t open HEIC. Open this page in Safari, or export them as JPEG, and add them again.`;
+  }
+  if (tiff > 0 && tiff >= count / 2) {
+    return `${lead}. ${
+      tiff === count ? (count === 1 ? "It is a" : "They are") : "Most are"
+    } TIFF ${count === 1 && tiff === count ? "file" : "files"}, which this browser can\u2019t open. Save them as JPEG and add them again.`;
+  }
+  return `${lead}. ${
+    count === 1 ? "It may be damaged" : "They may be damaged"
+  } or in a format this browser can\u2019t open. JPEG and PNG always work.`;
+}
+
+/** What to say about files in a drop or a pick that were not photos at all. */
+export function describeLeftOut(count: number, videosAllowed: boolean): string | null {
+  if (count <= 0) return null;
+  if (count === 1) {
+    return `We left out 1 file because it isn\u2019t a photo${
+      videosAllowed ? " or a video" : ""
+    }.`;
+  }
+  return `We left out ${count.toLocaleString()} files because they aren\u2019t photos${
+    videosAllowed ? " or videos" : ""
+  }.`;
 }
 
 async function walkEntry(

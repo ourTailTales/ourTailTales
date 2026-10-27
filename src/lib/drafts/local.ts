@@ -1,4 +1,6 @@
 import * as assetStore from "@/lib/photo/assetStore";
+import { newId } from "@/lib/photo/id";
+import { adoptLegacyDraft, setDraftBook } from "@/lib/video-memory/client";
 import {
   clearCustomCoverFile,
   getCustomCoverFile,
@@ -34,17 +36,39 @@ const VERSION = 1;
 const LEGACY_ACTIVE_KEY = "active";
 /** Bucket for a session with no known email yet — shared like an anonymous cart. */
 const ANONYMOUS_KEY = "anon";
+/** Every book's own record, since 2026-10. */
+const BOOK_PREFIX = "book:";
 
 /**
- * Each customer's in-progress album/book lives under its own key so two
- * different emails on the same browser never read or overwrite each other's
- * photos and story. Until an email is known, work is kept in a single
- * "anonymous" bucket (same trade-off as any pre-login cart); it's re-keyed to
- * that email's own bucket as soon as one is captured.
+ * Which address a book belongs to, as the records name it.
+ *
+ * Until an email is known, work is filed under a single "anonymous" address
+ * (the same trade-off as any pre-login cart), and it moves to the address the
+ * moment one is captured. This used to be the record's key as well, which
+ * gave each address exactly one book: a second book made under the same
+ * address — "Create another book" opens a fresh editor, and typing the same
+ * address into it is the obvious next step — was written straight over the
+ * first, and the first book's photographs were deleted from the disk as
+ * "taken out of the album". The address is now only how a book is looked up.
  */
 function keyForEmail(email: string | null | undefined): string {
   const normalized = email?.trim().toLowerCase();
   return normalized ? `email:${normalized}` : ANONYMOUS_KEY;
+}
+
+/** A book's own record. Two books can share an address; never a key. */
+export function keyForBook(localDraftId: string): string {
+  return `${BOOK_PREFIX}${localDraftId}`;
+}
+
+/** A record still filed the old way, under its address. */
+function isAddressKey(key: string): boolean {
+  return key === ANONYMOUS_KEY || key.startsWith("email:");
+}
+
+/** The address an address-keyed record was filed under, or null for the anonymous one. */
+function emailOfAddressKey(key: string): string | null {
+  return key.startsWith("email:") ? key.slice("email:".length) : null;
 }
 
 /**
@@ -81,9 +105,24 @@ type StoredVideo = {
 type StoredCustomCover = CustomCoverMeta & { file: File };
 
 type StoredDraft = {
+  /** `keyForBook(localDraftId)`, or an address key on a record not yet moved across. */
   key: string;
   version: 1;
   localDraftId: string;
+  /**
+   * Which address the book belongs to (`keyForEmail`), so the books under one
+   * address can be found. Absent on a record still filed under its address,
+   * where the key itself says.
+   */
+  emailKey?: string;
+  /**
+   * Which key this book's photographs are filed under in the photo store.
+   * A book moved across from the old layout keeps its photographs exactly
+   * where they were — rewriting hundreds of originals just to rename them
+   * is the kind of write that fails on a full disk — so this can be its old
+   * address key. Absent means the record's own key.
+   */
+  photoKey?: string;
   savedAt: number;
   funnelState: "album_ready" | "editing";
   progress: ProcessingProgressState;
@@ -147,9 +186,31 @@ export type RestoredLocalDraft = Pick<
   missingPhotos: number;
 };
 
+
+/** The book on screen: its id, and where its photographs are filed. */
 let activeDraftId: string | null = null;
-let activeDraftKey: string | null = null;
+let activePhotoKey: string | null = null;
+/**
+ * The address-keyed record the book on screen was read from, when it could
+ * not be moved across to its own key. Its next save writes the book's own
+ * record and removes this one, in the same transaction.
+ */
+let activeLegacyKey: string | null = null;
+/** The address the last restore was asked for, to tell a new visitor from the same one. */
+let activeEmailKey: string | null = null;
 let activePreviewPdf: Blob | null = null;
+
+/**
+ * Which book this module is saving for, counted up every time that changes.
+ *
+ * A save takes its snapshot of the book when it is asked for and runs when the
+ * queue reaches it. If a restore or a "start over" ran in between, the
+ * snapshot is of a book that is no longer on screen, and writing it — under
+ * whichever id is current by then — is how one book's content ended up in
+ * another's record, or a deleted book came back. A save from an earlier
+ * generation is dropped instead.
+ */
+let generation = 0;
 
 /**
  * Told whenever a save gives the book on screen its id.
@@ -169,16 +230,15 @@ export function onLocalDraftIdChange(
 }
 
 /**
- * One queue for every read and write, because the three variables above are
- * module state and two callers can be in here at once.
+ * One queue for every read and write, because the pointers above are module
+ * state and two callers can be in here at once.
  *
  * The landing page navigates client side, so submitting a second address, or
  * going back and forward between two of them, starts a second restore while
  * the first is still running. Interleaved, they could leave the store holding
- * one address's book while the pointer named the other's, and the next save
- * would then write this content into that person's bucket and delete the
- * bucket it came from. Running them in order makes the last one asked for the
- * one that wins, which is what the caller meant.
+ * one address's book while the pointer named the other's. Running them in
+ * order makes the last one asked for the one that wins, which is what the
+ * caller meant.
  */
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -190,6 +250,198 @@ function serialize<T>(work: () => Promise<T>): Promise<T> {
     () => undefined,
   );
   return next;
+}
+
+/**
+ * Points this module, and the server-draft credentials, at one book.
+ *
+ * The server draft is filed under the same id (`setDraftBook`), so a new book
+ * is banked onto a draft of its own rather than onto whichever one this
+ * address happened to have — which is how a second book used to replace the
+ * first behind its emailed link.
+ */
+function setActive(localDraftId: string | null): void {
+  if (activeDraftId && activeDraftId !== localDraftId) releaseBook(activeDraftId);
+  activeDraftId = localDraftId;
+  setDraftBook(localDraftId);
+  if (localDraftId) void claimBook(localDraftId);
+}
+
+/* ---------------------------- one tab per book ---------------------------- */
+
+/** Whether this tab may write a book, or another tab already is. */
+export type BookOwnership = "mine" | "elsewhere";
+
+/** Thrown by a save for a book another tab is writing. Nothing was written. */
+export class BookOpenElsewhereError extends Error {
+  constructor() {
+    super(
+      "This book is open in another tab or window, so changes made here are not being saved.",
+    );
+    this.name = "BookOpenElsewhereError";
+  }
+}
+
+const ownership = new Map<string, Promise<BookOwnership>>();
+const settledOwnership = new Map<string, BookOwnership>();
+const releases = new Map<string, () => void>();
+const ownershipListeners = new Set<(localDraftId: string, status: BookOwnership) => void>();
+
+/**
+ * Told when this tab finds a book it has open is being written by another.
+ *
+ * Two tabs on one book used to take turns overwriting it, and because a save
+ * deletes from the disk every photograph that is not in its own tab's memory,
+ * each tab's save deleted the photographs the other had just added. Only the
+ * first tab to open a book writes it now, and the other is told so.
+ */
+export function onBookOwnershipChange(
+  listener: (localDraftId: string, status: BookOwnership) => void,
+): () => void {
+  ownershipListeners.add(listener);
+  return () => ownershipListeners.delete(listener);
+}
+
+/** What is already known about a book in this tab, without waiting. */
+export function bookOwnership(localDraftId: string | null): BookOwnership | null {
+  return localDraftId ? (settledOwnership.get(localDraftId) ?? null) : null;
+}
+
+function claimBook(localDraftId: string): Promise<BookOwnership> {
+  const known = ownership.get(localDraftId);
+  if (known) return known;
+  const claim = acquireBook(localDraftId).then((status) => {
+    // Released in the meantime: whatever was found no longer applies.
+    if (ownership.get(localDraftId) !== claim) return status;
+    settledOwnership.set(localDraftId, status);
+    for (const listener of ownershipListeners) listener(localDraftId, status);
+    return status;
+  });
+  ownership.set(localDraftId, claim);
+  return claim;
+}
+
+function releaseBook(localDraftId: string): void {
+  releases.get(localDraftId)?.();
+  releases.delete(localDraftId);
+  ownership.delete(localDraftId);
+  settledOwnership.delete(localDraftId);
+}
+
+/**
+ * Takes the book for this tab, if nobody else has it.
+ *
+ * A Web Lock where there is one: held for as long as the book is open here,
+ * and let go by the browser the moment the tab closes or crashes, so it can
+ * never be left stuck. Older Safari has no Web Locks, and asks the other
+ * tabs instead over a BroadcastChannel. A browser with neither has only ever
+ * had one way to behave, and keeps it.
+ */
+function acquireBook(localDraftId: string): Promise<BookOwnership> {
+  const locks =
+    typeof navigator !== "undefined"
+      ? (navigator as Navigator & { locks?: LockManager }).locks
+      : undefined;
+  if (locks && typeof locks.request === "function") {
+    return new Promise((resolve) => {
+      locks
+        .request(`ourtailtales-book:${localDraftId}`, { ifAvailable: true }, (lock) => {
+          if (!lock) {
+            resolve("elsewhere");
+            return undefined;
+          }
+          resolve("mine");
+          // Held until this tab moves to another book or goes away.
+          return new Promise<void>((release) => {
+            releases.set(localDraftId, release);
+          });
+        })
+        .catch(() => resolve("mine"));
+    });
+  }
+  return acquireByAsking(localDraftId);
+}
+
+const CHANNEL_NAME = "ourtailtales-books";
+/** How long the other tabs have to say a book is theirs. */
+const ASK_TIMEOUT_MS = 200;
+let channel: BroadcastChannel | null = null;
+const heldHere = new Set<string>();
+
+function bookChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === "undefined") return null;
+  if (!channel) {
+    try {
+      channel = new BroadcastChannel(CHANNEL_NAME);
+    } catch {
+      return null;
+    }
+    channel.addEventListener("message", (event: MessageEvent) => {
+      const message = event.data as { type?: string; localDraftId?: string } | null;
+      if (
+        message?.type === "who-has" &&
+        message.localDraftId &&
+        heldHere.has(message.localDraftId)
+      ) {
+        channel?.postMessage({ type: "have", localDraftId: message.localDraftId });
+      }
+    });
+  }
+  return channel;
+}
+
+function acquireByAsking(localDraftId: string): Promise<BookOwnership> {
+  const open = bookChannel();
+  if (!open) return Promise.resolve("mine");
+  return new Promise((resolve) => {
+    const onReply = (event: MessageEvent): void => {
+      const message = event.data as { type?: string; localDraftId?: string } | null;
+      if (message?.type !== "have" || message.localDraftId !== localDraftId) return;
+      cleanup();
+      resolve("elsewhere");
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      heldHere.add(localDraftId);
+      releases.set(localDraftId, () => heldHere.delete(localDraftId));
+      resolve("mine");
+    }, ASK_TIMEOUT_MS);
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      open.removeEventListener("message", onReply);
+    };
+    open.addEventListener("message", onReply);
+    open.postMessage({ type: "who-has", localDraftId });
+  });
+}
+
+/* ------------------------------ keeping it ------------------------------ */
+
+let persistenceAsked = false;
+
+/**
+ * Asks the browser not to clear this site's storage on its own.
+ *
+ * The book exists only here until it is ordered or saved to an account, and
+ * by default a browser short of space — or Safari, after a week without a
+ * visit — may delete it without asking anybody. Once, when there is a book
+ * worth keeping; the answer changes nothing else.
+ */
+function askToKeepStorage(): void {
+  if (persistenceAsked) return;
+  persistenceAsked = true;
+  try {
+    const storage = typeof navigator !== "undefined" ? navigator.storage : undefined;
+    if (!storage || typeof storage.persist !== "function") return;
+    void (async () => {
+      const already =
+        typeof storage.persisted === "function" ? await storage.persisted() : false;
+      if (!already) await storage.persist();
+    })().catch(() => undefined);
+  } catch {
+    // A browser that will not say is a browser that will not keep it, which
+    // is where everybody was before this.
+  }
 }
 
 async function withDatabase<T>(
@@ -234,6 +486,9 @@ export async function persistLocalDraft(
     return null;
   }
 
+  // Which book this snapshot is of. See `generation`.
+  const askedIn = generation;
+
   // What this session holds in memory for each photograph. Which of them
   // still need writing is decided inside the transaction, against what is
   // already on disk.
@@ -265,19 +520,36 @@ export async function persistLocalDraft(
       ? { ...state.customCover, file: customCoverFile }
       : undefined;
 
-  const key = keyForEmail(state.leadEmail);
+  const emailKey = keyForEmail(state.leadEmail);
 
   return serialize(async () => {
-  // Everything that touches the three module pointers happens in here. Read
+  // A restore or a start-over has run since this was asked for. The book in
+  // the snapshot is no longer the one on screen, and has nowhere to go.
+  if (askedIn !== generation) return null;
+  // Belt and braces: a snapshot that names a book is only ever saved as that
+  // book. Never a different id under the same key, never another book's key.
+  if (state.localDraftId && activeDraftId && state.localDraftId !== activeDraftId) {
+    return null;
+  }
+
+  // Everything that touches the module pointers happens in here. Read
   // outside the queue, they can be the values a restore is halfway through
-  // changing, and the delete below then names the wrong bucket.
-  const localDraftId =
-    activeDraftKey === key && activeDraftId ? activeDraftId : crypto.randomUUID();
+  // changing.
+  const localDraftId = activeDraftId ?? newId();
+  if ((await claimBook(localDraftId)) === "elsewhere") {
+    throw new BookOpenElsewhereError();
+  }
+
+  const key = keyForBook(localDraftId);
+  const photoKey = activePhotoKey ?? key;
+  const legacyKey = activeLegacyKey;
   if (previewPdf) activePreviewPdf = previewPdf;
   const draft: StoredDraft = {
     key,
     version: VERSION,
     localDraftId,
+    emailKey,
+    photoKey,
     savedAt: Date.now(),
     funnelState: state.funnelState === "editing" ? "editing" : "album_ready",
     progress: { ...state.progress, phase: "done" },
@@ -296,8 +568,6 @@ export async function persistLocalDraft(
     claimedAt: state.claimedAt,
   };
 
-  const previousKey = activeDraftKey;
-
   let missingPhotos = 0;
 
   await withDatabase(async (database) => {
@@ -309,16 +579,17 @@ export async function persistLocalDraft(
     const photoStore = transaction.objectStore(PHOTO_STORE);
 
     // Asked of the disk each time, not remembered: keys only, so it is cheap,
-    // and it cannot drift from what is really there.
+    // and it cannot drift from what is really there. Only this book's: the
+    // photographs of every other book stay exactly where they are.
     const onDisk = new Set(
       (await requestPromise(
-        photoStore.index(PHOTO_INDEX).getAllKeys(key),
+        photoStore.index(PHOTO_INDEX).getAllKeys(photoKey),
       )) as string[],
     );
 
     const wanted = new Set<string>();
     for (const { metadata, file, thumbBlob } of inMemory) {
-      const fileKey = photoFileKey(key, metadata.id);
+      const fileKey = photoFileKey(photoKey, metadata.id);
       if (onDisk.has(fileKey)) {
         // Already written, and a photograph does not change. This is the
         // whole saving: nothing is rewritten for an edit to the book.
@@ -335,7 +606,7 @@ export async function persistLocalDraft(
       }
       photoStore.put({
         key: fileKey,
-        draftKey: key,
+        draftKey: photoKey,
         id: metadata.id,
         file,
         thumbBlob,
@@ -351,51 +622,122 @@ export async function persistLocalDraft(
 
     objectStore.put(draft);
 
-    // Moving from one identity to another (anonymous → email, or one email
-    // to another) — drop the old bucket so a subsequent visitor under the
-    // previous identity doesn't inherit this session's content. In the same
-    // transaction as the put, so a failure can never take the old book away
-    // without having written the new one.
-    if (previousKey && previousKey !== key) {
-      objectStore.delete(previousKey);
-      const oldFiles = (await requestPromise(
-        photoStore.index(PHOTO_INDEX).getAllKeys(previousKey),
-      )) as string[];
-      for (const fileKey of oldFiles) photoStore.delete(fileKey);
-    }
+    // The same book's record under its old address key, when it could not be
+    // moved across on the way in. Same id, same book: it is this record now.
+    if (legacyKey && legacyKey !== key) objectStore.delete(legacyKey);
 
     await done;
   });
 
-  activeDraftId = localDraftId;
-  activeDraftKey = key;
+  setActive(localDraftId);
+  activePhotoKey = photoKey;
+  activeLegacyKey = null;
+  activeEmailKey = emailKey;
+  if (state.chapters.length > 0) askToKeepStorage();
   draftIdListener?.(localDraftId);
   return { localDraftId, missingPhotos };
   });
 }
 
+/** The parts of a record that say which book it is and whose. */
+export type BookRecordSummary = Pick<
+  StoredDraft,
+  "key" | "localDraftId" | "savedAt" | "emailKey" | "version"
+>;
+
+/** The address a record belongs to, whichever layout it was written in. */
+function emailKeyOfRecord(record: Pick<StoredDraft, "key" | "emailKey">): string {
+  return record.emailKey ?? (isAddressKey(record.key) ? record.key : ANONYMOUS_KEY);
+}
+
+/**
+ * Which of the records on this device to open for an address.
+ *
+ * The one asked for by id, when it belongs to that address; otherwise the one
+ * worked on most recently. A record still filed the old way, under its
+ * address, counts as that address's book — which is what keeps every book
+ * saved before this layout readable even if moving it across never worked.
+ */
+export function pickBookRecord<T extends BookRecordSummary>(
+  records: T[],
+  emailKey: string,
+  localDraftId?: string | null,
+): T | null {
+  const theirs = records.filter(
+    (record) =>
+      record.version === VERSION &&
+      record.key !== LEGACY_ACTIVE_KEY &&
+      emailKeyOfRecord(record) === emailKey,
+  );
+  if (localDraftId) {
+    const asked = theirs.find((record) => record.localDraftId === localDraftId);
+    if (asked) return asked;
+  }
+  return theirs.reduce<T | null>(
+    (latest, record) =>
+      !latest || (record.savedAt ?? 0) > (latest.savedAt ?? 0) ? record : latest,
+    null,
+  );
+}
+
+/**
+ * The same record filed under its own book's key, its photographs left where
+ * they are. See `migrateAddressRecords`.
+ */
+export function movedToBookKey(record: StoredDraft): StoredDraft {
+  return {
+    ...record,
+    key: keyForBook(record.localDraftId),
+    emailKey: emailKeyOfRecord(record),
+    photoKey: record.photoKey ?? record.key,
+  };
+}
+
 export async function restoreLocalDraft(
   knownEmail?: string | null,
+  localDraftId?: string | null,
 ): Promise<RestoredLocalDraft | null> {
   if (typeof indexedDB === "undefined") return null;
 
-  const key = keyForEmail(knownEmail);
+  const emailKey = keyForEmail(knownEmail);
 
   return serialize(async () => {
-  // Claim the bucket before anything here can fail.
+  // Any save asked for while this runs is of the book being replaced, and is
+  // dropped: see `generation`. Counted at the end as well as the start, so a
+  // save asked for halfway through a slow read cannot land on the book that
+  // read brings back.
+  generation += 1;
+  try {
+    return await readBook(emailKey, localDraftId);
+  } finally {
+    generation += 1;
+  }
+  });
+}
+
+async function readBook(
+  emailKey: string,
+  localDraftId: string | null | undefined,
+): Promise<RestoredLocalDraft | null> {
+  // Let go of the book before anything here can fail.
   //
   // Doing it after the read meant a read that threw left the pointer on the
-  // previous address. The caller then cleared the screen for the new one, and
-  // that person's first save deleted the previous person's intact record as
-  // "the old bucket" — the precise loss this whole file is arranged to
-  // prevent, caused by the branch added to prevent it.
-  const changingBucket = activeDraftKey !== key;
-  activeDraftKey = key;
-  if (changingBucket) {
+  // previous address's book while the caller cleared the screen for the new
+  // one, and that person's first save went into the previous person's
+  // record. Asking for the same address again (a reload, the second mount
+  // of the editor) keeps it: the caller leaves the book on screen in that
+  // case, and its saves must still land.
+  const changing =
+    activeEmailKey !== emailKey ||
+    (Boolean(localDraftId) && localDraftId !== activeDraftId);
+  activeEmailKey = emailKey;
+  if (changing) {
     // The cached preview belongs to whoever we were reading for. Held on to,
     // it ends up written into the next person's record and handed to their
     // book as if it were theirs.
-    activeDraftId = null;
+    setActive(null);
+    activePhotoKey = null;
+    activeLegacyKey = null;
     activePreviewPdf = null;
   }
 
@@ -406,26 +748,45 @@ export async function restoreLocalDraft(
   // second as the first is how an intact record gets written straight over.
   const { stored, files } = await withDatabase(async (database) => {
     await migrateLegacyRecord(database);
+    await migrateAddressRecords(database);
     const transaction = database.transaction([STORE, PHOTO_STORE], "readonly");
-    const record = (await requestPromise(
-      transaction.objectStore(STORE).get(key),
-    )) as StoredDraft | undefined;
+    const records = (await requestPromise(
+      transaction.objectStore(STORE).getAll(),
+    )) as StoredDraft[];
+    const record = pickBookRecord(records, emailKey, localDraftId);
     const photoFiles = record
       ? ((await requestPromise(
-          transaction.objectStore(PHOTO_STORE).index(PHOTO_INDEX).getAll(key),
+          transaction
+            .objectStore(PHOTO_STORE)
+            .index(PHOTO_INDEX)
+            .getAll(record.photoKey ?? record.key),
         )) as StoredPhotoFile[])
       : [];
     return { stored: record, files: photoFiles };
   });
 
-  if (!stored || stored.version !== VERSION) {
-    activeDraftId = null;
+  if (!stored) {
+    setActive(null);
+    activePhotoKey = null;
+    activeLegacyKey = null;
     activePreviewPdf = null;
     return null;
   }
 
-  activeDraftId = stored.localDraftId;
+  // Still under its address: moving it across did not work this time. It is
+  // read where it is, and its next save moves it.
+  const stillUnderAddress = isAddressKey(stored.key);
+  if (stillUnderAddress) {
+    adoptLegacyDraft(emailOfAddressKey(stored.key), stored.localDraftId);
+  }
+  setActive(stored.localDraftId);
+  activePhotoKey = stored.photoKey ?? stored.key;
+  activeLegacyKey = stillUnderAddress ? stored.key : null;
   activePreviewPdf = stored.previewPdf ?? null;
+  // Nothing has been changed yet, so nothing is asked of the browser; but a
+  // book that is coming back is one worth keeping.
+  if (stored.chapters.length > 0) askToKeepStorage();
+
   // A photograph's files come from the photo store, or, for a record saved
   // before that store existed, from the record itself. One with neither is
   // left out here and its references are pruned below.
@@ -509,14 +870,54 @@ export async function restoreLocalDraft(
     claimedAt: stored.claimedAt ?? null,
     missingPhotos,
   };
-  });
+}
+
+/** Another book this device holds for an address, to offer instead of the one on screen. */
+export type OtherLocalBook = {
+  localDraftId: string;
+  petName: string;
+  savedAt: number;
+};
+
+/**
+ * The book this device already holds for an address, other than this one.
+ *
+ * Asked when somebody gives an address while making a book: if that address
+ * already has a book here, they are offered the choice of opening it or
+ * keeping the new one, rather than either quietly winning.
+ */
+export async function findOtherLocalBook(
+  email: string | null | undefined,
+  excludingId: string | null,
+): Promise<OtherLocalBook | null> {
+  if (typeof indexedDB === "undefined" || !email?.trim()) return null;
+  const emailKey = keyForEmail(email);
+  return serialize(() =>
+    withDatabase(async (database) => {
+      const records = (await requestPromise(
+        database.transaction(STORE, "readonly").objectStore(STORE).getAll(),
+      )) as StoredDraft[];
+      const others = records.filter(
+        (record) => record.localDraftId !== excludingId && record.photos.length > 0,
+      );
+      const found = pickBookRecord(others, emailKey);
+      return found
+        ? {
+            localDraftId: found.localDraftId,
+            petName: found.meta.petName,
+            savedAt: found.savedAt,
+          }
+        : null;
+    }),
+  );
 }
 
 /**
  * One-time upgrade: before drafts were split per email, everyone shared the
  * single `LEGACY_ACTIVE_KEY` record. Move it into its rightful bucket (the
  * email it was saved under, or the anonymous one) so nobody's in-progress
- * book vanished the day this shipped. No-ops once it's been moved.
+ * book vanished the day this shipped. No-ops once it's been moved, and
+ * `migrateAddressRecords` then gives it its own key like any other.
  */
 async function migrateLegacyRecord(database: IDBDatabase): Promise<void> {
   const legacy = (await requestPromise(
@@ -557,6 +958,49 @@ async function migrateLegacyRecord(database: IDBDatabase): Promise<void> {
   }
 }
 
+/**
+ * Second upgrade: from one book per address to one record per book.
+ *
+ * Each record still filed under its address is written again under its own
+ * book's id, carrying the address it belongs to, and the old record removed
+ * — both in one transaction, so a refused write leaves it exactly where it
+ * was rather than nowhere. Its photographs are not touched: the new record
+ * names the key they are already filed under. The server-draft credentials
+ * this browser kept for the address move to the book in the same breath, so
+ * its emailed link and its banked PDF are still its own.
+ *
+ * A record whose book already has a record of its own is left alone; reading
+ * prefers whichever was saved last, and its next save tidies it away.
+ */
+async function migrateAddressRecords(database: IDBDatabase): Promise<void> {
+  let moved: StoredDraft[] = [];
+  try {
+    const transaction = database.transaction(STORE, "readwrite");
+    const done = committed(transaction);
+    const objectStore = transaction.objectStore(STORE);
+    const records = (await requestPromise(objectStore.getAll())) as StoredDraft[];
+    const taken = new Set(records.map((record) => record.key));
+    for (const record of records) {
+      if (!isAddressKey(record.key) || record.version !== VERSION) continue;
+      if (!record.localDraftId) continue;
+      const next = movedToBookKey(record);
+      if (taken.has(next.key)) continue;
+      objectStore.put(next);
+      objectStore.delete(record.key);
+      taken.add(next.key);
+      moved.push(record);
+    }
+    await done;
+  } catch (error) {
+    // Read where they are instead; see `pickBookRecord`.
+    console.error("[ourTailTales] Could not move drafts to their own keys", error);
+    moved = [];
+  }
+  for (const record of moved) {
+    adoptLegacyDraft(emailOfAddressKey(record.key), record.localDraftId);
+  }
+}
+
 export function getLocalPreviewPdf(): Blob | null {
   return activePreviewPdf;
 }
@@ -566,19 +1010,31 @@ export function getLocalDraftId(): string | null {
 }
 
 export async function clearLocalDraft(): Promise<void> {
-  const key = activeDraftKey ?? ANONYMOUS_KEY;
-  activeDraftId = null;
-  activeDraftKey = null;
+  const localDraftId = activeDraftId;
+  const photoKey = activePhotoKey;
+  const legacyKey = activeLegacyKey;
+  // Asked before the book is let go: a book another tab is writing is that
+  // tab's to delete, and this one only stops showing it.
+  const owned = localDraftId ? claimBook(localDraftId) : null;
+  generation += 1;
+  setActive(null);
+  activePhotoKey = null;
+  activeLegacyKey = null;
   activePreviewPdf = null;
-  if (typeof indexedDB === "undefined") return;
+  if (!localDraftId || typeof indexedDB === "undefined") return;
+  if ((await owned) === "elsewhere") return;
+  const key = keyForBook(localDraftId);
+  const filesUnder = photoKey ?? key;
   await serialize(() =>
     withDatabase(async (database) => {
       const transaction = database.transaction([STORE, PHOTO_STORE], "readwrite");
       const done = committed(transaction);
-      transaction.objectStore(STORE).delete(key);
+      const objectStore = transaction.objectStore(STORE);
+      objectStore.delete(key);
+      if (legacyKey) objectStore.delete(legacyKey);
       const photoStore = transaction.objectStore(PHOTO_STORE);
       const fileKeys = (await requestPromise(
-        photoStore.index(PHOTO_INDEX).getAllKeys(key),
+        photoStore.index(PHOTO_INDEX).getAllKeys(filesUnder),
       )) as string[];
       for (const fileKey of fileKeys) photoStore.delete(fileKey);
       await done;

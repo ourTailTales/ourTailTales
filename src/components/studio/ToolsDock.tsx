@@ -63,7 +63,7 @@ export function ToolsDock({ sections }: { sections: ToolSection[] }) {
           onClick={() => setOpen((current) => !current)}
           aria-expanded={open}
           aria-label={open ? "Hide editing tools" : "Edit this page"}
-          className="pointer-events-auto flex size-14 items-center justify-center rounded-full bg-periwinkle text-white shadow-lift transition-transform hover:bg-periwinkle-deep active:scale-95"
+          className="pointer-events-auto flex size-14 items-center justify-center rounded-full border-2 border-(--ott-blush) bg-white text-(--ott-rose) shadow-lift transition-transform hover:border-(--ott-rose) active:scale-95"
         >
           {open ? (
             <ChevronDown aria-hidden className="size-6" strokeWidth={2.25} />
@@ -108,7 +108,7 @@ function ToolSheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="absolute inset-x-0 bottom-0 max-h-[82dvh] select-none overflow-y-auto overscroll-contain rounded-t-2xl bg-white shadow-[0_-12px_40px_-16px_rgb(25_32_58/0.45)] [&_input]:select-text [&_textarea]:select-text"
+        className="absolute inset-x-0 bottom-0 max-h-[50dvh] select-none overflow-y-auto overscroll-contain rounded-t-2xl bg-white shadow-[0_-12px_40px_-16px_rgb(25_32_58/0.45)] [&_input]:select-text [&_textarea]:select-text"
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-page-line bg-white/95 px-5 py-3 backdrop-blur">
           <span aria-hidden className="absolute inset-x-0 -top-0 mx-auto h-1 w-10 rounded-full" />

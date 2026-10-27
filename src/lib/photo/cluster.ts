@@ -11,6 +11,7 @@ import {
   maxSupportedChapters,
 } from "@/lib/pricing";
 import { photoFactsOf, planPages } from "@/lib/book/page-plan";
+import { knownDates } from "@/lib/photo/dates";
 import type { Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -30,21 +31,31 @@ const REDUNDANT_BITS = 12;
 export function proposeChapters(
   photos: PhotoAsset[],
   chapterCount: number,
+  options: {
+    /**
+     * Photographs no chapter may open on: the cover, which the title page
+     * prints too, so a chapter opening on it shows the same picture twice.
+     */
+    avoid?: readonly (string | null | undefined)[];
+  } = {},
 ): Chapter[] {
   const ordered = selectablePhotos(photos).sort(compareChronologically);
   if (ordered.length === 0 || chapterCount < 1) return [];
 
   const segments = splitIntoSegments(ordered, chapterCount);
+  const avoid = new Set(options.avoid?.filter((id): id is string => Boolean(id)));
+  let previousHero: PhotoAsset | undefined;
 
   return segments.map((segment, index) => {
     const selected = selectRepresentatives(segment, SELECTION_TARGET);
-    const hero = pickHero(selected);
-    const dated = segment
-      .map((photo) => photo.capturedAt)
-      .filter((value): value is number => value !== null);
-
-    const startAt = dated.at(0) ?? null;
-    const endAt = dated.at(-1) ?? null;
+    const hero = pickHero(selected, { avoid, previous: previousHero });
+    previousHero = hero;
+    // The chapter's dates as the book may print them: the camera's, never
+    // the files' own. The files' dates still ordered and grouped the album
+    // above; a chapter mostly without the camera's has no date at all.
+    const known = knownDates(segment);
+    const startAt = known?.startAt ?? null;
+    const endAt = known?.endAt ?? null;
 
     return {
       id: `chapter-${index + 1}`,
@@ -224,8 +235,29 @@ function splitIntoSegments(
 }
 
 /**
- * Scores every adjacent pair by time gap and location change, then takes the
- * strongest breaks that still leave every chapter above the floor.
+ * How much an uneven split costs, against the strength of the seams it is
+ * cut at (each worth up to 1).
+ *
+ * Taking the strongest seams one by one made sense of every album with one
+ * kind of break, and none of an album with two. A long drive scores high on
+ * distance at every stop, so a road trip, a summer visit and a lake week
+ * took the four cuts of a five-chapter book between them, and the months at
+ * home either side went into two chapters of seventeen photographs each:
+ * a first chapter that ran from the sofa through the woods to the snow, and
+ * a last one that went from the car to the prairie to a new house — written,
+ * as it had to be, about the weather. Balance is a tie-breaker between
+ * seams of about the same strength, never a reason to cut a run of one day.
+ */
+const BALANCE_WEIGHT = 0.3;
+
+/** How many of the strongest seams the split chooses among. */
+const CANDIDATE_SEAMS = 60;
+
+/**
+ * Scores every adjacent pair by time gap and location change, then chooses
+ * the set of breaks that together are strongest, less a cost for leaving
+ * chapters much bigger or smaller than the rest, and that still leave every
+ * chapter above the floor.
  */
 function pickBreakpoints(
   ordered: PhotoAsset[],
@@ -248,40 +280,65 @@ function pickBreakpoints(
   const maxLogDays = Math.max(...gaps.map((gap) => Math.log1p(gap.days)), 1e-6);
   const maxLogKm = Math.max(...gaps.map((gap) => Math.log1p(gap.km)), 1e-6);
 
-  const scored = gaps
+  const candidates = gaps
     .map((gap) => ({
       at: gap.at,
       score:
         (Math.log1p(gap.days) / maxLogDays) * TIME_WEIGHT +
         (Math.log1p(gap.km) / maxLogKm) * DISTANCE_WEIGHT,
     }))
-    .sort((a, b) => b.score - a.score);
+    // The strongest seams, then in album order; a tie keeps the earlier one.
+    .sort((a, b) => b.score - a.score || a.at - b.at)
+    .slice(0, Math.max(CANDIDATE_SEAMS, wanted * 4))
+    .sort((a, b) => a.at - b.at);
+
+  const total = ordered.length;
+  const average = total / chapterCount;
+  const unevenness = (size: number): number => BALANCE_WEIGHT * ((size - average) / average) ** 2;
+
+  // best[j][c]: the most a split with j + 1 cuts, the last at candidate c,
+  // is worth so far; from[j][c] the cut before it.
+  const best: number[][] = [];
+  const from: number[][] = [];
+  for (let j = 0; j < wanted; j += 1) {
+    best.push(new Array<number>(candidates.length).fill(-Infinity));
+    from.push(new Array<number>(candidates.length).fill(-1));
+    candidates.forEach((cut, c) => {
+      if (j === 0) {
+        if (cut.at >= floor) best[0]![c] = cut.score - unevenness(cut.at);
+        return;
+      }
+      for (let p = 0; p < c; p += 1) {
+        const size = cut.at - candidates[p]!.at;
+        if (size < floor || best[j - 1]![p] === -Infinity) continue;
+        const value = best[j - 1]![p]! + cut.score - unevenness(size);
+        if (value > best[j]![c]!) {
+          best[j]![c] = value;
+          from[j]![c] = p;
+        }
+      }
+    });
+  }
+
+  let last = -1;
+  let top = -Infinity;
+  candidates.forEach((cut, c) => {
+    const rest = total - cut.at;
+    const value = best[wanted - 1]![c]!;
+    if (rest < floor || value === -Infinity) return;
+    if (value - unevenness(rest) > top) {
+      top = value - unevenness(rest);
+      last = c;
+    }
+  });
+  if (last === -1) return [];
 
   const accepted: number[] = [];
-  for (const candidate of scored) {
-    if (accepted.length === wanted) break;
-    if (respectsFloor(accepted, candidate.at, ordered.length, floor)) {
-      accepted.push(candidate.at);
-      accepted.sort((a, b) => a - b);
-    }
+  for (let j = wanted - 1, c = last; j >= 0 && c !== -1; j -= 1) {
+    accepted.unshift(candidates[c]!.at);
+    c = from[j]![c]!;
   }
-
   return accepted.length === wanted ? accepted : [];
-}
-
-function respectsFloor(
-  accepted: number[],
-  candidate: number,
-  total: number,
-  floor: number,
-): boolean {
-  const bounds = [0, ...accepted, total].sort((a, b) => a - b);
-  for (let i = 0; i < bounds.length - 1; i += 1) {
-    if (candidate > bounds[i] && candidate < bounds[i + 1]) {
-      return candidate - bounds[i] >= floor && bounds[i + 1] - candidate >= floor;
-    }
-  }
-  return false;
 }
 
 function sliceAt(ordered: PhotoAsset[], breakpoints: number[]): PhotoAsset[][] {
@@ -502,15 +559,54 @@ function topUpScore(photo: PhotoAsset, picked: PhotoAsset[]): number {
 }
 
 /** The opener slot is landscape, so a strong landscape photo wins ties. */
-function pickHero(selected: PhotoAsset[]): PhotoAsset | undefined {
+/**
+ * The photograph a chapter opens on.
+ *
+ * The album knows nothing about what is in a photograph beyond how sharp and
+ * well exposed it is, so this picks on that, and the writer — which sees
+ * every photograph of the chapter — may name a better one when the chapter is
+ * written (`StoryDraft.opener`). What this can make sure of is what it must
+ * never pick: the cover, which the title page prints on the page before the
+ * first opener; and the previous chapter's opener or a near copy of it —
+ * the same scene shot twice either side of a chapter break opens two chapters
+ * on one picture.
+ */
+export function pickHero(
+  selected: readonly PhotoAsset[],
+  options: { avoid?: ReadonlySet<string>; previous?: PhotoAsset } = {},
+): PhotoAsset | undefined {
   if (selected.length === 0) return undefined;
-  return selected.reduce((winner, photo) => {
-    const bonus = photo.orientation === "landscape" ? 0.08 : 0;
-    const winnerBonus = winner.orientation === "landscape" ? 0.08 : 0;
-    return photo.qualityScore + bonus > winner.qualityScore + winnerBonus
-      ? photo
-      : winner;
-  });
+  const allowed = selected.filter(
+    (photo) =>
+      !options.avoid?.has(photo.id) &&
+      !(options.previous && (photo.id === options.previous.id || nearCopy(photo, options.previous))),
+  );
+  // A chapter of nothing but the cover and its near copies still needs an opener.
+  const pool = allowed.length > 0 ? allowed : selected;
+  return pool.reduce((winner, photo) => (heroScore(photo) > heroScore(winner) ? photo : winner));
+}
+
+function heroScore(photo: PhotoAsset): number {
+  return photo.qualityScore + (photo.orientation === "landscape" ? 0.08 : 0);
+}
+
+function nearCopy(a: PhotoAsset, b: PhotoAsset): boolean {
+  return Boolean(a.dHash && b.dHash) && hammingHex(a.dHash, b.dHash) <= REDUNDANT_BITS;
+}
+
+/**
+ * The cover a book starts with before anybody chooses one: the best
+ * photograph of the album that opens no chapter, so the title page and the
+ * first chapter's opener are two different pictures.
+ */
+export function pickCover(photos: readonly PhotoAsset[], chapters: readonly Chapter[]): string | null {
+  const heroes = new Set(chapters.map((chapter) => chapter.heroPhotoId).filter(Boolean));
+  const inBook = new Set(chapters.flatMap((chapter) => chapter.photoIds));
+  const candidates = selectablePhotos([...photos]).filter(
+    (photo) => inBook.has(photo.id) && !heroes.has(photo.id),
+  );
+  if (candidates.length === 0) return chapters[0]?.heroPhotoId ?? null;
+  return candidates.reduce((winner, photo) => (heroScore(photo) > heroScore(winner) ? photo : winner)).id;
 }
 
 /* ---------------------------------- geometry --------------------------------- */

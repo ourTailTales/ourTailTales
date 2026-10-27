@@ -31,6 +31,9 @@ export const maxDuration = 60;
  */
 const BUDGET_MS = 45_000;
 
+/** Left for the three cleanup jobs after the reconcile, which runs first. */
+const RESERVED_FOR_CLEANUP_MS = 12_000;
+
 type JobOutcome = {
   job: string;
   status: "ok" | "failed" | "skipped";
@@ -41,8 +44,12 @@ type JobOutcome = {
 };
 
 /**
- * Ordered cheapest and most customer-visible first, so the jobs most likely to
- * matter are the ones that always get their turn.
+ * Ordered so the jobs that rescue paying customers always get their turn, and
+ * always run before anything that deletes files. The reconcile recovers
+ * payments whose webhook never arrived; it used to run after the cleanup,
+ * which could already have deleted the print files of the very order it was
+ * about to rescue. It is given most of the budget, and its own deadline,
+ * because it is the one job whose length grows with the number of orders.
  *
  * The two Video Memory jobs are gated on the feature flag first
  * (`VIDEO_MEMORIES_ENABLED`, see `lib/video-memory/flag`) and then on their
@@ -50,13 +57,17 @@ type JobOutcome = {
  */
 const JOBS: {
   name: string;
-  run: () => Promise<Record<string, unknown>>;
+  /** `deadline` is epoch ms; a job that can stop part way should stop by then. */
+  run: (deadline: number) => Promise<Record<string, unknown>>;
   enabled?: () => boolean;
   disabledReason?: string;
 }[] = [
+  {
+    name: "reconcile-lulu",
+    run: (deadline) => reconcileLulu({ deadline: deadline - RESERVED_FOR_CLEANUP_MS }),
+  },
   { name: "expire-drafts", run: expireDrafts },
   { name: "cleanup-assets", run: cleanupAssets },
-  { name: "reconcile-lulu", run: reconcileLulu },
   { name: "reap-uploads", run: reapAbandonedUploads },
   {
     name: "process-videos",
@@ -103,7 +114,7 @@ export async function GET(request: Request): Promise<Response> {
 
       const jobStartedAt = Date.now();
       try {
-        const result = await job.run();
+        const result = await job.run(startedAt + BUDGET_MS);
         outcomes.push({
           job: job.name,
           status: "ok",

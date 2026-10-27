@@ -2,8 +2,14 @@ import { secretsMatch } from "@/lib/drafts/token";
 import { draftPdfPath } from "@/lib/drafts/storage";
 import { PREVIEW_BUCKET, supabaseAdmin, supabaseConfigured } from "@/lib/supabase/server";
 
-/** How long a preview link stays good for once minted. */
-const SIGNED_URL_TTL_SECONDS = 600;
+/**
+ * How long a preview link stays good for once minted.
+ *
+ * An hour. The page shows the PDF in a frame and the viewer fetches it in
+ * pieces as the reader scrolls, so ten minutes cut a long book off part way
+ * through, and a Download pressed after a long read failed.
+ */
+const SIGNED_URL_TTL_SECONDS = 60 * 60;
 
 export type DraftPreview = {
   draftId: string;

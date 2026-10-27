@@ -183,8 +183,8 @@ export function ClaimForm({
     }
   };
 
-  const inputClass =
-    "mt-1 min-h-11 w-full rounded-xl border border-page-line px-3 text-base text-page-ink outline-none focus:border-periwinkle disabled:opacity-60";
+  // The shared scrapbook field: white, a 3:1 outline, a rose focus ring.
+  const inputClass = "ott-field";
 
   return (
     <>
@@ -196,7 +196,7 @@ export function ClaimForm({
         }}
       >
         <div>
-          <label htmlFor="claimEmail" className="block text-sm font-medium text-page-ink">
+          <label htmlFor="claimEmail" className="block text-sm font-semibold text-ink">
             Email
           </label>
           <input
@@ -216,7 +216,7 @@ export function ClaimForm({
 
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="claimPassword" className="block text-sm font-medium text-page-ink">
+            <label htmlFor="claimPassword" className="block text-sm font-semibold text-ink">
               {mode === "signUp" ? "Choose a password" : "Password"}
             </label>
             {mode === "signIn" ? (
@@ -224,7 +224,7 @@ export function ClaimForm({
                 type="button"
                 onClick={() => void sendResetLink()}
                 disabled={working}
-                className="text-xs text-periwinkle underline underline-offset-4 hover:text-periwinkle-deep disabled:opacity-60"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-rose underline underline-offset-4 hover:text-rose-deep disabled:opacity-60"
               >
                 Forgot password?
               </button>
@@ -241,18 +241,18 @@ export function ClaimForm({
             className={inputClass}
           />
           {mode === "signUp" ? (
-            <p className="mt-1.5 text-xs text-page-ink-faint">{PASSWORD_HINT}</p>
+            <p className="mt-1.5 text-sm text-ink-faint">{PASSWORD_HINT}</p>
           ) : null}
         </div>
 
         {resetSent ? (
-          <p role="status" className="text-sm leading-6 text-page-ink-soft">
+          <p role="status" className="text-sm leading-6 text-ink-soft">
             Check your email for a link to pick a new password.
           </p>
         ) : message ? (
           <p
             role={isError ? "alert" : "status"}
-            className={`text-sm leading-6 ${isError ? "text-red-600" : "text-page-ink-soft"}`}
+            className={`text-sm leading-6 ${isError ? "font-medium text-pink-deep" : "text-ink-soft"}`}
           >
             {message}{" "}
             {showForgotPassword ? (
@@ -260,7 +260,7 @@ export function ClaimForm({
                 type="button"
                 onClick={() => void sendResetLink()}
                 disabled={working}
-                className="underline underline-offset-4 hover:text-red-700 disabled:opacity-60"
+                className="underline underline-offset-4 hover:text-rose-deep disabled:opacity-60"
               >
                 Forgot your password?
               </button>
@@ -271,7 +271,7 @@ export function ClaimForm({
         <button
           type="submit"
           disabled={working}
-          className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-periwinkle px-6 text-base font-semibold text-white shadow-lift hover:bg-periwinkle-deep disabled:cursor-not-allowed disabled:opacity-60"
+          className="ott-btn w-full"
         >
           {working ? "One moment…" : mode === "signUp" ? "Open my book" : "Sign in"}
         </button>
@@ -281,7 +281,7 @@ export function ClaimForm({
         type="button"
         onClick={() => switchMode(mode === "signUp" ? "signIn" : "signUp")}
         disabled={working}
-        className="mt-4 text-sm text-periwinkle underline underline-offset-4 hover:text-periwinkle-deep disabled:opacity-60"
+        className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-rose underline underline-offset-4 hover:text-rose-deep disabled:opacity-60"
       >
         {mode === "signUp" ? "I already have an account" : "I need to make an account"}
       </button>

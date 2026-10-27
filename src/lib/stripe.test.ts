@@ -15,6 +15,7 @@ afterEach(() => {
   delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   delete process.env.LULU_ENV;
   delete process.env.STRIPE_SECRET_KEY;
+  delete process.env.ALLOW_TEST_PAYMENTS_TO_PRINT;
   vi.restoreAllMocks();
 });
 
@@ -96,7 +97,9 @@ describe("isLiveKey", () => {
   it("recognises both key types", () => {
     expect(isLiveKey("sk_live_x")).toBe(true);
     expect(isLiveKey("pk_live_x")).toBe(true);
+    expect(isLiveKey("rk_live_x")).toBe(true);
     expect(isLiveKey("sk_test_x")).toBe(false);
+    expect(isLiveKey("rk_test_x")).toBe(false);
     expect(isLiveKey("pk_test_x")).toBe(false);
   });
 });
@@ -120,6 +123,22 @@ describe("fulfilmentModeMismatch", () => {
   it("is quiet in test mode, where a sandbox printer is the point", () => {
     process.env.LULU_ENV = "sandbox";
     expect(fulfilmentModeMismatch(TEST_SECRET)).toBe(false);
+  });
+
+  it("flags test payments pointed at the production printer", () => {
+    process.env.LULU_ENV = "production";
+    expect(fulfilmentModeMismatch(TEST_SECRET)).toBe(true);
+  });
+
+  it("lets a deliberate end-to-end test print on test keys", () => {
+    process.env.LULU_ENV = "production";
+    process.env.ALLOW_TEST_PAYMENTS_TO_PRINT = "true";
+    expect(fulfilmentModeMismatch(TEST_SECRET)).toBe(false);
+  });
+
+  it("treats a restricted live key as live", () => {
+    process.env.LULU_ENV = "sandbox";
+    expect(fulfilmentModeMismatch("rk_live_abc")).toBe(true);
   });
 
   it("reads STRIPE_SECRET_KEY when no key is passed", () => {

@@ -1,0 +1,386 @@
+/*
+ * The warm paper look of the book-making flow: cream paper, blush, peach,
+ * sage and lilac, rounded "sticker" buttons.
+ *
+ * Every colour is one of the site's global tokens (`globals.css`), given a
+ * short local name so the flow's components read clearly. Nothing is defined
+ * here, so when the brand palette changes this flow changes with it instead
+ * of drifting into a palette of its own.
+ */
+.warm {
+  --ott-cream: var(--color-cream);
+  --ott-paper: var(--color-card);
+  --ott-blush: var(--color-blush);
+  --ott-blush-wash: var(--color-blush-wash);
+  --ott-peach: var(--color-peach);
+  --ott-sage: var(--color-sage);
+  --ott-sage-wash: var(--color-sage-wash);
+  --ott-lilac: var(--color-lilac);
+  --ott-lilac-wash: var(--color-lilac-wash);
+  --ott-butter: var(--color-butter);
+  --ott-rose: var(--color-rose);
+  --ott-rose-deep: var(--color-rose-deep);
+  --ott-ink: var(--color-page-ink);
+  --ott-ink-soft: var(--color-page-ink-soft);
+  --ott-line: var(--color-page-line);
+}
+
+/* A sticker: soft white rim, a little lift, pressed down on tap. */
+.sticker {
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 0.9),
+    0 6px 16px -6px rgb(138 52 73 / 0.45);
+  transition:
+    transform 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+.sticker:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* A thumbnail arriving in the mosaic. */
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-6deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop {
+  animation: pop 420ms cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+
+/* A photograph flying in from the album and settling onto its pile. */
+@keyframes settle {
+  0% {
+    opacity: 0;
+    transform: translate(var(--from-x, 0), var(--from-y, -60px)) rotate(var(--from-r, 12deg)) scale(1.25);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(var(--to-r, 0deg)) scale(1);
+  }
+}
+.settle {
+  animation: settle 900ms cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+/* The chapter's opening line arriving under its pile. */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.slideIn {
+  animation: slideIn 600ms ease-out both;
+}
+
+/* The gentle bob of a pile still being written. */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.breathe {
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+/* The hardcover, rising into view and turning a little towards the reader. */
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translateY(40px) rotateY(-32deg) rotateX(8deg) scale(0.86);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotateY(-14deg) rotateX(4deg) scale(1);
+  }
+}
+.rise {
+  animation: rise 1100ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+
+/* One petal of the burst: out from the book, then drifting down. */
+@keyframes petal {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(1);
+  }
+}
+.petal {
+  animation: petal var(--dur, 2.6s) cubic-bezier(0.15, 0.7, 0.4, 1) var(--delay, 0s) both;
+}
+
+/* The book opening onto its first spread. */
+@keyframes openSpread {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) rotateY(-24deg) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.openSpread {
+  animation: openSpread 900ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* The buy sheet sliding up under the book. */
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.sheetUp {
+  animation: sheetUp 700ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* Status lines swapping without a jolt. */
+@keyframes fadeSwap {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fadeSwap {
+  animation: fadeSwap 500ms ease-out both;
+}
+
+/*
+ * The global reduced-motion rule shortens every animation to nothing, which
+ * would still flash the end state of a burst. Here the decorative pieces are
+ * simply not there, and everything else arrives already in place.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .petal {
+    display: none;
+  }
+  .pop,
+  .settle,
+  .slideIn,
+  .breathe,
+  .rise,
+  .openSpread,
+  .sheetUp,
+  .fadeSwap {
+    animation: none;
+  }
+  .rise {
+    transform: rotateY(-14deg) rotateX(4deg);
+  }
+}
+
+/* The hardcover: board, spine shading and the block of pages behind it. */
+.hardcover {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateY(-14deg) rotateX(4deg);
+  border-radius: 4px 10px 10px 4px;
+  box-shadow:
+    1px 1px 0 rgb(255 255 255 / 0.6) inset,
+    22px 28px 50px -18px rgb(90 40 55 / 0.45),
+    6px 8px 14px -6px rgb(90 40 55 / 0.3);
+}
+.hardcover::before {
+  /* The spine edge: a darker band where the board wraps round. */
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 7%;
+  border-radius: 4px 0 0 4px;
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / 0.28),
+    rgb(0 0 0 / 0.08) 45%,
+    rgb(255 255 255 / 0.18) 60%,
+    rgb(0 0 0 / 0) 100%
+  );
+  z-index: 2;
+  pointer-events: none;
+}
+.hardcover::after {
+  /* The pages, seen past the fore-edge of the board. */
+  content: "";
+  position: absolute;
+  top: 2.5%;
+  bottom: 2.5%;
+  right: -3.2%;
+  width: 3.6%;
+  border-radius: 0 3px 3px 0;
+  background: repeating-linear-gradient(
+    to right,
+    #fbf7f0 0,
+    #fbf7f0 1px,
+    #e9e1d6 1px,
+    #e9e1d6 2px
+  );
+  transform: translateZ(-6px);
+  box-shadow: 4px 6px 10px -4px rgb(90 40 55 / 0.3);
+}
+.gloss {
+  /* Cloth sheen across the board. */
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0.22) 0%,
+    rgb(255 255 255 / 0) 38%,
+    rgb(255 255 255 / 0) 70%,
+    rgb(255 255 255 / 0.12) 100%
+  );
+  pointer-events: none;
+  z-index: 3;
+}
+
+/*
+ * The book being made (`AssemblingBook`).
+ *
+ * A written chapter arrives as a page turned over onto the left of the
+ * spread, its facing page settling in under it; the cover settles onto the
+ * table. Transform and opacity only, on at most two small pages at a time,
+ * so a mid-range phone keeps them on the compositor.
+ */
+@keyframes pageFlip {
+  0% {
+    opacity: 0;
+    transform: rotateY(-150deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: rotateY(0deg);
+  }
+}
+.pageFlip {
+  transform-origin: right center;
+  backface-visibility: hidden;
+  animation: pageFlip 650ms cubic-bezier(0.3, 0.7, 0.25, 1) both;
+}
+
+@keyframes pageSettle {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pageSettle {
+  animation: pageSettle 450ms ease-out 150ms both;
+}
+
+@keyframes coverIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) rotate(-3deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-1.5deg);
+  }
+}
+.coverIn {
+  transform: rotate(-1.5deg);
+  animation: coverIn 900ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+
+/* A step ticking off: the check pops in. */
+@keyframes tick {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+.tick {
+  animation: tick 420ms cubic-bezier(0.2, 0.8, 0.3, 1.3) both;
+}
+
+/* The step being worked on: a soft glow, not a spinner. */
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(184 63 98 / 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(184 63 98 / 0);
+  }
+}
+.glow {
+  animation: glow 1.8s ease-in-out infinite;
+}
+
+/* The blank cover while the pet is being looked at. */
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+.shimmer {
+  background-image: linear-gradient(
+    100deg,
+    rgb(255 255 255 / 0) 30%,
+    rgb(255 255 255 / 0.75) 50%,
+    rgb(255 255 255 / 0) 70%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pageFlip,
+  .pageSettle,
+  .coverIn,
+  .tick,
+  .glow,
+  .shimmer {
+    animation: none;
+  }
+}

@@ -1,15 +1,47 @@
+import type { SceneId, ThemeId } from "@/types/theme";
 import type { PetProfile } from "@/types/story";
+
+/**
+ * What kind of place a label names, as the geocoder classed it: from a city
+ * down to a hamlet, or only a county, state or country when no settlement was
+ * named. Lets the book say "near" a hamlet and "in" a city.
+ */
+export type PlaceKind =
+  | "city"
+  | "town"
+  | "village"
+  | "hamlet"
+  | "municipality"
+  | "county"
+  | "state"
+  | "country";
 
 export type PlaceLabel = {
   city?: string;
   region?: string;
   country?: string;
+  /** Absent from labels made before the geocoder reported it. */
+  kind?: PlaceKind;
+  /**
+   * Roughly where it is (the middle of the photographs it names), so a page
+   * can say which of a chapter's places its own photographs were taken in.
+   * Absent from labels made before it was kept.
+   */
+  lat?: number;
+  lng?: number;
 };
 
 export type AiStatus = "idle" | "pending" | "done" | "error";
 
 export type Chapter = {
   id: string;
+  /**
+   * Where this chapter mostly happened, from the model's look at its photos
+   * (or the place names when it gave none). Drives the chapter's ornaments
+   * and place badge. `sceneOverride` is the owner's choice and wins.
+   */
+  scene?: SceneId;
+  sceneOverride?: SceneId;
   /** Zero-based position in the book. */
   index: number;
   /** Selected photos, in placement order. */
@@ -59,6 +91,19 @@ export type Chapter = {
    * than throwing it away.
    */
   pagePlan?: PlannedPage[];
+  /**
+   * The owner's own changes to each photo page — words moved, a sticker
+   * added, a photograph cropped — by page, beside `pageLayouts` and
+   * `pageNotes` and for the same reason: pages are rebuilt from chapters on
+   * every edit (see `lib/book/design/overrides`).
+   */
+  pageEdits?: (PageEdits | null)[];
+  /** The same, for the chapter's opening page. */
+  openerEdits?: PageEdits;
+  /** What the writer said this chapter is about ("snow", "a second dog"), so no other chapter takes the same angle. */
+  angle?: string;
+  /** The writer saw another animal with the pet in several of this chapter's pictures. */
+  otherAnimal?: boolean;
 };
 
 /**
@@ -101,7 +146,19 @@ export type PlannedPage = {
    * losing that coin toss is the one case where it matters which.
    */
   spotlight?: boolean;
+  /**
+   * Lines written about single photographs on the page, each anchored to the
+   * photograph it is about — on a page of two, the second one's sentence.
+   *
+   * A layout that gives each photograph its own words prints a line beside
+   * the photograph it names, wherever the layout puts it, and nowhere else:
+   * a line whose photograph has left the page simply goes with it.
+   */
+  notes?: PhotoNote[];
 };
+
+/** A line written about one photograph, by id. */
+export type PhotoNote = { photo: string; text: string };
 
 /**
  * The photo-page layouts every design offers (see `lib/book/layouts`).
@@ -168,38 +225,48 @@ export type BookPage = {
   /** Which of its chapter's photo pages this is, from 0 — photo pages only. */
   chapterPageIndex?: number;
   /**
-   * The owner's words for this page, one per note slot in its layout, carried
-   * over from the chapter so a design never has to go looking for them. Null
-   * where they wrote nothing and the page falls back to its caption.
+   * The words for each note slot in this page's layout, carried over from the
+   * chapter so a design never has to go looking for them: the owner's own
+   * where they wrote some, otherwise the line written for the photograph in
+   * that slot when the chapter was written (`PlannedPage.notes`). Null where
+   * there is neither, and the slot falls back to the caption or its date.
+   * `aiNotes` marks which entries are written-for-you rather than the owner's.
    */
   notes?: (string | null)[];
+  /** True at each slot of `notes` that holds a written-for-you line, not the owner's words. */
+  aiNotes?: boolean[];
   /** The line the book wrote about this page, under anything the owner wrote. */
   caption?: string;
 };
 
-/** Free position on the front cover, as a percentage of width/height (0–100), anchored at its center. */
-export type CoverPosition = { x: number; y: number };
-
 /**
- * The front cover's composition.
- *
- * The first four are built on the owner's photograph; `keepsake` and
- * `monogram` carry none at all — a plain, engraved-looking cover in the
- * book's own colors, which is what a great many memorial books actually are.
+ * The front cover's composition (`lib/book/coverLayouts`). The style picks
+ * the composition; the book's theme dresses it — its paper, type, flowers
+ * and frames — so every style is drawn in every theme by the design engine
+ * (`lib/book/design/covers`).
  */
 export type CoverLayoutId =
   | "classic"
-  | "minimal"
-  | "editorial"
+  | "snapshot"
+  | "full-photo"
+  | "collage"
   | "portrait"
-  | "keepsake"
   | "monogram";
 
-/** Which typeface renders the pet's name on the front cover. */
-export type CoverFontId = "cover" | "display" | "playfair" | "caveat" | "sans";
+/**
+ * Styles a book saved before the covers were redesigned may still name.
+ * Read as today's styles (`coverStyleOf`): never drawn as they were.
+ */
+export type LegacyCoverLayoutId = "minimal" | "editorial" | "keepsake";
 
-/** Where the pet's name sits on the front cover — a 3×3 grid, like a caption anchor. */
-export type CoverNameAnchor =
+/** How the pet's name is lettered on the cover: in the theme's script, or in its display face. */
+export type CoverLettering = "script" | "display";
+
+/** The old cover editor's name fonts. Only read, to bring an old book's choice across (`migrateCoverMeta`). */
+export type LegacyCoverFontId = "cover" | "display" | "playfair" | "caveat" | "sans";
+
+/** Where the old cover editor put the name: a 3×3 grid. Only read, as above. */
+export type LegacyCoverNameAnchor =
   | "top-left"
   | "top-center"
   | "top-right"
@@ -258,17 +325,43 @@ export type BookMeta = {
    * holders to switch to.
    */
   designId?: DesignId;
-  /** Optional — falls back to DEFAULT_COVER_LAYOUT (see lib/book/coverLayouts). */
-  coverLayoutId?: CoverLayoutId;
-  /** Optional — falls back to DEFAULT_COVER_FONT. */
-  coverFontId?: CoverFontId;
-  /** Optional — falls back to that layout's default anchor. */
-  coverNameAnchor?: CoverNameAnchor;
-  /** Cover name font size in rem units — defaults to DEFAULT_COVER_NAME_SIZE. */
+  /**
+   * The book's look. Pinned once, as the cover is first shown: the owner's
+   * pick if they had made one, otherwise the book's own (`themePick`). From
+   * then on only the owner changes it. Unset only before that moment, and in
+   * books saved before looks were pinned, which work it out from the pet's
+   * vibe and the chapters' scenes (see `lib/book/design/theme`).
+   */
+  themeId?: ThemeId;
+  /**
+   * The look the book chose for itself when it was pinned, and why — kept
+   * after the owner chooses another, so the picker can still say which one
+   * the book suggested. `themeId` equal to its `id` means the book's own pick
+   * is the one in force.
+   */
+  themePick?: { id: ThemeId; reason: string };
+  /**
+   * A look the chapters offered once the book was written, which the owner
+   * said no to. Never offered again (`themeOffer`).
+   */
+  themeDeclined?: ThemeId;
+  /**
+   * The cover's style. Optional — falls back to DEFAULT_COVER_LAYOUT. Older
+   * books may hold a retired style here; read it with `coverStyleOf`.
+   */
+  coverLayoutId?: CoverLayoutId | LegacyCoverLayoutId;
+  /** The theme's script or display face for the name on the cover; unset, the style's own choice. */
+  coverLettering?: CoverLettering;
+  /**
+   * The old cover editor's settings: its font, the name's place on a 3×3
+   * grid, its size, bold and underline. The covers are now designed by the
+   * theme and the name is moved and restyled on the cover itself, so these
+   * are only read to bring an old book across (`migrateCoverMeta`).
+   */
+  coverFontId?: LegacyCoverFontId;
+  coverNameAnchor?: LegacyCoverNameAnchor;
   coverNameSize?: number;
-  /** Whether the cover name is bold — defaults to true. */
   coverNameBold?: boolean;
-  /** Whether the cover name is underlined — defaults to false. */
   coverNameUnderline?: boolean;
   /**
    * What the pet looks like and the palettes proposed for their book, from
@@ -276,8 +369,91 @@ export type BookMeta = {
    */
   petProfile?: PetProfile;
   /**
+   * A line for the closing page, written with the book's last chapter, about
+   * this animal and in the book's own tense. Absent until then, and for books
+   * written before it existed; the closing page then prints its standing line.
+   */
+  closingLine?: string;
+  /**
    * Which of `petProfile.palettes` the book uses: 0 by default, -1 for the
    * classic ourTailTales colors.
    */
   paletteIndex?: number;
+  /**
+   * The photograph on the closing page, when the owner chose one. Unset (or
+   * no longer in the book), it is the last photograph of the last chapter.
+   */
+  closingPhotoId?: string | null;
+  /**
+   * The owner's changes to the pages that belong to the whole book rather
+   * than to a chapter: the title page, the closing page, the imprint, and
+   * the front and back of the cover (see `lib/book/design/overrides`).
+   */
+  pageEdits?: Partial<Record<BookPageKey, PageEdits>>;
+};
+
+/* ------------------------------ the owner's edits ------------------------------ */
+
+/** The pages whose edits live on the book rather than on a chapter. */
+export type BookPageKey = "title" | "closing" | "imprint" | "cover" | "back";
+
+/**
+ * What the owner changed about one element of a page — a block of words, a
+ * photograph, an ornament — relative to where the design put it.
+ *
+ * Everything is a change *to* the design, never a copy of it: the page is
+ * still drawn by its theme every time, and these are applied on top, the
+ * same way on screen and in print. Positions are in the page's own 0..1
+ * space, and the element is found again by its id
+ * (`lib/book/design/overrides`).
+ */
+export type ElementEdit = {
+  /** Moved by, as a share of the page. */
+  dx?: number;
+  dy?: number;
+  /** Grown or shrunk by: 1 is the design's own size. */
+  scale?: number;
+  /** Turned by, degrees clockwise. */
+  rotate?: number;
+  /** Taken off the page. */
+  hidden?: boolean;
+  /** Words: what each paragraph of the block says instead; null keeps the design's. */
+  text?: (string | null)[];
+  /** Words: the face they are set in (a `FaceId`). */
+  font?: string;
+  /** Words: their colour, `#rrggbb`. */
+  color?: string;
+  align?: "left" | "center" | "right";
+  /** A photograph: the point kept in the middle of its frame, 0..1 across and down the picture. */
+  focus?: { x: number; y: number };
+  /** A photograph: how far it is zoomed into its frame, 1 to 4. */
+  zoom?: number;
+  /** The photograph a crop was made for: another photograph in the frame starts uncropped. */
+  photoId?: string;
+};
+
+/** A sticker or ornament from the theme's kit that the owner put on a page. */
+export type AddedOrnament = {
+  id: string;
+  art: string;
+  cx: number;
+  cy: number;
+  /** Width, as a share of the page. */
+  size: number;
+  rotation: number;
+  flip?: boolean;
+  /** Drawn with the white die-cut edge. */
+  sticker?: boolean;
+};
+
+/** Everything the owner changed on one page. */
+export type PageEdits = {
+  /**
+   * The theme the changes were made in. Positions, sizes, faces and colours
+   * belong to one theme's composition, so in another theme only the words
+   * are kept.
+   */
+  theme?: ThemeId;
+  elements?: Record<string, ElementEdit>;
+  added?: AddedOrnament[];
 };

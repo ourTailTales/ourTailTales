@@ -25,11 +25,6 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const limited = await enforceRateLimit(request, LIMITS.profile);
     if (limited) return limited;
-    // Everybody together, so a pool of addresses cannot run the bill up.
-    const ceiling = await enforceRateLimit(request, LIMITS.profileDaily, GLOBAL_SUBJECT, {
-      failClosed: true,
-    });
-    if (ceiling) return ceiling;
 
     const parsed = requestSchema.safeParse(await request.json());
     if (!parsed.success) {
@@ -37,6 +32,16 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const provider = await resolveStoryProvider();
+    // Everybody together, so a pool of addresses cannot run the bill up.
+    // Counted only for a request that is about to reach the model. It used
+    // to be counted first, so a script posting empty bodies, which never cost
+    // a model call, could use up the whole day's ceiling for nothing and
+    // turn every real customer away until midnight UTC.
+    const ceiling = await enforceRateLimit(request, LIMITS.profileDaily, GLOBAL_SUBJECT, {
+      failClosed: true,
+    });
+    if (ceiling) return ceiling;
+
     const profile = await provider.generateProfile(parsed.data, request.signal, {
       onUsage: (usage) => void recordAiUsage(request, usage),
     });

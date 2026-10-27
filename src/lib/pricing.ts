@@ -301,20 +301,81 @@ export function bookPrice(chapterCount: number): number {
   return round2(BASE_PRICE + extra);
 }
 
-/** What the clean PDF costs, as a fraction of the hardcover price for the same book. */
-export const DIGITAL_PRICE_RATE = 0.3;
+/**
+ * What the clean, unwatermarked PDF costs: one flat price, whatever the
+ * book's length.
+ *
+ * It used to be 30% of the hardcover of the same book, so a fifty-chapter
+ * archive was not sold as a file for the same few dollars as a five-chapter
+ * keepsake. The owner chose a flat price instead: a file costs us the same
+ * to deliver at any length, one number is a price people decide on rather
+ * than work out, and the length a customer wants is already paid for where
+ * it costs us something — in the hardcover's bands.
+ */
+export const DIGITAL_PRICE = 14.99;
 
 /**
- * The clean, unwatermarked PDF's price for a book this size — 30% of what
- * the hardcover of the same book costs, so a fifty-chapter archive is not
- * sold as a file for the same few dollars as a five-chapter keepsake.
+ * The clean PDF's price for a book this size — `DIGITAL_PRICE`, whatever
+ * the size.
  *
+ * The chapter count is still taken, and ignored, so every caller (the
+ * checkout route, the book page, the studio) keeps working unchanged and a
+ * return to a length-based price is a change here and nowhere else.
  * Authoritative here rather than in the checkout route, so no
- * browser-supplied amount is ever charged; the route derives it the same
- * way, from the draft's own stored chapter count.
+ * browser-supplied amount is ever charged.
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the signature callers already use
 export function digitalPriceFor(chapterCount: number): number {
-  return round2(bookPrice(chapterCount) * DIGITAL_PRICE_RATE);
+  return DIGITAL_PRICE;
+}
+
+/* ------------------------------ length add-on ------------------------------ */
+
+export type LengthUpgrade = {
+  /** The book's length with this upgrade. */
+  chapters: number;
+  /** What it adds to the hardcover price of the book as it is. */
+  extraPrice: number;
+  /** The hardcover price at the new length — `bookPrice(chapters)`. */
+  total: number;
+};
+
+/** The small steps offered first, in chapters added. */
+const UPGRADE_STEPS = [2, 4] as const;
+
+/**
+ * The longer books a customer can switch to at checkout, shortest first.
+ *
+ * Two small steps — two chapters more, four chapters more — and then the
+ * longest book the album can fill, offered as its own explicit choice
+ * rather than reached by accident (the ambush `DEFAULT_CHAPTER_CAP`
+ * describes). Every step is held to `maxChapters`, the most this album
+ * supports (`maxSupportedChapters`), and to `MAX_CHAPTERS`, so nothing is
+ * offered that the photographs cannot fill or the printer will not bind; an
+ * album with room for only one more chapter is offered that one.
+ *
+ * Priced with `bookPrice`, so each step is charged at the same progressive
+ * bands as a book chosen that long from the start — never a rate of its
+ * own. These are hardcover prices for one copy; the PDF is flat
+ * (`DIGITAL_PRICE`) and does not change with length, and further copies are
+ * `copiesTotal(total, quantity)`.
+ */
+export function lengthUpgrades(currentChapters: number, maxChapters: number): LengthUpgrade[] {
+  const current = clamp(Math.floor(currentChapters), BASE_CHAPTERS, MAX_CHAPTERS);
+  const ceiling = Math.min(Math.floor(maxChapters), MAX_CHAPTERS);
+  if (!Number.isFinite(current) || !Number.isFinite(ceiling) || ceiling <= current) return [];
+
+  const lengths = new Set<number>();
+  for (const step of UPGRADE_STEPS) lengths.add(Math.min(current + step, ceiling));
+  lengths.add(ceiling);
+
+  const base = bookPrice(current);
+  return [...lengths]
+    .sort((a, b) => a - b)
+    .map((chapters) => {
+      const total = bookPrice(chapters);
+      return { chapters, extraPrice: round2(total - base), total };
+    });
 }
 
 /* --------------------------------- copies --------------------------------- */

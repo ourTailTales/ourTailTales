@@ -10,14 +10,21 @@ import { stripeClient, toMinorUnits } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
- * Checkout for the clean PDF — 30% of the hardcover price for this book's
- * chapter count.
+ * Checkout for the clean PDF — one flat price (`DIGITAL_PRICE`), whatever
+ * the book's length.
  *
- * The amount comes from `pricing.ts` and the draft's own stored chapter
- * count, never from the request: the browser says which book, not what it
- * costs. Nothing is granted here either — the webhook is still the only
- * thing that records a payment.
+ * The amount comes from `pricing.ts` (`digitalPriceFor`, which still takes
+ * the draft's own stored chapter count so a length-based price would be a
+ * change there and nowhere else), never from the request: the browser says
+ * which book, not what it costs. Nothing is granted here either — the
+ * webhook is still the only thing that records a payment.
  */
+/** How long a PDF checkout can be paid for. Stripe allows 30 minutes to 24 hours. */
+const CHECKOUT_LIFETIME_MS = 23 * 60 * 60 * 1000;
+
+/** How long a draft is kept, at least, once its checkout has been opened. */
+const DRAFT_HOLD_DURING_CHECKOUT_MS = CHECKOUT_LIFETIME_MS + 2 * 60 * 60 * 1000;
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const draft = await resolveDraft(request);
@@ -85,6 +92,21 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ url: bookUrl(draft.id, secret) });
     }
 
+    // The checkout stays payable for up to a day. A draft due to expire
+    // sooner is kept at least that long, so the file cannot be swept away
+    // between the customer opening checkout and their payment landing. The
+    // sweep checks `expires_at`, so this is all it needs.
+    const keepUntil = new Date(Date.now() + DRAFT_HOLD_DURING_CHECKOUT_MS);
+    if (row.expires_at && new Date(row.expires_at) < keepUntil) {
+      const { error: holdError } = await supabaseAdmin()
+        .from("book_drafts")
+        .update({ expires_at: keepUntil.toISOString() })
+        .eq("id", draft.id)
+        .is("digital_purchased_at", null)
+        .lt("expires_at", keepUntil.toISOString());
+      if (holdError) throw new Error(holdError.message);
+    }
+
     const petName = (row.pet_name ?? "").trim();
     const posthogDistinctId = request.headers.get("x-posthog-distinct-id");
     const returnUrl = bookUrl(draft.id, secret);
@@ -97,6 +119,12 @@ export async function POST(request: Request): Promise<Response> {
     const createSession = (withTax: boolean) =>
       stripeClient().checkout.sessions.create({
         mode: "payment",
+        // Inside the hold placed on the draft above, so a session can never
+        // outlive the file it sells.
+        expires_at: Math.floor((Date.now() + CHECKOUT_LIFETIME_MS) / 1000),
+        // So the payment's own events can be told from a hardcover's: they
+        // carry no order, and are granted from the session instead.
+        payment_intent_data: { metadata: { kind: "digital", draftId: draft.id } },
         // Cards only, as for the hardcover. A method that settles days later
         // completes the session unpaid, and the PDF was then never released.
         payment_method_types: ["card"],
@@ -125,12 +153,17 @@ export async function POST(request: Request): Promise<Response> {
         metadata: {
           draftId: draft.id,
           draftSecret: secret,
-          // The length this price is for. The webhook releases the file only
-          // if the book on the draft is still no longer than this.
+          // The length this payment is for. The webhook releases the file
+          // only if the book on the draft is still no longer than this. The
+          // price no longer depends on it, but what was bought does: one
+          // book, at the length it had when it was paid for.
           chapterCount: String(row.chapter_count ?? BASE_CHAPTERS),
           ...(posthogDistinctId ? { posthogDistinctId } : {}),
         },
-        success_url: `${returnUrl}&purchased=true`,
+        // The session id comes back with the customer, so the book page can
+        // ask Stripe itself and release the PDF if the webhook is late or
+        // never comes.
+        success_url: `${returnUrl}&purchased=true&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: returnUrl,
       });
 

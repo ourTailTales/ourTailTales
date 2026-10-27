@@ -15,6 +15,7 @@ import {
 } from "@/lib/order/print-file-check";
 import { recordSalesTax } from "@/lib/order/tax";
 import { markNeedsReview, submitPaidOrderToLulu } from "@/lib/order/submit-print";
+import { paymentRefusal } from "@/lib/order/payment-refusal";
 import { stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
@@ -284,48 +285,4 @@ async function keepConfirmationOwed(orderId: string): Promise<void> {
   if (error) {
     console.error("[ourTailTales] Could not restore the hold reason", orderId, error);
   }
-}
-
-/**
- * Why this payment does not entitle the order to print, or null when it does.
- *
- * `forceAmount` skips the comparison of what was paid with what the order
- * costs, and only that.
- */
-function paymentRefusal(
-  intent: Stripe.PaymentIntent,
-  expected: number | null,
-  forceAmount: boolean,
-): string | null {
-  if (intent.status !== "succeeded") {
-    return `The payment is ${intent.status}, not succeeded. Nothing was sent to print.`;
-  }
-
-  const charge =
-    intent.latest_charge && typeof intent.latest_charge !== "string"
-      ? intent.latest_charge
-      : null;
-  if (!charge) {
-    return "The charge behind this payment could not be read, so a refund or dispute cannot be ruled out. Nothing was sent to print.";
-  }
-  // A full refund ends it. A part refund is how an overpayment is put right,
-  // which is exactly what the hold tells the operator to do, so it is counted
-  // in the amount check below rather than refused outright.
-  if (charge.refunded || charge.amount_refunded >= charge.amount) {
-    return `This payment has been refunded (${charge.amount_refunded} of ${charge.amount} cents). A refunded order is not printed.`;
-  }
-  const kept = intent.amount_received - charge.amount_refunded;
-  if (charge.disputed) {
-    return "This payment is disputed. A disputed order is not printed.";
-  }
-
-  if (!forceAmount) {
-    if (expected === null) {
-      return "This order has no locked shipping price, so what it should have cost is unknown. Settle the amount by hand, then retry with ?force=amount.";
-    }
-    if (kept !== expected) {
-      return `The payment kept ${kept} cents after refunds and the order costs ${expected} cents. Charge or refund the difference, then retry with ?force=amount.`;
-    }
-  }
-  return null;
 }

@@ -3,18 +3,19 @@ import type { Metadata, Viewport } from "next";
 import { LandingPage } from "@/components/LandingPage";
 
 /**
- * The landing page opens on a dark photo, so the phone's status bar should be
- * dark too, and the photo should run up underneath it (`viewport-fit=cover`,
- * with the hero padding itself by the safe-area inset). Scoped to this page:
- * every other page is cream and keeps the layout's cream theme colour.
+ * The landing page used to open on a dark photo, so it set a dark status bar
+ * and ran the photo up underneath it. It now opens on cream paper with
+ * watercolour washes, so the status bar matches the paper instead.
+ * `viewport-fit=cover` is kept: the washes run up under the notch, and the
+ * hero pads its content by the safe-area inset.
  */
 export const viewport: Viewport = {
   viewportFit: "cover",
-  themeColor: "#1f2433",
+  themeColor: "#fcf7f2",
 };
 
 export const metadata: Metadata = {
-  appleWebApp: { statusBarStyle: "black-translucent" },
+  appleWebApp: { statusBarStyle: "default" },
 };
 
 export default function Home() {

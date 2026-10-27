@@ -4,12 +4,22 @@ import { CENTROID_PRECISION } from "@/lib/geo";
 import { SITE_URL, readEnv, routeError } from "@/lib/env";
 import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
 
+import { createGeocoder, preferredLanguages } from "@/app/api/geocode/nominatim";
+
 /**
  * Reverse geocoding for chapter place labels.
  *
  * Only reduced-precision cluster centroids arrive here — never individual photo
  * coordinates. Only city, region, and country are returned, so the book can
  * name a place without ever exposing a home address.
+ *
+ * Each place also carries `kind` — which sort of settlement `city` names
+ * (`city`, `town`, `village`, `hamlet`, …; see `PlaceKind`). It is an extra
+ * field on the same object, so a consumer reading `PlaceLabel` is unchanged.
+ *
+ * Names come back in the customer's language, read from the request's own
+ * Accept-Language header (which the browser sends with every fetch). The
+ * lookups themselves keep to Nominatim's usage policy — see `./nominatim`.
  */
 
 const requestSchema = z.object({
@@ -18,8 +28,19 @@ const requestSchema = z.object({
     .max(5),
 });
 
-const PROVIDER_URL =
-  readEnv("GEOCODE_URL") ?? "https://nominatim.openstreetmap.org/reverse";
+/**
+ * One per server instance, so its cache and its one-a-second queue are
+ * shared by every request this instance serves. That is the unit the usage
+ * policy can be kept at without a shared store: a few warm instances each
+ * keeping to one a second is still far inside what the service tolerates
+ * from an application this size, and the cache is what keeps it there.
+ */
+const geocoder = createGeocoder({
+  endpoint: readEnv("GEOCODE_URL") ?? "https://nominatim.openstreetmap.org/reverse",
+  apiKey: readEnv("GEOCODE_API_KEY"),
+  siteUrl: SITE_URL,
+  precision: CENTROID_PRECISION,
+});
 
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -31,9 +52,12 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ error: "Invalid coordinates." }, { status: 400 });
     }
 
+    const language = preferredLanguages(request.headers.get("accept-language"));
     const places = [];
     for (const point of parsed.data.points) {
-      places.push(await lookup(coarsen(point.lat), coarsen(point.lng)));
+      places.push(
+        await geocoder.lookup(coarsen(point.lat), coarsen(point.lng), language, request.signal),
+      );
     }
 
     return Response.json({ places: places.filter((place) => place !== null) });
@@ -46,54 +70,4 @@ export async function POST(request: Request): Promise<Response> {
 function coarsen(value: number): number {
   const factor = 10 ** CENTROID_PRECISION;
   return Math.round(value * factor) / factor;
-}
-
-async function lookup(
-  lat: number,
-  lng: number,
-): Promise<{ city?: string; region?: string; country?: string } | null> {
-  const url = new URL(PROVIDER_URL);
-  url.searchParams.set("lat", String(lat));
-  url.searchParams.set("lon", String(lng));
-  url.searchParams.set("format", "jsonv2");
-  // City-level detail only; higher zoom would return streets and house numbers.
-  url.searchParams.set("zoom", "10");
-  url.searchParams.set("addressdetails", "1");
-
-  const apiKey = readEnv("GEOCODE_API_KEY");
-  if (apiKey) url.searchParams.set("key", apiKey);
-
-  try {
-    const response = await fetch(url, {
-      headers: {
-        "User-Agent": `ourTailTales (${SITE_URL})`,
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!response.ok) return null;
-
-    const data = (await response.json()) as {
-      address?: Record<string, string>;
-    };
-    const address = data.address ?? {};
-
-    const city =
-      address.city ??
-      address.town ??
-      address.village ??
-      address.municipality ??
-      address.county;
-
-    const place = {
-      city: city || undefined,
-      region: address.state ?? address.region ?? undefined,
-      country: address.country ?? undefined,
-    };
-
-    return place.city || place.region || place.country ? place : null;
-  } catch {
-    // A failed lookup is fine: the chapter falls back to dates alone.
-    return null;
-  }
 }

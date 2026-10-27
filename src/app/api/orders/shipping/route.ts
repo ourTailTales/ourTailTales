@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { routeError } from "@/lib/env";
+import { deliveryProblem, usAddressSchema } from "@/lib/order/address-rules";
 import { isOfferedShippingLevel } from "@/lib/lulu/client";
 import { MAX_COPIES } from "@/lib/pricing";
 import {
@@ -32,21 +33,10 @@ import { supabaseAdmin } from "@/lib/supabase/server";
  * id alone must never be enough to change: without it, knowing an order id
  * would be enough to redirect somebody else's book to a different doorstep.
  */
-const addressSchema = z.object({
-  name: z.string().min(1).max(120),
-  phone: z.string().min(7).max(20),
-  street1: z.string().min(1).max(200),
-  street2: z.string().max(200).optional().default(""),
-  city: z.string().min(1).max(120),
-  state: z.string().min(2).max(3),
-  postcode: z.string().min(3).max(12),
-  country: z.literal("US"),
-});
-
 const requestSchema = z.object({
   orderId: z.string().uuid(),
   email: z.string().email().max(200).optional(),
-  address: addressSchema.optional(),
+  address: usAddressSchema.optional(),
   level: z
     .string()
     .min(2)
@@ -118,6 +108,16 @@ export async function POST(request: Request): Promise<Response> {
           postcode: saved!.postcode,
           country: saved!.country,
         };
+
+    // A courier speed for a PO box is refused here, where the customer can
+    // still pick another, rather than after it has been paid for.
+    const levelToCheck = level ?? saved?.shipping_level ?? null;
+    if (levelToCheck) {
+      const undeliverable = deliveryProblem(next, levelToCheck);
+      if (undeliverable) {
+        return Response.json({ error: undeliverable }, { status: 422 });
+      }
+    }
 
     // Decided before anything is written, against what is stored now.
     const changed = shippingDetailsChanged(

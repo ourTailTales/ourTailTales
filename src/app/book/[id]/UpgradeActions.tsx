@@ -36,7 +36,7 @@ export function UpgradeActions({
         // With the address, so the editor opens this person's book and not an
         // empty one.
         href={createPathForEmail(knownEmail)}
-        className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-page-line bg-white px-5 py-3 text-sm font-semibold text-page-ink transition-colors hover:border-periwinkle hover:text-periwinkle-deep"
+        className="ott-btn-soft flex-1"
       >
         <BookOpen aria-hidden className="size-4" />
         Order the hardcover from {formatUsd(hardcoverPrice)}

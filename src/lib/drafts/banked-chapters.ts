@@ -31,14 +31,17 @@ const sameName = (a: string | null | undefined, b: string | null | undefined) =>
  * Whether a book may be saved onto a draft that has already been paid for.
  *
  * A paid draft is the buyer's copy of one book. Saving it again after fixing
- * a caption is the same book and is allowed. A book for a different pet, or
- * one longer than the book that was paid for, is a different purchase: it
- * goes to a draft of its own, so the paid file is not replaced and the new
- * book is not unlocked for nothing.
+ * a caption, or after adding chapters, is the same book and is allowed: the
+ * PDF is one flat price, so a longer version owes nothing more. A book for a
+ * different pet is a different purchase: it goes to a draft of its own, so
+ * the paid file is not replaced and the new book is not unlocked for nothing.
  *
- * `chapters` is null for a teaser, whose length says nothing about its book.
- * A paid draft with no recorded name or length cannot be compared on that
- * point and is not refused on it.
+ * `purchasedChapters` and `chapters` are still accepted so callers need not
+ * change, and are no longer compared. When the PDF was priced by length they
+ * were: a longer book saved onto a paid draft was a book bought at a shorter
+ * book's price.
+ *
+ * A paid draft with no recorded name cannot be compared and is not refused.
  */
 export function mayRebankPurchasedDraft(args: {
   purchasedPetName: string | null | undefined;
@@ -47,13 +50,5 @@ export function mayRebankPurchasedDraft(args: {
   chapters: number | null;
 }): boolean {
   const named = (args.purchasedPetName ?? "").trim().length > 0;
-  if (named && !sameName(args.purchasedPetName, args.petName)) return false;
-  if (
-    args.chapters !== null &&
-    typeof args.purchasedChapters === "number" &&
-    args.chapters > args.purchasedChapters
-  ) {
-    return false;
-  }
-  return true;
+  return !named || sameName(args.purchasedPetName, args.petName);
 }

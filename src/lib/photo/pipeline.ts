@@ -202,11 +202,20 @@ async function renderThumbnail(
   if (!context) throw new Error("2D context unavailable");
   context.drawImage(bitmap, 0, 0, width, height);
 
+  // A browser that cannot write WebP is allowed to answer with a PNG instead
+  // of failing, and Safari does exactly that. The catch below was only ever
+  // reached by browsers that threw, so on an iPhone every thumbnail was a
+  // lossless PNG several times the size it should have been — and the cover
+  // saved to the library is one of these, into a bucket that only takes WebP
+  // and JPEG, so saving the book to an account failed on the last step. The
+  // answer is checked rather than trusted.
   try {
-    return await canvas.convertToBlob({ type: "image/webp", quality });
+    const blob = await canvas.convertToBlob({ type: "image/webp", quality });
+    if (blob.type === "image/webp") return blob;
   } catch {
-    return await canvas.convertToBlob({ type: "image/jpeg", quality });
+    // Falls through to JPEG, which every browser writes.
   }
+  return await canvas.convertToBlob({ type: "image/jpeg", quality });
 }
 
 function sampleGrayscale(

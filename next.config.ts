@@ -37,6 +37,15 @@ const supabaseOrigin = (() => {
     return "https://*.supabase.co";
   }
 })();
+/**
+ * Print files go up to the project's direct storage hostname
+ * (`<ref>.storage.supabase.co`), which Supabase recommends for large
+ * uploads; see `resumableUploadEndpoint`.
+ */
+const supabaseStorageOrigin = (() => {
+  const hosted = supabaseOrigin.match(/^https:\/\/([a-z0-9]+)\.supabase\.co$/);
+  return hosted ? ` https://${hosted[1]}.storage.supabase.co` : "";
+})();
 const posthogOrigins = "https://*.posthog.com";
 const stripeOrigins = "https://*.stripe.com https://*.stripe.network";
 
@@ -46,7 +55,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${supabaseOrigin} ${stripeOrigins}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${supabaseOrigin} ${supabaseOrigin.replace("https://", "wss://")} ${stripeOrigins} ${posthogOrigins} https://vitals.vercel-insights.com https://va.vercel-scripts.com${dev ? " ws: http://localhost:*" : ""}`,
+  `connect-src 'self' ${supabaseOrigin}${supabaseStorageOrigin} ${supabaseOrigin.replace("https://", "wss://")} ${stripeOrigins} ${posthogOrigins} https://vitals.vercel-insights.com https://va.vercel-scripts.com${dev ? " ws: http://localhost:*" : ""}`,
   `frame-src 'self' blob: ${supabaseOrigin} ${stripeOrigins}`,
   "worker-src 'self' blob:",
   "media-src 'self' blob: data:",
