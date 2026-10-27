@@ -3,15 +3,14 @@
  * bending leaf. Static geometry here; the engine (`TurnEngine`) writes the
  * transforms and opacities that move it, so a turn stays on the compositor.
  *
- * `--t` is the thickness of the page block, as a share of the stage's width
- * (it is a size container), so the book is in proportion at every size.
+ * The book lying open is one flat plane (`.base`) and the leaf in the air is
+ * the only 3D, hinged a few pixels in front of it. Two planes that close, or
+ * one standing through another, are sorted per pixel by the browser and cut
+ * each other along a line as the book sways; one plane and a leaf always in
+ * front of it cannot.
  */
 .stage {
-  container-type: inline-size;
-  --t: 1.6cqw;
-}
-.stageSingle {
-  --t: 2.8cqw;
+  position: relative;
 }
 
 /* Drifting in the air: up a little, a slow sway, never linear. */
@@ -48,86 +47,83 @@
   animation: groundFloat 7.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
-/* The cloth-covered board under the paper, a little larger than the pages. */
+/* The book lying open: one flat plane, everything on it painted in order. */
+.base {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(0);
+  transform-style: flat;
+}
+
+/*
+ * Under each half: the cloth board, a little larger than the pages, and the
+ * page block, both peeking out past the outer and bottom edges of the page
+ * by as much as the engine slides them.
+ */
 .case {
   position: absolute;
-  top: -1.6%;
-  bottom: -1.6%;
-  transform: translateZ(calc(var(--t) * -1 - 1px));
+  top: -1.2%;
+  bottom: -3%;
   background-color: var(--color-rose);
   background-image:
     radial-gradient(circle at 30% 15%, rgb(255 255 255 / 0.12), transparent 60%),
     repeating-linear-gradient(45deg, rgb(255 255 255 / 0.035) 0 2px, transparent 2px 5px);
-  box-shadow: inset 0 0 0 1px rgb(120 30 60 / 0.35);
+  box-shadow:
+    inset 0 0 0 1px rgb(120 30 60 / 0.35),
+    0 6px 14px -8px rgb(90 40 55 / 0.45);
 }
 .caseLeft {
-  left: -1.8%;
+  left: -2.6%;
   right: 0;
   border-radius: 12px 2px 2px 12px;
 }
 .caseRight {
   left: 0;
-  right: -1.8%;
+  right: -2.6%;
   border-radius: 2px 12px 12px 2px;
 }
-
-/* The paper's fore edge, standing down from the page into the block. */
-.foreEdge {
+/* Its top is the inside of the board, seen only as the last leaf lifts off it. */
+.block {
   position: absolute;
-  top: 0.5%;
-  bottom: 0.5%;
-  width: var(--t);
+  inset: 0;
+  background-color: #fbf8f3;
+}
+/* The edges of the leaves: fine lines along the outer edge and along the foot. */
+.block::before,
+.block::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.block::before {
+  top: 0;
+  bottom: 0;
+  width: 6%;
   background:
-    linear-gradient(to right, rgb(60 30 40 / 0.05), rgb(60 30 40 / 0.18)),
+    linear-gradient(to right, rgb(60 30 40 / 0.04), rgb(60 30 40 / 0.16)),
     repeating-linear-gradient(to right, #fcf8f2 0, #fcf8f2 1.5px, #e6dccf 1.5px, #e6dccf 2.5px);
 }
-.foreEdgeRight {
-  right: 0;
-  transform-origin: right center;
-  transform: rotateY(-90deg);
-}
-.foreEdgeLeft {
+.block::after {
   left: 0;
-  transform-origin: left center;
-  transform: rotateY(90deg);
-}
-/* And its bottom edge, seen as the book leans back. */
-.footEdge {
-  position: absolute;
+  right: 0;
   bottom: 0;
-  height: var(--t);
-  transform-origin: center bottom;
-  transform: rotateX(90deg);
+  height: 6%;
   background:
-    linear-gradient(to bottom, rgb(60 30 40 / 0.04), rgb(60 30 40 / 0.2)),
+    linear-gradient(to bottom, rgb(60 30 40 / 0.04), rgb(60 30 40 / 0.18)),
     repeating-linear-gradient(to bottom, #fbf6ef 0, #fbf6ef 1.5px, #e3d8ca 1.5px, #e3d8ca 2.5px);
 }
-.footEdgeRight {
-  left: 0;
-  right: 0.5%;
+.blockRight {
+  border-radius: 0 6px 6px 0;
 }
-.footEdgeLeft {
-  left: 0.5%;
+.blockRight::before {
   right: 0;
 }
-/* The cloth spine, seen beside a board lying shut. */
-.spine {
-  position: absolute;
-  top: -1.6%;
-  bottom: -1.6%;
-  width: calc(var(--t) + 2px);
-  background-color: var(--color-rose-deep);
-  background-image: linear-gradient(to right, rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.12) 45%, rgb(0 0 0 / 0.25));
+.blockLeft {
+  border-radius: 6px 0 0 6px;
 }
-.spineRight {
+.blockLeft::before {
   left: 0;
-  transform-origin: left center;
-  transform: rotateY(90deg);
-}
-.spineLeft {
-  right: 0;
-  transform-origin: right center;
-  transform: rotateY(-90deg);
+  transform: scaleX(-1);
 }
 
 /* A strip of a bending leaf, hinged on its left edge to the strip before it. */

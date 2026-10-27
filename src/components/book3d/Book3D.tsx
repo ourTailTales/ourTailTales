@@ -22,18 +22,22 @@ import { stripOffsets } from "@/lib/book/turn";
  * - `BookStage`: the space the book floats in. A perspective, a slow drift
  *   and sway, its soft shadow below breathing with it, and on a desktop a
  *   gentle lean toward the pointer.
- * - `PageBlock`: the thickness under each half of an open book. The fore
- *   edge and the bottom edge of the paper, and the cloth-covered board under
- *   them, all in 3D, scaled in depth by the engine as the book is read.
+ * - `BookBase` and `PageBlock`: the book lying open, as one flat surface:
+ *   the pages, and under each half the edges of the paper and the rim of the
+ *   cloth board, slid out by the engine as the book is read.
  * - `CurlLeaf`: a leaf in the air, as hinged strips from the spine to the
  *   edge so the paper bends, each with its slice of the page on the front
- *   and of the next page on the back, and their light.
+ *   and of the next page on the back, and their light. The only 3D in the
+ *   book, hinged just above the base, so the two can never cut through each
+ *   other however the book is tilted.
  *
  * Everything moves by transform and opacity, written by the engine.
  */
 
 /** Sideways and up-down lean toward the pointer, in degrees, at most. */
 const PARALLAX = { x: 5, y: 3.5 } as const;
+/** How far a strip's faces reach under the next strip, in pixels. */
+const SEAM_PX = 1.5;
 
 export function BookStage({
   motion,
@@ -102,7 +106,7 @@ export function BookStage({
   }, [motion]);
 
   return (
-    <div className={`relative ${styles.stage} ${single ? styles.stageSingle : ""} ${className}`} style={{ ...style, perspective: motion ? (single ? "1600px" : "2600px") : undefined }}>
+    <div className={`relative ${styles.stage} ${className}`} style={{ ...style, perspective: motion ? (single ? "1600px" : "2600px") : undefined }}>
       {/* The book's shadow below it, breathing as it floats. */}
       <div aria-hidden className="pointer-events-none absolute inset-x-[6%] top-[100%] h-[16%] -translate-y-[35%]">
         <div ref={attachGround} className="h-full w-full">
@@ -118,34 +122,42 @@ export function BookStage({
 }
 
 /**
- * The paper and board under one half of an open book, drawn to the engine's
- * `edgeLeft` / `edgeRight` (which scales its depth). With `spine`, the cloth
- * spine standing beside it, seen when the book is shut on that side.
+ * The book lying open: one flat surface holding the page block under each
+ * half (`children` draws the pages on top). Nothing in it is 3D on its own,
+ * so the browser paints it as a single plane and nothing in it can ever cut
+ * through anything else, at any tilt; only the leaf in the air (`CurlLeaf`)
+ * is 3D, and it hinges just above this surface, so it is always in front.
+ */
+export function BookBase({ children }: { children: ReactNode }) {
+  return <div className={styles.base}>{children}</div>;
+}
+
+/**
+ * The paper and cloth board under one half of an open book, drawn on the
+ * flat `BookBase`: the edges of the pages and the rim of the board showing
+ * past the outer and bottom edges of the page, as the tilt shows them. The
+ * engine slides it out from under the page as that half grows thicker
+ * (`edgeLeft` / `edgeRight`), so the block thins on one side and thickens on
+ * the other as the book is read.
  */
 export function PageBlock({
   side,
   attach,
-  attachSpine,
   single,
 }: {
   side: "left" | "right";
   attach: (node: HTMLElement | null) => void;
-  attachSpine: (node: HTMLElement | null) => void;
   single: boolean;
 }) {
-  const left = side === "left";
+  const left = side === "left" && !single;
   return (
     <div
       ref={attach}
       aria-hidden
-      className={`pointer-events-none absolute inset-y-0 [transform-style:preserve-3d] ${
-        single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"
-      }`}
+      className={`pointer-events-none absolute inset-y-0 ${single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"}`}
     >
       <div className={`${styles.case} ${left ? styles.caseLeft : styles.caseRight}`} />
-      <div className={`${styles.foreEdge} ${left ? styles.foreEdgeLeft : styles.foreEdgeRight}`} />
-      <div className={`${styles.footEdge} ${left ? styles.footEdgeLeft : styles.footEdgeRight}`} />
-      <div ref={attachSpine} className={`${styles.spine} ${left ? styles.spineLeft : styles.spineRight}`} style={{ opacity: 0 }} />
+      <div className={`${styles.block} ${left ? styles.blockLeft : styles.blockRight}`} />
     </div>
   );
 }
@@ -205,29 +217,34 @@ export function CurlLeaf({
     const width = widths[i]!;
     const offset = offsets[i]!;
     const last = i === widths.length - 1;
-    // A hair of overlap at each hinge, so no seam of light shows through the bend.
+    // Each strip is exactly its share of the page; only its faces reach a
+    // hair past its far edge, under the next strip, so no seam of light
+    // shows through the bend. The page drawn in a face is sized from the
+    // strip's own width (the face's, less that hair), so every strip shows
+    // exactly its slice and the slices meet without a step.
     const share = i === 0 ? width * 100 : (width / widths[i - 1]!) * 100;
+    const hair = last ? 0 : SEAM_PX;
+    const page = `calc((100% - ${hair}px) * ${(1 / width).toFixed(6)})`;
+    const frontAt = `calc((100% - ${hair}px) * ${(-offset / width).toFixed(6)})`;
+    const backAt = `calc(${hair}px - (100% - ${hair}px) * ${((1 - offset - width) / width).toFixed(6)})`;
     return (
       <div
         ref={keep(nodes.strips, i)}
         className={`absolute top-0 h-full [transform-style:preserve-3d] ${styles.strip}`}
-        style={{
-          left: i === 0 ? 0 : "calc(100% - 2px)",
-          width: `calc(${share}% + ${last ? 0 : 2}px)`,
-        }}
+        style={{ left: i === 0 ? 0 : "100%", width: `${share}%` }}
       >
-        <div className={`${styles.face} ${last ? styles.faceEdgeFront : ""} ${i === 0 ? styles.faceSpineFront : ""}`}>
-          <div className="absolute top-0 h-full" style={{ width: `${100 / width}%`, left: `${(-offset / width) * 100}%` }}>
+        <div
+          className={`${styles.face} ${last ? styles.faceEdgeFront : ""} ${i === 0 ? styles.faceSpineFront : ""}`}
+          style={{ right: -hair }}
+        >
+          <div className="absolute top-0 h-full" style={{ width: page, left: frontAt }}>
             {front}
           </div>
           <div ref={keep(nodes.frontShades, i)} className={styles.shade} style={{ opacity: 0 }} />
           <div ref={keep(nodes.shines, i)} className={styles.shine} style={{ opacity: 0 }} />
         </div>
-        <div className={`${styles.face} ${styles.faceBack} ${last ? styles.faceEdgeBack : ""}`}>
-          <div
-            className="absolute top-0 h-full"
-            style={{ width: `${100 / width}%`, left: `${(-(1 - offset - width) / width) * 100}%` }}
-          >
+        <div className={`${styles.face} ${styles.faceBack} ${last ? styles.faceEdgeBack : ""}`} style={{ right: -hair }}>
+          <div className="absolute top-0 h-full" style={{ width: page, left: backAt }}>
             {back}
           </div>
           <div ref={keep(nodes.backShades, i)} className={styles.shade} style={{ opacity: 0 }} />

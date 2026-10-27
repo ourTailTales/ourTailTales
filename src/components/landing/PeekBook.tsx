@@ -17,7 +17,7 @@ import {
   type MouseEvent,
 } from "react";
 
-import { BookStage, CurlLeaf, PageBlock, Sparkles } from "@/components/book3d/Book3D";
+import { BookBase, BookStage, CurlLeaf, PageBlock, Sparkles } from "@/components/book3d/Book3D";
 import stageStyles from "@/components/book3d/book3d.module.css";
 import { Orn } from "@/components/landing/Orn";
 import { useNarrowScreen } from "@/components/create/FlipBook";
@@ -146,8 +146,6 @@ export function PeekBook() {
   const attachGround = useCallback((node: HTMLElement | null) => engine.attach("ground", node), [engine]);
   const attachEdgeLeft = useCallback((node: HTMLElement | null) => engine.attach("edgeLeft", node), [engine]);
   const attachEdgeRight = useCallback((node: HTMLElement | null) => engine.attach("edgeRight", node), [engine]);
-  const attachSpineLeft = useCallback((node: HTMLElement | null) => engine.attach("spineLeft", node), [engine]);
-  const attachSpineRight = useCallback((node: HTMLElement | null) => engine.attach("spineRight", node), [engine]);
   const register = useCallback(
     (key: string, part: keyof SideParts, node: HTMLElement | null) => engine.register(key, part, node),
     [engine],
@@ -306,15 +304,14 @@ export function PeekBook() {
           under={sparkle > 0 && motion ? <Sparkles key={sparkle} /> : null}
         >
           <div ref={attachBook} className={`absolute inset-0 ${motion ? "[transform-style:preserve-3d]" : ""}`}>
-            {motion ? (
-              <>
-                {single ? null : <PageBlock side="left" single={single} attach={attachEdgeLeft} attachSpine={attachSpineLeft} />}
-                <PageBlock side="right" single={single} attach={attachEdgeRight} attachSpine={attachSpineRight} />
-              </>
-            ) : null}
-            {placed.map((entry) => (
-              <Side key={entry.leaf.key} placed={entry} still={resting} register={register} single={single} />
-            ))}
+            {/* The book lying open, flat; only the leaf in the air is 3D. */}
+            <BookBase>
+              {single ? null : <PageBlock side="left" single={single} attach={attachEdgeLeft} />}
+              <PageBlock side="right" single={single} attach={attachEdgeRight} />
+              {placed.map((entry) => (
+                <Side key={entry.leaf.key} placed={entry} still={resting} register={register} single={single} />
+              ))}
+            </BookBase>
             {curls.map((curl) => (
               <CurlLeaf
                 key={`curl-${curl.a}`}

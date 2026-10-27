@@ -56,6 +56,11 @@ export function curlStrips(single: boolean): readonly number[] {
 const PAGE_MAX_TURN = 168;
 /** How quickly a leaf changes which edge leads when it changes direction, per frame at 60fps. */
 const LEAN_RATE = 0.16;
+/** How far a full page block shows past a page's outer edge and its foot, as a share of the page. */
+const EDGE_OUT = 1.6;
+const EDGE_DOWN = 2.2;
+/** How far in front of the flat book the leaf in the air hinges: always in front, never through it. */
+const LEAF_LIFT_PX = 3;
 
 /** What the engine is told by the book each render. */
 export type EngineSetup = {
@@ -125,8 +130,6 @@ export class TurnEngine {
   private ground: HTMLElement | null = null;
   private edgeLeft: HTMLElement | null = null;
   private edgeRight: HTMLElement | null = null;
-  private spineLeft: HTMLElement | null = null;
-  private spineRight: HTMLElement | null = null;
   private parts = new Map<string, SideParts>();
   private curls = new Map<number, CurlParts>();
   /** Which way the leaf in the air is going: 1 on, -1 back, eased between when it changes. */
@@ -156,11 +159,11 @@ export class TurnEngine {
   }
 
   /**
-   * The book, its shadow on the table, the page block under each half
-   * (scaled in depth as the book is read) and the spine seen beside a shut board.
+   * The book, its shadow on the table, and the page block under each half
+   * (slid out as that half grows thicker).
    */
   attach(
-    part: "book" | "ground" | "edgeLeft" | "edgeRight" | "spineLeft" | "spineRight",
+    part: "book" | "ground" | "edgeLeft" | "edgeRight",
     node: HTMLElement | null,
   ): void {
     this[part] = node;
@@ -361,22 +364,26 @@ export class TurnEngine {
       const from = has(spreads[a]);
       return turning ? from + (has(spreads[a + 1]) - from) * p : from;
     };
-    // The block under each half, in depth; never quite nothing, so the
-    // board's thickness still shows under the last page.
-    const depth = (share: number): string => `scale3d(1,1,${Math.max(0.08, share).toFixed(4)})`;
+    // The block under each half, slid out past the page's outer and bottom
+    // edges by how thick that half is (never quite nothing: the board's own
+    // thickness still shows under the last page). Drawn flat on the base, so
+    // a 2D slide, not depth.
+    const slide = (share: number, out: 1 | -1): string => {
+      const k = Math.max(0.12, share);
+      return `translate3d(${(out * k * EDGE_OUT).toFixed(3)}%,${(k * EDGE_DOWN).toFixed(3)}%,0)`;
+    };
     const leftLying = single ? 0 : lying("left");
     const rightLying = lying("right");
+    // A half with nothing left lying on it (the last leaf turning onto the
+    // back cover, the cover onto the first page) fades as the leaf goes.
     if (this.edgeLeft) {
-      this.edgeLeft.style.transform = depth(read * leftLying);
-      this.edgeLeft.style.opacity = leftLying > 0.001 ? "1" : "0";
+      this.edgeLeft.style.transform = slide(read * leftLying, -1);
+      this.edgeLeft.style.opacity = leftLying.toFixed(3);
     }
     if (this.edgeRight) {
-      this.edgeRight.style.transform = depth((1 - read) * rightLying);
-      this.edgeRight.style.opacity = rightLying > 0.001 ? "1" : "0";
+      this.edgeRight.style.transform = slide((1 - read) * rightLying, 1);
+      this.edgeRight.style.opacity = rightLying.toFixed(3);
     }
-    // The spine shows beside a board lying shut on its own.
-    if (this.spineRight) this.spineRight.style.opacity = (rightLying * (1 - leftLying)).toFixed(3);
-    if (this.spineLeft) this.spineLeft.style.opacity = (leftLying * (1 - rightLying)).toFixed(3);
 
     this.paintCurls(turning ? a : -1, p);
 
@@ -434,7 +441,7 @@ export class TurnEngine {
       });
       // A phone page leaving the screen fades as it goes.
       curl.root.style.opacity = live && single ? Math.min(1, Math.max(0, (1 - p) / 0.3)).toFixed(3) : "1";
-      curl.root.style.transform = "translateZ(1px)";
+      curl.root.style.transform = `translateZ(${LEAF_LIFT_PX}px)`;
     }
   }
 

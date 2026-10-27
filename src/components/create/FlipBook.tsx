@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
+import { BookBase, BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
 import { CoverCanvas, PageCanvas } from "@/components/book-viewer/PageCanvas";
 import { curlStrips, TurnEngine, type SideParts, type TurnVia } from "@/components/create/turnEngine";
 import styles from "@/components/create/warm.module.css";
@@ -162,8 +162,6 @@ export function FlipBook({
   const attachGround = useCallback((node: HTMLElement | null) => engine.attach("ground", node), [engine]);
   const attachEdgeLeft = useCallback((node: HTMLElement | null) => engine.attach("edgeLeft", node), [engine]);
   const attachEdgeRight = useCallback((node: HTMLElement | null) => engine.attach("edgeRight", node), [engine]);
-  const attachSpineLeft = useCallback((node: HTMLElement | null) => engine.attach("spineLeft", node), [engine]);
-  const attachSpineRight = useCallback((node: HTMLElement | null) => engine.attach("spineRight", node), [engine]);
   // The leaf in the air is drawn bending; the next one on is drawn ahead, hidden.
   const curls = useMemo(() => (motion ? curlsOf(spreads, view, ahead, single) : []), [motion, spreads, view, ahead, single]);
   const register = useCallback(
@@ -304,29 +302,27 @@ export function FlipBook({
           className={`!absolute inset-x-0 ${single ? `aspect-square ${tall ? "top-[10%]" : "top-0"}` : "inset-y-0"}`}
         >
           <div ref={attachBook} className={`absolute inset-0 ${motion ? "[transform-style:preserve-3d]" : ""}`}>
-            {/* The paper and the cloth board under each half: thinning on the
-                right and thickening on the left as the book is read. */}
-            {motion ? (
-              <>
-                {single ? null : <PageBlock side="left" single={single} attach={attachEdgeLeft} attachSpine={attachSpineLeft} />}
-                <PageBlock side="right" single={single} attach={attachEdgeRight} attachSpine={attachSpineRight} />
-              </>
-            ) : null}
-
-            {placed.map((entry) => (
-              <Side
-                key={entry.leaf.key}
-                placed={entry}
-                still={resting}
-                register={register}
-                onEdit={onEdit}
-                unlocked={unlocked}
-                meta={meta}
-                chapters={chapters}
-                photoMap={photoMap}
-                photoList={photoList}
-              />
-            ))}
+            {/* The book lying open, flat: the paper and the cloth board under
+                each half (thinning on the right and thickening on the left as
+                the book is read) and the pages. Only the leaf in the air is 3D. */}
+            <BookBase>
+              {single ? null : <PageBlock side="left" single={single} attach={attachEdgeLeft} />}
+              <PageBlock side="right" single={single} attach={attachEdgeRight} />
+              {placed.map((entry) => (
+                <Side
+                  key={entry.leaf.key}
+                  placed={entry}
+                  still={resting}
+                  register={register}
+                  onEdit={onEdit}
+                  unlocked={unlocked}
+                  meta={meta}
+                  chapters={chapters}
+                  photoMap={photoMap}
+                  photoList={photoList}
+                />
+              ))}
+            </BookBase>
 
             {/* The leaf in the air, bending; the next one on, ready and hidden. */}
             {curls.map((curl) => (
