@@ -1,9 +1,10 @@
 import type { NextRequest } from "next/server";
 
+import { launchGate } from "@/lib/launch-gate";
 import { refreshAuthSession } from "@/lib/supabase/auth-proxy";
 
 export async function proxy(request: NextRequest) {
-  return refreshAuthSession(request);
+  return launchGate(request) ?? refreshAuthSession(request);
 }
 
 export const config = {
