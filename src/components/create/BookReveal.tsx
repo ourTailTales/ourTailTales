@@ -1,9 +1,7 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { CoverCanvas } from "@/components/book-viewer/PageCanvas";
 import { BUY_BAR_ROOM, BuyBar } from "@/components/create/BuyBar";
 import { BuySheet, useHardcoverOffer } from "@/components/create/BuySheet";
 import { FlipBook, useNarrowScreen, type TurnVia } from "@/components/create/FlipBook";
@@ -36,10 +34,10 @@ const PETAL_COLORS = [
  * Everything before this is the customer handing things over and waiting.
  * This is the moment they get something back, and it used to be the editor
  * opening on a cover with "Sign up to edit" across it. Now the cover they
- * have never seen arrives as a real-looking hardcover with a little burst of
- * petals and their pet's name in the headline, then opens on its title page,
- * and the whole book can be turned through from there (`FlipBook`), spread by
- * spread as it will be bound.
+ * have never seen arrives as a real-looking hardcover, shut, with their pet's
+ * name in the headline; then its front board swings open in 3D onto the title
+ * page with a little burst of petals, and the whole book can be turned
+ * through from there (`FlipBook`), leaf by leaf as it will be bound.
  *
  * It used to open on a single spread with the full price list sliding up
  * under it straight away, and the only way to see the rest was to leave for
@@ -104,7 +102,6 @@ export function BookReveal({
   const rememberRevealSpread = useOurTailTalesStore((state) => state.rememberRevealSpread);
   const found = spreadIndexOf(spreads, remembered);
   const index = found !== -1 ? found : Math.min(1, spreads.length - 1);
-  const [turn, setTurn] = useState<{ dir: 1 | -1; count: number }>({ dir: 1, count: 0 });
   const layout = single ? "page" : "spread";
 
   useEffect(() => {
@@ -141,11 +138,11 @@ export function BookReveal({
         // From the bar, the sheet is what was asked for; at the last page the
         // back of the book stays in sight above it.
         share: via === "bar" ? 0.12 : 0.36,
-        delay: via === "bar" ? 80 : sheetOpen ? 0 : 600,
+        delay: via === "bar" ? 80 : sheetOpen ? 0 : reducedMotion ? 600 : 1300,
         count: (before?.count ?? 0) + 1,
       }));
     },
-    [sheetOpen, mode, index, spreads.length],
+    [sheetOpen, mode, index, spreads.length, reducedMotion],
   );
 
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -168,10 +165,13 @@ export function BookReveal({
 
   const onTurn = useCallback(
     (delta: 1 | -1, via: TurnVia) => {
-      const next = Math.min(Math.max(index + delta, 0), spreads.length - 1);
-      if (next === index) return;
+      // From where the store says the book is now, not where it was when this
+      // was last drawn: taps faster than a render each still turn a page.
+      const live = spreadIndexOf(spreads, useOurTailTalesStore.getState().revealSpreadKey);
+      const from = live !== -1 ? live : index;
+      const next = Math.min(Math.max(from + delta, 0), spreads.length - 1);
+      if (next === from) return;
       rememberRevealSpread(anchorOf(spreads[next]!));
-      setTurn((before) => ({ dir: delta, count: before.count + 1 }));
       track("reveal_flip", { spread: next + 1, of: spreads.length, via, layout, mode });
       if (next === spreads.length - 1) showSheet("last_spread", next);
     },
@@ -222,9 +222,7 @@ export function BookReveal({
   return (
     <div className={`relative ${opened ? BUY_BAR_ROOM : ""}`}>
       <div
-        className={`relative flex flex-col items-center px-1 text-center ${
-          opened ? "pb-6 pt-2" : "min-h-[78svh] justify-center pb-10"
-        }`}
+        className="relative flex flex-col items-center px-1 pb-6 pt-2 text-center"
       >
         {mode === "full" ? (
           <>
@@ -247,50 +245,34 @@ export function BookReveal({
           </p>
         )}
 
-        {!opened ? (
-          <button
-            type="button"
-            onClick={() => setOpened(true)}
-            aria-label="Open the book"
-            className="relative mt-8 w-[min(72vw,22rem)] [perspective:1600px]"
-          >
-            <span className={`block ${styles.rise}`}>
-              <span className={`block ${styles.hardcover} overflow-visible`}>
-                <span className="block overflow-hidden rounded-[4px_10px_10px_4px]">
-                  <CoverCanvas meta={meta} photos={photoList} full />
-                </span>
-                <span className={styles.gloss} />
-              </span>
-            </span>
-            {reducedMotion ? null : <PetalBurst />}
-            <span className="mt-6 inline-flex items-center gap-1 text-base font-semibold text-(--ott-rose-deep)">
-              Open it <ChevronRight aria-hidden className="size-4" />
-            </span>
-          </button>
-        ) : (
-          <section
-            aria-label={name ? `${possessive(name)} book` : "Your book"}
-            className={`relative mt-5 w-full max-w-4xl ${mode === "full" ? styles.openSpread : ""}`}
-          >
-            <FlipBook
-              spreads={spreads}
-              index={index}
-              turn={turn}
-              single={single}
-              reducedMotion={reducedMotion}
-              onTurn={onTurn}
-              onEdit={onEdit}
-              unlocked={unlocked}
-              wall={wall}
-              onUnlock={onUnlock}
-              meta={meta}
-              chapters={chapters}
-              photoMap={photoMap}
-              photoList={photoList}
-            />
-            {single ? null : <Blossom className="absolute right-3 -top-4 size-9 rotate-12" />}
-          </section>
-        )}
+        {/* Shut at first, as a real hardcover, then its front board swings
+            open onto the first spread with the petals; the book is the same
+            one either way, so nothing jumps as it opens. */}
+        <section
+          aria-label={name ? `${possessive(name)} book` : "Your book"}
+          className="relative mt-5 w-full max-w-4xl"
+        >
+          <FlipBook
+            spreads={spreads}
+            index={index}
+            single={single}
+            reducedMotion={reducedMotion}
+            onTurn={onTurn}
+            onEdit={onEdit}
+            unlocked={unlocked}
+            wall={wall}
+            onUnlock={onUnlock}
+            meta={meta}
+            chapters={chapters}
+            photoMap={photoMap}
+            photoList={photoList}
+            closed={!opened}
+            onOpen={() => setOpened(true)}
+            invite={mode === "full"}
+          />
+          {opened && mode === "full" && !reducedMotion ? <PetalBurst /> : null}
+          {single || !opened ? null : <Blossom className="absolute right-3 -top-4 size-9 rotate-12" />}
+        </section>
       </div>
 
       {opened && sheetOpen ? (
@@ -332,7 +314,7 @@ function PetalBurst() {
     [],
   );
   return (
-    <span aria-hidden className="pointer-events-none absolute left-1/2 top-[40%] block size-0">
+    <span aria-hidden className="pointer-events-none absolute left-1/2 top-[34%] block size-0">
       {petals.map((petal) => (
         <Petal
           key={petal.index}
