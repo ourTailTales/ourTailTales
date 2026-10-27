@@ -15,11 +15,12 @@ import {
   type ReactNode,
 } from "react";
 
+import { BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
 import { CoverCanvas, PageCanvas } from "@/components/book-viewer/PageCanvas";
-import { TurnEngine, type SideParts, type TurnVia } from "@/components/create/turnEngine";
+import { curlStrips, TurnEngine, type SideParts, type TurnVia } from "@/components/create/turnEngine";
 import styles from "@/components/create/warm.module.css";
 import { editLabel, leafLocked, spreadLabel, type Leaf, type Spread } from "@/lib/book/spreads";
-import { slotsOf, stageOf, viewAt, type Half, type Placed, type View } from "@/lib/book/turn";
+import { curlsOf, slotsOf, stageOf, viewAt, type Half, type Placed, type View } from "@/lib/book/turn";
 import type { BookMeta, Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -54,10 +55,12 @@ export function useNarrowScreen(): boolean {
  * the leaf between them turning over at the spine, on a phone as one page
  * lifting away from its left edge onto the next.
  *
- * A turn is real paper, not a slide. The leaf turns in 3D about the spine,
- * its other side (the next spread's left page) coming round as it goes, the
- * page underneath appearing in its shadow, and light sweeping across it as
- * it stands up. It can be dragged: the leaf follows the finger or the mouse,
+ * A turn is real paper, not a slide. The book is held up in the air
+ * (`Book3D`): a hardcover with the thickness of its pages and its cloth
+ * board, drifting, its shadow breathing below it. The leaf bends over the
+ * spine in hinged strips (`CurlLeaf`), its edge leading, each strip lit by
+ * its own angle, its other side (the next spread's left page) coming round
+ * as it goes, and the page underneath appearing in its shadow. It can be dragged: the leaf follows the finger or the mouse,
  * and let go past halfway (or thrown) it turns over, otherwise it falls back.
  * A tap, an arrow, the arrow keys all turn it the whole way. Taps that come
  * faster than the turns are caught up with, quicker, a leaf at a time, and a
@@ -159,6 +162,10 @@ export function FlipBook({
   const attachGround = useCallback((node: HTMLElement | null) => engine.attach("ground", node), [engine]);
   const attachEdgeLeft = useCallback((node: HTMLElement | null) => engine.attach("edgeLeft", node), [engine]);
   const attachEdgeRight = useCallback((node: HTMLElement | null) => engine.attach("edgeRight", node), [engine]);
+  const attachSpineLeft = useCallback((node: HTMLElement | null) => engine.attach("spineLeft", node), [engine]);
+  const attachSpineRight = useCallback((node: HTMLElement | null) => engine.attach("spineRight", node), [engine]);
+  // The leaf in the air is drawn bending; the next one on is drawn ahead, hidden.
+  const curls = useMemo(() => (motion ? curlsOf(spreads, view, ahead, single) : []), [motion, spreads, view, ahead, single]);
   const register = useCallback(
     (key: string, part: keyof SideParts, node: HTMLElement | null) => engine.register(key, part, node),
     [engine],
@@ -176,6 +183,8 @@ export function FlipBook({
       onView: setView,
       onSparkle: () => setSparkle((before) => before + 1),
       onInvite: () => setInvited((before) => before + 1),
+      // Open, it leans back a little in the air rather than lying flat.
+      restTilt: 6,
     });
   }, [engine, spreads, single, motion, invite, closed, onTurn, onOpen]);
 
@@ -270,7 +279,6 @@ export function FlipBook({
           // Kept short enough that the counter and the buy bar fit under it
           // on a laptop screen, rather than the book running off the bottom.
           maxWidth: single ? "min(100%, calc(100svh - 24rem))" : "min(100%, calc((100svh - 27rem) * 2))",
-          perspective: motion ? (single ? "1500px" : "2400px") : undefined,
         }}
         onPointerDown={(event) => engine.pointerDown(event)}
         onPointerMove={(event) => {
@@ -287,42 +295,61 @@ export function FlipBook({
         onDragStart={(event) => event.preventDefault()}
         onClick={onTapBook}
       >
-        {/* The book's shadow on the table, breathing a little while it is shut. */}
-        <div
-          aria-hidden
-          className={`pointer-events-none absolute inset-x-0 ${tall ? "top-[90%]" : "top-full"} h-[12%] -translate-y-1/2`}
+        {/* The book held up in the air (`Book3D`): its shadow below, drifting
+            and swaying, leaning toward the pointer on a desktop. */}
+        <BookStage
+          motion={motion}
+          single={single}
+          attachGround={attachGround}
+          className={`!absolute inset-x-0 ${single ? `aspect-square ${tall ? "top-[10%]" : "top-0"}` : "inset-y-0"}`}
         >
-          <div ref={attachGround} className="h-full w-full">
-            <div className={`h-full w-full ${styles.ground} ${closed && motion ? styles.groundBreathe : ""}`} />
+          <div ref={attachBook} className={`absolute inset-0 ${motion ? "[transform-style:preserve-3d]" : ""}`}>
+            {/* The paper and the cloth board under each half: thinning on the
+                right and thickening on the left as the book is read. */}
+            {motion ? (
+              <>
+                {single ? null : <PageBlock side="left" single={single} attach={attachEdgeLeft} attachSpine={attachSpineLeft} />}
+                <PageBlock side="right" single={single} attach={attachEdgeRight} attachSpine={attachSpineRight} />
+              </>
+            ) : null}
+
+            {placed.map((entry) => (
+              <Side
+                key={entry.leaf.key}
+                placed={entry}
+                still={resting}
+                register={register}
+                onEdit={onEdit}
+                unlocked={unlocked}
+                meta={meta}
+                chapters={chapters}
+                photoMap={photoMap}
+                photoList={photoList}
+              />
+            ))}
+
+            {/* The leaf in the air, bending; the next one on, ready and hidden. */}
+            {curls.map((curl) => (
+              <CurlLeaf
+                key={`curl-${curl.a}`}
+                a={curl.a}
+                widths={curlStrips(single)}
+                single={single}
+                shown={curl.shown}
+                stiff={isBoard(curl.front) || isBoard(curl.back)}
+                front={curl.front ? <Face leaf={curl.front} unlocked={unlocked} meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} /> : null}
+                back={
+                  curl.back ? (
+                    <Face leaf={curl.back} unlocked={unlocked} meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />
+                  ) : (
+                    <div aria-hidden className="size-full bg-[#f8f3ec]" />
+                  )
+                }
+                register={engine.registerCurl}
+              />
+            ))}
           </div>
-        </div>
-
-        <div
-          ref={attachBook}
-          className={`absolute inset-x-0 ${single ? `aspect-square ${tall ? "top-[10%]" : "top-0"}` : "inset-y-0"} ${
-            motion ? "[transform-style:preserve-3d]" : ""
-          }`}
-        >
-          {/* The page block, seen past the fore-edges: thinning on the right and
-              thickening on the left as the book is read. */}
-          <div ref={attachEdgeLeft} aria-hidden className={`${styles.pageEdge} ${styles.pageEdgeLeft}`} />
-          <div ref={attachEdgeRight} aria-hidden className={`${styles.pageEdge} ${styles.pageEdgeRight}`} />
-
-          {placed.map((entry) => (
-            <Side
-              key={entry.leaf.key}
-              placed={entry}
-              still={resting}
-              register={register}
-              onEdit={onEdit}
-              unlocked={unlocked}
-              meta={meta}
-              chapters={chapters}
-              photoMap={photoMap}
-              photoList={photoList}
-            />
-          ))}
-        </div>
+        </BookStage>
 
         {wallAt ? (
           <Veil onClick={onVeil} place={wallAt}>
@@ -452,7 +479,8 @@ function Side({
   const key = leaf.key;
   const locked = leafLocked(leaf, unlocked);
   const board = leaf.kind === "front" || leaf.kind === "back";
-  const shown = role !== "hidden";
+  // The leaf in the air is drawn bending (`CurlLeaf`); its flat sides wait under it, hidden.
+  const shown = role === "static" || role === "under";
   const reading = role === "static" && still;
   const editable = reading && !locked && leaf.kind !== "blank" && !(leaf.kind === "page" && leaf.page.kind === "imprint");
   // The spine is on the inside edge: the right of a left page, the left of a right one.
@@ -472,9 +500,7 @@ function Side({
       ref={(node) => register(key, "root", node)}
       data-leaf={key}
       data-role={role}
-      className={`absolute top-0 h-full ${HALF_PLACE[half]} ${styles.side} ${shown ? "" : "invisible"} ${
-        role === "front" || role === "back" ? "will-change-transform" : ""
-      }`}
+      className={`absolute top-0 h-full ${HALF_PLACE[half]} ${styles.side} ${shown ? "" : "invisible"}`}
       aria-hidden={!reading}
       inert={!reading}
     >
@@ -508,15 +534,7 @@ function Side({
         <div
           ref={(node) => register(key, "cast", node)}
           aria-hidden
-          className={
-            role === "front" || role === "back"
-              ? spineRight
-                ? styles.shineLeftPage
-                : styles.shineRightPage
-              : spineRight
-                ? styles.castLeftPage
-                : styles.castRightPage
-          }
+          className={spineRight ? styles.castLeftPage : styles.castRightPage}
         />
       </div>
       {editable ? (
@@ -538,6 +556,42 @@ function Side({
         </button>
       ) : null}
     </div>
+  );
+}
+
+function isBoard(leaf: Leaf | null): boolean {
+  return leaf?.kind === "front" || leaf?.kind === "back";
+}
+
+/**
+ * One face of a bending leaf: the side as `Side` draws it, locked or not,
+ * without its pencil or its light (each strip of the leaf has its own).
+ */
+function Face({
+  leaf,
+  unlocked,
+  meta,
+  chapters,
+  photoMap,
+  photoList,
+}: {
+  leaf: Leaf;
+  unlocked: boolean;
+  meta: BookMeta;
+  chapters: Chapter[];
+  photoMap: Map<string, PhotoAsset>;
+  photoList: PhotoAsset[];
+}) {
+  if (!leafLocked(leaf, unlocked)) {
+    return <LeafView leaf={leaf} meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />;
+  }
+  return (
+    <>
+      <div className="blur-[7px] saturate-50">
+        <LeafView leaf={leaf} locked meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />
+      </div>
+      <div aria-hidden className="absolute inset-0 bg-white/40" />
+    </>
   );
 }
 

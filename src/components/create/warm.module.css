@@ -218,8 +218,6 @@
 .boardSpineRight,
 .shadeLeftPage,
 .shadeRightPage,
-.shineLeftPage,
-.shineRightPage,
 .castLeftPage,
 .castRightPage {
   position: absolute;
@@ -289,28 +287,6 @@
     rgb(40 18 28 / 0.3)
   );
 }
-/* The light catching the curve of a leaf in the air. */
-.shineRightPage,
-.shineLeftPage {
-  opacity: 0;
-  z-index: 5;
-  background: linear-gradient(
-    to right,
-    rgb(255 255 255 / 0) 30%,
-    rgb(255 255 255 / 0.34) 58%,
-    rgb(255 250 245 / 0.1) 72%,
-    rgb(255 255 255 / 0) 86%
-  );
-}
-.shineLeftPage {
-  background: linear-gradient(
-    to left,
-    rgb(255 255 255 / 0) 30%,
-    rgb(255 255 255 / 0.34) 58%,
-    rgb(255 250 245 / 0.1) 72%,
-    rgb(255 255 255 / 0) 86%
-  );
-}
 /* A leaf's shadow on the page under it, its edge moved to where the leaf's is. */
 .castRightPage,
 .castLeftPage {
@@ -332,60 +308,10 @@
   );
 }
 
-/* The page block past the fore-edges, scaled down on the side being read away from. */
-.pageEdge {
-  position: absolute;
-  top: 1.2%;
-  bottom: -0.6%;
-  width: clamp(4px, 1%, 9px);
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    to bottom,
-    #fbf7f0 0,
-    #fbf7f0 1px,
-    #e7ded2 1px,
-    #e7ded2 2px
-  );
-  box-shadow: 3px 6px 10px -5px rgb(90 40 55 / 0.35);
-}
-.pageEdgeRight {
-  left: 100%;
-  transform-origin: left center;
-  border-radius: 0 3px 3px 0;
-  background-image:
-    linear-gradient(to right, rgb(60 30 40 / 0.18), transparent 60%),
-    repeating-linear-gradient(to bottom, #fbf7f0 0, #fbf7f0 1px, #e7ded2 1px, #e7ded2 2px);
-}
-.pageEdgeLeft {
-  right: 100%;
-  transform-origin: right center;
-  border-radius: 3px 0 0 3px;
-  transform: scaleX(0);
-  background-image:
-    linear-gradient(to left, rgb(60 30 40 / 0.18), transparent 60%),
-    repeating-linear-gradient(to bottom, #fbf7f0 0, #fbf7f0 1px, #e7ded2 1px, #e7ded2 2px);
-}
-
 /* The book's shadow on the table. */
 .ground {
   background: radial-gradient(ellipse at center, rgb(90 40 55 / 0.32), rgb(90 40 55 / 0.12) 45%, transparent 70%);
 }
-/* A shut book, breathing a little while it waits to be opened. */
-@keyframes groundBreathe {
-  0%,
-  100% {
-    opacity: 0.8;
-    transform: scale(0.97);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.03);
-  }
-}
-.groundBreathe {
-  animation: groundBreathe 3.2s ease-in-out infinite;
-}
-
 /* The shut book arriving. */
 @keyframes bookIn {
   from {
@@ -436,7 +362,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bookIn,
-  .groundBreathe,
   .veilIn {
     animation: none;
   }

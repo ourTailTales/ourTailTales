@@ -1,0 +1,225 @@
+/*
+ * A book held up in space (`Book3D`): its stage, its thickness, and the
+ * bending leaf. Static geometry here; the engine (`TurnEngine`) writes the
+ * transforms and opacities that move it, so a turn stays on the compositor.
+ *
+ * `--t` is the thickness of the page block, as a share of the stage's width
+ * (it is a size container), so the book is in proportion at every size.
+ */
+.stage {
+  container-type: inline-size;
+  --t: 1.6cqw;
+}
+.stageSingle {
+  --t: 2.8cqw;
+}
+
+/* Drifting in the air: up a little, a slow sway, never linear. */
+@keyframes float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg);
+  }
+  50% {
+    transform: translate3d(0, -1.4%, 0) rotateX(1.8deg) rotateY(-2.2deg) rotateZ(-0.4deg);
+  }
+}
+.float {
+  animation: float 7.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  transform-style: preserve-3d;
+}
+
+/* Its shadow on whatever is below, softer and smaller as it rises. */
+.ground {
+  background: radial-gradient(ellipse at center, rgb(90 40 55 / 0.34), rgb(90 40 55 / 0.13) 45%, transparent 70%);
+}
+@keyframes groundFloat {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(0.9);
+  }
+}
+.groundFloat {
+  animation: groundFloat 7.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* The cloth-covered board under the paper, a little larger than the pages. */
+.case {
+  position: absolute;
+  top: -1.6%;
+  bottom: -1.6%;
+  transform: translateZ(calc(var(--t) * -1 - 1px));
+  background-color: var(--color-rose);
+  background-image:
+    radial-gradient(circle at 30% 15%, rgb(255 255 255 / 0.12), transparent 60%),
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 0.035) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px rgb(120 30 60 / 0.35);
+}
+.caseLeft {
+  left: -1.8%;
+  right: 0;
+  border-radius: 12px 2px 2px 12px;
+}
+.caseRight {
+  left: 0;
+  right: -1.8%;
+  border-radius: 2px 12px 12px 2px;
+}
+
+/* The paper's fore edge, standing down from the page into the block. */
+.foreEdge {
+  position: absolute;
+  top: 0.5%;
+  bottom: 0.5%;
+  width: var(--t);
+  background:
+    linear-gradient(to right, rgb(60 30 40 / 0.05), rgb(60 30 40 / 0.18)),
+    repeating-linear-gradient(to right, #fcf8f2 0, #fcf8f2 1.5px, #e6dccf 1.5px, #e6dccf 2.5px);
+}
+.foreEdgeRight {
+  right: 0;
+  transform-origin: right center;
+  transform: rotateY(-90deg);
+}
+.foreEdgeLeft {
+  left: 0;
+  transform-origin: left center;
+  transform: rotateY(90deg);
+}
+/* And its bottom edge, seen as the book leans back. */
+.footEdge {
+  position: absolute;
+  bottom: 0;
+  height: var(--t);
+  transform-origin: center bottom;
+  transform: rotateX(90deg);
+  background:
+    linear-gradient(to bottom, rgb(60 30 40 / 0.04), rgb(60 30 40 / 0.2)),
+    repeating-linear-gradient(to bottom, #fbf6ef 0, #fbf6ef 1.5px, #e3d8ca 1.5px, #e3d8ca 2.5px);
+}
+.footEdgeRight {
+  left: 0;
+  right: 0.5%;
+}
+.footEdgeLeft {
+  left: 0.5%;
+  right: 0;
+}
+/* The cloth spine, seen beside a board lying shut. */
+.spine {
+  position: absolute;
+  top: -1.6%;
+  bottom: -1.6%;
+  width: calc(var(--t) + 2px);
+  background-color: var(--color-rose-deep);
+  background-image: linear-gradient(to right, rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.12) 45%, rgb(0 0 0 / 0.25));
+}
+.spineRight {
+  left: 0;
+  transform-origin: left center;
+  transform: rotateY(90deg);
+}
+.spineLeft {
+  right: 0;
+  transform-origin: right center;
+  transform: rotateY(-90deg);
+}
+
+/* A strip of a bending leaf, hinged on its left edge to the strip before it. */
+.strip {
+  transform-origin: left center;
+}
+.face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: #fff;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.faceBack {
+  transform: rotateY(180deg);
+}
+.faceEdgeFront {
+  border-radius: 0 10px 10px 0;
+}
+.faceEdgeBack {
+  border-radius: 10px 0 0 10px;
+}
+/* The paper curving into the binding, on the strip at the spine. */
+.faceSpineFront::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 50%;
+  background: linear-gradient(to right, rgb(60 30 40 / 0.2), rgb(60 30 40 / 0.06) 40%, transparent);
+  pointer-events: none;
+}
+/* A strip turned from the light. */
+.shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, rgb(40 18 28 / 0.5), rgb(40 18 28 / 0.62));
+  pointer-events: none;
+}
+/* The bright band where the curve faces the lamp. */
+.shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, rgb(255 252 248 / 0.2), rgb(255 252 248 / 0.95) 55%, rgb(255 252 248 / 0.25));
+  pointer-events: none;
+}
+
+/* The shut book arriving into view: rising from below, settling with a little give. */
+@keyframes arrive {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 9%, 0) scale(0.9) rotateX(14deg);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.arrive {
+  animation: arrive 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* A sparkle as the back cover lands. */
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.15) rotate(45deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2) rotate(110deg);
+  }
+}
+.spark {
+  filter: drop-shadow(0 0 4px rgb(255 236 200 / 0.9));
+  animation: spark 1100ms cubic-bezier(0.2, 0.8, 0.3, 1) var(--delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float,
+  .groundFloat,
+  .arrive {
+    animation: none;
+  }
+  .spark {
+    display: none;
+  }
+}

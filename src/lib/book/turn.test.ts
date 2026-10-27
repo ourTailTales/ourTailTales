@@ -4,6 +4,10 @@ import { bookPages, bookSpreads } from "@/lib/book/spreads";
 import {
   centerShift,
   cubicBezier,
+  curlAngles,
+  curlsOf,
+  CURL_STRIPS,
+  CURL_STRIPS_PAGE,
   dragProgress,
   FLICK_SPEED,
   leafPose,
@@ -14,6 +18,8 @@ import {
   releaseSpeed,
   slotsOf,
   stageOf,
+  stripLight,
+  stripOffsets,
   turnMs,
   viewAt,
   type Placed,
@@ -245,5 +251,87 @@ describe("releaseSpeed", () => {
     expect(releaseSpeed(samples, 1400)).toBe(0);
     expect(releaseCompletes(0.25, releaseSpeed(samples, 1400)).complete).toBe(false);
     expect(releaseSpeed([], 0)).toBe(0);
+  });
+});
+
+describe("a bending leaf", () => {
+  it("is cut into strips that cover the page exactly", () => {
+    for (const widths of [CURL_STRIPS, CURL_STRIPS_PAGE]) {
+      expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(1, 9);
+      const offsets = stripOffsets(widths);
+      expect(offsets[0]).toBe(0);
+      expect(offsets[offsets.length - 1]! + widths[widths.length - 1]!).toBeCloseTo(1, 9);
+    }
+  });
+
+  it("lies flat at rest on either side", () => {
+    for (const lean of [1, -1, 0]) {
+      expect(curlAngles(0, CURL_STRIPS, lean).every((angle) => Math.abs(angle) < 1e-9)).toBe(true);
+      expect(curlAngles(1, CURL_STRIPS, lean).every((angle) => Math.abs(angle + 180) < 1e-9)).toBe(true);
+    }
+  });
+
+  it("bends with its edge leading the way it is turned", () => {
+    const on = curlAngles(0.4, CURL_STRIPS, 1);
+    // Further over from the spine to the edge: every strip turned past the one before.
+    on.slice(1).forEach((angle, i) => expect(angle).toBeLessThan(on[i]!));
+    const back = curlAngles(0.6, CURL_STRIPS, -1);
+    back.slice(1).forEach((angle, i) => expect(angle).toBeGreaterThan(back[i]!));
+    // Really bent, not a card: the edge well ahead of the binding.
+    expect(on[0]! - on[on.length - 1]!).toBeGreaterThan(40);
+  });
+
+  it("never bends back on itself or past the far side", () => {
+    for (let p = 0; p <= 1.0001; p += 0.05) {
+      for (const lean of [1, 0.3, -0.4, -1]) {
+        for (const angle of curlAngles(p, CURL_STRIPS, lean)) {
+          expect(angle).toBeLessThanOrEqual(1e-9);
+          expect(angle).toBeGreaterThanOrEqual(-180 - 1e-9);
+        }
+      }
+    }
+  });
+
+  it("swings a phone page only as far as it is told", () => {
+    const angles = curlAngles(1, CURL_STRIPS_PAGE, 1, 168);
+    expect(angles.every((angle) => Math.abs(angle + 168) < 1e-9)).toBe(true);
+  });
+
+  it("lights each face only while it faces the reader", () => {
+    expect(stripLight(0)).toMatchObject({ frontShade: 0 });
+    expect(stripLight(-180)).toMatchObject({ backShade: 0 });
+    // Edge on: both faces dark.
+    expect(stripLight(-90).frontShade).toBeCloseTo(0.5, 5);
+    expect(stripLight(-90).backShade).toBeCloseTo(0.45, 5);
+    // The glint is where the curve faces the lamp, not lying flat.
+    expect(stripLight(-52).shine).toBeGreaterThan(stripLight(-5).shine * 4);
+  });
+
+  it("draws the leaf in the air, and the ones either side ready", () => {
+    const spreads = bookSpreads(book(6));
+    const idle = curlsOf(spreads, { kind: "idle", s: 2 }, { kind: "idle", s: 2 }, false);
+    expect(idle).toEqual([
+      { a: 2, front: slotsOf(spreads[2], false).right, back: slotsOf(spreads[3], false).left, shown: false },
+      { a: 1, front: slotsOf(spreads[1], false).right, back: slotsOf(spreads[2], false).left, shown: false },
+    ]);
+    // Turning either of them: the same one, shown, so it is never drawn twice.
+    const on = curlsOf(spreads, { kind: "turn", a: 2 }, { kind: "idle", s: 2 }, false);
+    expect(on.map((curl) => [curl.a, curl.shown])).toEqual([
+      [2, true],
+      [1, false],
+    ]);
+    const back = curlsOf(spreads, { kind: "turn", a: 1 }, { kind: "idle", s: 2 }, false);
+    expect(back.map((curl) => [curl.a, curl.shown])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+    // At the back cover there is nothing left to turn on, only back.
+    const last = spreads.length - 1;
+    expect(curlsOf(spreads, { kind: "idle", s: last }, { kind: "idle", s: last }, false).map((curl) => curl.a)).toEqual([last - 1]);
+    // Shut on the front cover, only on.
+    expect(curlsOf(spreads, { kind: "idle", s: 0 }, { kind: "idle", s: 0 }, false).map((curl) => curl.a)).toEqual([0]);
+    // A phone page has plain paper on its back.
+    const pages = bookPages(book(4));
+    expect(curlsOf(pages, { kind: "idle", s: 1 }, { kind: "idle", s: 1 }, true)[0]).toMatchObject({ a: 1, back: null });
   });
 });

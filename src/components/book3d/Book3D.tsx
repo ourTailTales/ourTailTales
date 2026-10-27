@@ -1,0 +1,292 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+
+import styles from "@/components/book3d/book3d.module.css";
+import type { CurlParts } from "@/components/create/turnEngine";
+import { stripOffsets } from "@/lib/book/turn";
+
+/**
+ * The pieces of a book held up in space, shared by the landing page's
+ * sample (`PeekBook`) and the revealed book (`FlipBook`). The engine that
+ * moves them is `TurnEngine`; these only draw.
+ *
+ * - `BookStage`: the space the book floats in. A perspective, a slow drift
+ *   and sway, its soft shadow below breathing with it, and on a desktop a
+ *   gentle lean toward the pointer.
+ * - `PageBlock`: the thickness under each half of an open book. The fore
+ *   edge and the bottom edge of the paper, and the cloth-covered board under
+ *   them, all in 3D, scaled in depth by the engine as the book is read.
+ * - `CurlLeaf`: a leaf in the air, as hinged strips from the spine to the
+ *   edge so the paper bends, each with its slice of the page on the front
+ *   and of the next page on the back, and their light.
+ *
+ * Everything moves by transform and opacity, written by the engine.
+ */
+
+/** Sideways and up-down lean toward the pointer, in degrees, at most. */
+const PARALLAX = { x: 5, y: 3.5 } as const;
+
+export function BookStage({
+  motion,
+  single,
+  className = "",
+  style,
+  attachGround,
+  children,
+  under,
+}: {
+  motion: boolean;
+  single: boolean;
+  className?: string;
+  style?: CSSProperties;
+  attachGround: (node: HTMLElement | null) => void;
+  children: ReactNode;
+  /** Laid over the book, outside its 3D (a wall, a sparkle). */
+  under?: ReactNode;
+}) {
+  const lean = useRef<HTMLDivElement>(null);
+
+  // On a desktop the book leans a little toward the pointer, eased; never
+  // while a button is down (it is being turned), never on a touch screen.
+  useEffect(() => {
+    const node = lean.current?.parentElement;
+    if (!motion || !node || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    let frame = 0;
+    const goal = { x: 0, y: 0 };
+    const now = { x: 0, y: 0 };
+    const step = (): void => {
+      frame = 0;
+      now.x += (goal.x - now.x) * 0.08;
+      now.y += (goal.y - now.y) * 0.08;
+      if (lean.current) {
+        lean.current.style.transform = `rotateX(${(-now.y * PARALLAX.y).toFixed(3)}deg) rotateY(${(now.x * PARALLAX.x).toFixed(3)}deg)`;
+      }
+      if (Math.abs(goal.x - now.x) > 0.001 || Math.abs(goal.y - now.y) > 0.001) frame = requestAnimationFrame(step);
+    };
+    const kick = (): void => {
+      if (!frame) frame = requestAnimationFrame(step);
+    };
+    const onMove = (event: PointerEvent): void => {
+      if (event.pointerType !== "mouse") return;
+      if (event.buttons) {
+        goal.x = now.x;
+        goal.y = now.y;
+        return;
+      }
+      const box = node.getBoundingClientRect();
+      goal.x = Math.max(-1, Math.min(1, ((event.clientX - box.left) / box.width) * 2 - 1));
+      goal.y = Math.max(-1, Math.min(1, ((event.clientY - box.top) / box.height) * 2 - 1));
+      kick();
+    };
+    const onLeave = (): void => {
+      goal.x = 0;
+      goal.y = 0;
+      kick();
+    };
+    node.addEventListener("pointermove", onMove);
+    node.addEventListener("pointerleave", onLeave);
+    return () => {
+      node.removeEventListener("pointermove", onMove);
+      node.removeEventListener("pointerleave", onLeave);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [motion]);
+
+  return (
+    <div className={`relative ${styles.stage} ${single ? styles.stageSingle : ""} ${className}`} style={{ ...style, perspective: motion ? (single ? "1600px" : "2600px") : undefined }}>
+      {/* The book's shadow below it, breathing as it floats. */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-[6%] top-[100%] h-[16%] -translate-y-[35%]">
+        <div ref={attachGround} className="h-full w-full">
+          <div className={`h-full w-full ${styles.ground} ${motion ? styles.groundFloat : ""}`} />
+        </div>
+      </div>
+      <div ref={lean} className="absolute inset-0 [transform-style:preserve-3d]">
+        <div className={`absolute inset-0 [transform-style:preserve-3d] ${motion ? styles.float : ""}`}>{children}</div>
+      </div>
+      {under}
+    </div>
+  );
+}
+
+/**
+ * The paper and board under one half of an open book, drawn to the engine's
+ * `edgeLeft` / `edgeRight` (which scales its depth). With `spine`, the cloth
+ * spine standing beside it, seen when the book is shut on that side.
+ */
+export function PageBlock({
+  side,
+  attach,
+  attachSpine,
+  single,
+}: {
+  side: "left" | "right";
+  attach: (node: HTMLElement | null) => void;
+  attachSpine: (node: HTMLElement | null) => void;
+  single: boolean;
+}) {
+  const left = side === "left";
+  return (
+    <div
+      ref={attach}
+      aria-hidden
+      className={`pointer-events-none absolute inset-y-0 [transform-style:preserve-3d] ${
+        single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"
+      }`}
+    >
+      <div className={`${styles.case} ${left ? styles.caseLeft : styles.caseRight}`} />
+      <div className={`${styles.foreEdge} ${left ? styles.foreEdgeLeft : styles.foreEdgeRight}`} />
+      <div className={`${styles.footEdge} ${left ? styles.footEdgeLeft : styles.footEdgeRight}`} />
+      <div ref={attachSpine} className={`${styles.spine} ${left ? styles.spineLeft : styles.spineRight}`} style={{ opacity: 0 }} />
+    </div>
+  );
+}
+
+/**
+ * A leaf in the air (or ready to be): the leaf after spread `a`, bending
+ * over the spine as the engine says. `front` is the side lying on the right
+ * before it turns, `back` the side it shows once over (the next spread's left
+ * page; on a phone, the plain back of the paper). `shown` is false while it
+ * is only drawn ahead, ready for the next turn.
+ */
+export function CurlLeaf({
+  a,
+  widths,
+  single,
+  shown,
+  stiff,
+  front,
+  back,
+  register,
+}: {
+  a: number;
+  widths: readonly number[];
+  single: boolean;
+  shown: boolean;
+  /** A board does not bend. */
+  stiff: boolean;
+  front: ReactNode;
+  back: ReactNode;
+  register: (a: number, parts: CurlParts | null) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  // The elements the engine writes to, gathered as they mount.
+  const [nodes] = useState(() => ({
+    strips: [] as HTMLElement[],
+    frontShades: [] as HTMLElement[],
+    backShades: [] as HTMLElement[],
+    shines: [] as HTMLElement[],
+  }));
+  const offsets = stripOffsets(widths);
+
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    register(a, { root: root.current, ...nodes, stiff });
+    return () => register(a, null);
+  }, [a, register, stiff, nodes]);
+
+  const keep = useCallback(
+    (list: HTMLElement[], i: number) => (node: HTMLElement | null) => {
+      if (node) list[i] = node;
+    },
+    [],
+  );
+
+  const strip = (i: number): ReactNode => {
+    if (i >= widths.length) return null;
+    const width = widths[i]!;
+    const offset = offsets[i]!;
+    const last = i === widths.length - 1;
+    // A hair of overlap at each hinge, so no seam of light shows through the bend.
+    const share = i === 0 ? width * 100 : (width / widths[i - 1]!) * 100;
+    return (
+      <div
+        ref={keep(nodes.strips, i)}
+        className={`absolute top-0 h-full [transform-style:preserve-3d] ${styles.strip}`}
+        style={{
+          left: i === 0 ? 0 : "calc(100% - 2px)",
+          width: `calc(${share}% + ${last ? 0 : 2}px)`,
+        }}
+      >
+        <div className={`${styles.face} ${last ? styles.faceEdgeFront : ""} ${i === 0 ? styles.faceSpineFront : ""}`}>
+          <div className="absolute top-0 h-full" style={{ width: `${100 / width}%`, left: `${(-offset / width) * 100}%` }}>
+            {front}
+          </div>
+          <div ref={keep(nodes.frontShades, i)} className={styles.shade} style={{ opacity: 0 }} />
+          <div ref={keep(nodes.shines, i)} className={styles.shine} style={{ opacity: 0 }} />
+        </div>
+        <div className={`${styles.face} ${styles.faceBack} ${last ? styles.faceEdgeBack : ""}`}>
+          <div
+            className="absolute top-0 h-full"
+            style={{ width: `${100 / width}%`, left: `${(-(1 - offset - width) / width) * 100}%` }}
+          >
+            {back}
+          </div>
+          <div ref={keep(nodes.backShades, i)} className={styles.shade} style={{ opacity: 0 }} />
+        </div>
+        {strip(i + 1)}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      ref={root}
+      aria-hidden
+      // Copies of pages drawn to bend: never read, never focused.
+      inert
+      className={`pointer-events-none absolute top-0 h-full [transform-style:preserve-3d] ${single ? "left-0 w-full" : "left-1/2 w-1/2"}`}
+      style={{ visibility: shown ? "visible" : "hidden" }}
+    >
+      {strip(0)}
+    </div>
+  );
+}
+
+const SPARKS = Array.from({ length: 16 }, (_, at) => {
+  const angle = (at / 16) * Math.PI * 2 + (at % 2) * 0.3;
+  const reach = 30 + ((at * 29) % 16);
+  return {
+    at,
+    x: `${50 + Math.round(Math.cos(angle) * reach * 0.62)}%`,
+    y: `${50 + Math.round(Math.sin(angle) * reach)}%`,
+    size: 10 + ((at * 7) % 10),
+    delay: `${(at % 5) * 70}ms`,
+    color: ["var(--color-butter)", "var(--color-blush)", "#ffffff", "var(--color-peach)"][at % 4]!,
+  };
+});
+
+/** A little sparkle round the book as it closes on its back cover. Decoration only. */
+export function Sparkles() {
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 z-30 block">
+      {SPARKS.map((spark) => (
+        <svg
+          key={spark.at}
+          viewBox="0 0 24 24"
+          className={`absolute ${styles.spark}`}
+          style={
+            {
+              width: spark.size,
+              height: spark.size,
+              left: `calc(${spark.x} - ${spark.size / 2}px)`,
+              top: `calc(${spark.y} - ${spark.size / 2}px)`,
+              color: spark.color,
+              "--delay": spark.delay,
+            } as CSSProperties
+          }
+        >
+          <path fill="currentColor" d="M12 0c.6 6.2 5.8 11.4 12 12-6.2.6-11.4 5.8-12 12-.6-6.2-5.8-11.4-12-12C6.2 11.4 11.4 6.2 12 0z" />
+        </svg>
+      ))}
+    </span>
+  );
+}

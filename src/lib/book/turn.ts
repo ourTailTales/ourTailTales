@@ -322,3 +322,106 @@ export function leafPose(p: number, single: boolean): {
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
+
+/* ------------------------------- a bending leaf ------------------------------- */
+
+/**
+ * A leaf in the air is not a stiff card: it is drawn as a chain of hinged
+ * strips from the spine to the free edge (`CurlLeaf`), each turned a little
+ * further than the one before, so the paper bows the way a page does when it
+ * is lifted by its edge. These are the strips' widths, as shares of the page,
+ * narrowing toward the edge where the bend is tightest.
+ */
+export const CURL_STRIPS = [0.3, 0.2, 0.15, 0.13, 0.12, 0.1] as const;
+/** On a phone a page is narrower, and five strips bend it as well. */
+export const CURL_STRIPS_PAGE = [0.32, 0.22, 0.17, 0.15, 0.14] as const;
+
+/** Where each strip starts, from the spine, as a share of the page. */
+export function stripOffsets(widths: readonly number[]): number[] {
+  const offsets: number[] = [];
+  let at = 0;
+  for (const width of widths) {
+    offsets.push(at);
+    at += width;
+  }
+  return offsets;
+}
+
+/**
+ * The angle of every strip of a leaf `p` of the way over, from the spine
+ * strip to the edge strip, in degrees about the spine (negative toward the
+ * left). Cumulative: strip `i` is turned by the difference from strip `i - 1`.
+ *
+ * The edge leads: lifted by its edge, the paper there is further over than
+ * the paper at the binding, which catches up as the leaf lands. `lean` is
+ * which way it is being turned (1 on, -1 back, in between while it changes
+ * its mind), so a page turned back leads with its edge the other way. Every
+ * strip is flat at 0 and at 1, so a leaf at rest is a plain page.
+ *
+ * On a phone (`single`) the page swings away from its left edge only as far
+ * as `maxTurn` degrees, past which it has left the screen.
+ */
+export function curlAngles(
+  p: number,
+  widths: readonly number[],
+  lean: number,
+  maxTurn = 180,
+): number[] {
+  const q = clamp01(p);
+  const forward = (1 + Math.max(-1, Math.min(1, lean))) / 2;
+  const offsets = stripOffsets(widths);
+  return widths.map((width, i) => {
+    // The middle of the strip, from the spine (0) to the edge (1).
+    const t = Math.min(1, offsets[i]! + width / 2);
+    const g = 1.55 - 1.1 * t;
+    const on = Math.pow(q, g);
+    const back = 1 - Math.pow(1 - q, g);
+    return -maxTurn * (forward * on + (1 - forward) * back);
+  });
+}
+
+/**
+ * How a strip at `angle` catches the light: `shade` darkens a face turned
+ * away from it, `shine` is the bright band where the curve faces the lamp
+ * (up and to the left of the reader). Front faces are seen from 0 to -90
+ * degrees, back faces from -90 to -180.
+ */
+export function stripLight(angle: number): { frontShade: number; backShade: number; shine: number } {
+  const radians = (-angle * Math.PI) / 180;
+  const facing = Math.cos(radians);
+  const glint = Math.exp(-(((-angle - 52) / 22) ** 2)) + 0.6 * Math.exp(-(((-angle - 128) / 22) ** 2));
+  return {
+    frontShade: clamp01((1 - Math.max(facing, 0)) * 0.5),
+    backShade: clamp01((1 - Math.max(-facing, 0)) * 0.45),
+    shine: clamp01(glint * 0.42),
+  };
+}
+
+/** A bending leaf to draw: the one after spread `a`, its two faces, and whether it is in the air. */
+export type Curl = { a: number; front: Leaf | null; back: Leaf | null; shown: boolean };
+
+/**
+ * The bending leaves to draw: the one in the air, if a leaf is, and the
+ * leaves either side of where the book lies (`ready`, the view drawn ahead),
+ * hidden, so a turn on or back finds its strips already made rather than
+ * drawing them as it lifts.
+ */
+export function curlsOf(spreads: readonly Spread[], view: View, ready: View, single: boolean): Curl[] {
+  const leaf = (a: number, shown: boolean): Curl | null => {
+    if (a < 0 || a >= spreads.length - 1) return null;
+    const front = slotsOf(spreads[a], single).right;
+    const back = single ? null : slotsOf(spreads[a + 1], single).left;
+    return { a, front, back, shown };
+  };
+  const out: Curl[] = [];
+  const live = view.kind === "turn" ? leaf(view.a, true) : null;
+  if (live) out.push(live);
+  // Lying open at `s`, the leaf on is `s` and the leaf back is `s - 1`;
+  // in the air after `a`, the ones beyond it either way.
+  const near = ready.kind === "idle" ? [ready.s, ready.s - 1] : [ready.a + 1, ready.a - 1];
+  for (const a of near) {
+    const ahead = leaf(a, false);
+    if (ahead && !out.some((curl) => curl.a === a)) out.push(ahead);
+  }
+  return out;
+}
