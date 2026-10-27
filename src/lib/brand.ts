@@ -6,6 +6,10 @@ export const brand = {
   name: "ourTailTales",
   domain: "ourtailtales.com",
   line: "Their life, in chapters.",
+  instagram: {
+    handle: "officialourtailtales",
+    url: "https://www.instagram.com/officialourtailtales/",
+  },
   /** Landing / cover title — problem-first hook. */
   title: "Their story is still in your camera roll.",
   /** Hero subtitle — bridges the problem to the free offer. */

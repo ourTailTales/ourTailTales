@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { BrandMark } from "@/components/BrandMark";
+import { InstagramLink } from "@/components/InstagramLink";
 import { brand } from "@/lib/brand";
 
 const linkClass =
@@ -19,6 +20,10 @@ export function Footer() {
         <div>
           <BrandMark href="/" size="sm" />
           <p className="ott-hand mt-1 text-xl text-ink-soft">{brand.line}</p>
+          <p className="mt-2 text-sm text-ink-soft">
+            Follow the pets we make books for:{" "}
+            <InstagramLink className={`${linkClass} gap-1.5 font-medium`} />
+          </p>
         </div>
         <div className="flex flex-col gap-1 sm:items-end">
           <nav

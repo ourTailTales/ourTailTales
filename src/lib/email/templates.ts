@@ -171,7 +171,7 @@ function layout(args: {
           <td style="padding:0 32px 32px 32px;">
             <p style="margin:0;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:${colors.inkFaint};border-top:1px solid ${colors.line};padding-top:16px;">
               ${brand.name} · ${escapeHtml(brand.line)}<br>
-              <a href="${escapeAttribute(SITE_URL)}" style="color:${colors.inkFaint};">${escapeHtml(siteLabel())}</a>
+              <a href="${escapeAttribute(SITE_URL)}" style="color:${colors.inkFaint};">${escapeHtml(siteLabel())}</a> · Instagram <a href="${escapeAttribute(brand.instagram.url)}" style="color:${colors.inkFaint};">@${escapeHtml(brand.instagram.handle)}</a>
             </p>
           </td>
         </tr>
