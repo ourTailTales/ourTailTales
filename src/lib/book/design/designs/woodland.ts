@@ -454,4 +454,5 @@ export const WOODLAND_THEME = defineScrapbookTheme({
   tagline: { cheerful: "trails, tails & cozy days", memorial: "every trail, together", font: "script", size: 19, color: "title", years: false },
   imprint: () => [ORN.fallenLeaves, 0.17],
   back: { paper: (style, random) => [topoBackground(style, random, 0.9)], scriptHeading: false, closingFont: "hand" },
+  cover: { ground: "topo", wreath: null, topper: { cheerful: ORN.patchForest, memorial: ORN.patchForest }, label: "deckle", portrait: "oval" },
 });

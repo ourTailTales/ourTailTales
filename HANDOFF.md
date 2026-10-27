@@ -259,7 +259,7 @@ The brief: mostly women buyers, who want something cute, flowery and closer to a
 - **The AI now also returns** the pet's vibe (personality, energy), the best cover photo and each chapter's scene.
 - **Pricing.** The PDF is a flat `DIGITAL_PRICE` ($14.99) whatever the length; more chapters are offered as an add-on on the buy sheet (`lengthUpgrades`).
 - **Flow.** Landing → start card (name, dog/cat, photos) → the book assembles live (the email is asked here, "in case you step away") → the reveal → the buy sheet. Three taps from the landing page to a price. The password wall stays, written as an invitation. In the editor you tap the page itself to change a photo or words.
-- **Known limits.** The woodland "elevation" line says "up we go!" rather than a height (we have no elevation data). Clean Classic and Clean Bold still use the editor's cover styles; the three scrapbook themes draw their own cover and ignore the cover font and position settings (the editor hides them).
+- **Known limits.** The woodland "elevation" line says "up we go!" rather than a height (we have no elevation data). (The cover styles were redesigned on 27 October; see below.)
 - **Owner action.** No new environment variables or migrations. Proof each theme in print (item 6 above).
 
 ## Changes of 26 October 2026, evening (15 themes, story text, full editing)
@@ -271,3 +271,11 @@ The brief: mostly women buyers, who want something cute, flowery and closer to a
 - **Editing.** Every element on every page can be moved, resized, rotated, restyled or removed, stickers added, photos reframed; closing line, back cover, chapter and page order are editable. Edits are a layer over the theme's design (`src/lib/book/design/overrides.ts`), so screen and print match and new themes get editing for free. Text and photos are held inside the print safe area; overlaps are flagged in the pre-order check.
 - **Generation screen.** Shows the real book appearing in its theme, a checklist of what was learned from the album, a trail of places, and honest time left.
 - **Owner action.** Proof a book in a few of the new themes too (Road Trip's fine pinstripes and Cozy Winter's knit papers are the most likely to shift in print).
+
+## Changes of 27 October 2026 (cover styles redesigned)
+
+- **Six cover styles, every one in every theme** (`src/lib/book/coverLayouts.ts`, `src/lib/book/design/covers/`): Classic, Snapshot, Full photo, Collage, Portrait, Monogram. The style is the composition; the theme dresses it (`CoverDressing` in each theme file: its ground, wreath, topper, label cut and portrait frame). Clean Classic and Clean Bold have their own minimal versions of all six. The back cover and spine follow the front's style.
+- **One renderer.** The old editor-style covers (`CoverLayoutChrome`, `LayoutThumbnail`, `NamePositionPicker`, the cover-name, scrim and plate code in `cover-pdf.ts`, `gradient-png.ts`) are gone: screen and print both draw the design, so the edit layer works on every cover. An edge-to-edge photograph (`Print.edgeToEdge`) is mirrored into the bleed and board wrap in the print file only.
+- **Old drafts.** `coverStyleOf` reads minimal and editorial as Full photo, keepsake as Monogram; `coverLetteringOf` turns an old Caveat choice into the theme's script and the other fonts into its display face (only where the old setting ever showed). The old anchor, size, bold and underline are dropped (`migrateCoverMeta`, applied when a local book is restored).
+- **Controls.** The cover panel has the name, the style picker (each style drawn on this book), Script/Display lettering when the theme has two faces, colours and the photo. The name is moved and restyled on the cover itself. Picking a style keeps only the owner's words in the cover's edits.
+- **Owner action.** None. Proof a Full photo cover in print: its band and the mirrored wrap are new to the printer.

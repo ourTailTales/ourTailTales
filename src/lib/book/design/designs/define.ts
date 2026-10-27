@@ -62,6 +62,32 @@ export type ScrapbookTheme = {
   };
   /** How the theme takes the pet's own colour into its tint, beyond the polka-dot heart. */
   petTint?: (pet: string) => Partial<Tint>;
+  /** How the theme dresses the cover styles beyond its own classic cover (`design/covers`). */
+  cover: CoverDressing;
+};
+
+/** How a theme's name labels are cut: its card's edge, made a label. */
+export type CoverLabelEdge = "scallop" | "deckle" | "cloud" | "ticket" | "rounded";
+
+/**
+ * What the cover styles take from a theme besides its palette, type, papers
+ * and kit: the ground they are printed on, its ring of flowers, the small
+ * thing it sets on a frame's crown, how its labels are cut, and the shape of
+ * its framed portrait.
+ */
+export type CoverDressing = {
+  /**
+   * One of the theme's own `backgrounds`, by name: the quiet ground a
+   * snapshot, a collage or a portrait is laid on. One with no scenery along
+   * its foot, where the name goes.
+   */
+  ground: string;
+  /** Its wreath, for a round frame: the cheerful one and the gentle one. None, for a theme with no ring of its own. */
+  wreath: { cheerful: string; memorial: string } | null;
+  /** Set on the crown of a frame: a bow, a star, a sun. */
+  topper: { cheerful: string; memorial: string };
+  label: CoverLabelEdge;
+  portrait: "arch" | "oval";
 };
 
 /** A theme, checked against the shape the page builder reads. */

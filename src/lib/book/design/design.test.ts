@@ -17,6 +17,7 @@ import {
   withDesign,
   withTheme,
 } from "@/lib/book/design";
+import { COVER_LAYOUTS } from "@/lib/book/coverLayouts";
 import { coverContext, designBackCover, designFrontCover } from "@/lib/book/design/cover";
 import { FACES } from "@/lib/book/design/faces";
 import {
@@ -452,17 +453,15 @@ describe("decoration that makes sense", () => {
 });
 
 describe("covers", () => {
-  it("wear the theme in the scrapbook themes and the editor's style otherwise", () => {
+  it("are drawn in every style by the theme, with the cover photograph on them", () => {
     for (const theme of THEMES) {
       const { meta, chapters } = book(theme);
-      const context = coverContext({ meta, chapters });
-      const front = designFrontCover(context);
-      expect(Boolean(front), theme).toBe(theme !== "classic" && theme !== "bold");
-      if (front) {
-        expect(wordsOf(front)).toMatch(/Biscuit/);
-        expect(front.prints[0]?.photoId).toBe("p-0-0");
+      for (const layout of COVER_LAYOUTS) {
+        const front = designFrontCover(coverContext({ meta: { ...meta, coverLayoutId: layout.id }, chapters }));
+        expect(wordsOf(front), `${theme} ${layout.id}`).toMatch(/Biscuit/);
+        expect(front.prints.length, `${theme} ${layout.id}`).toBeGreaterThan(0);
+        if (layout.id !== "collage") expect(front.prints[0]?.photoId, `${theme} ${layout.id}`).toBe("p-0-0");
       }
-      expect(designFrontCover(coverContext({ meta: { ...meta, coverLayoutId: "portrait" }, chapters }))).toBeNull();
     }
   });
 

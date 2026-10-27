@@ -5,25 +5,18 @@ import { ImageMinus, Info, RefreshCw } from "lucide-react";
 
 import { AddMediaControl } from "@/components/editor/AddMediaControl";
 import { CustomCoverPanel } from "@/components/editor/CustomCoverPanel";
-import { CoverStylePicker } from "@/components/studio/CoverStylePicker";
+import { CoverLetteringPicker, CoverStylePicker } from "@/components/studio/CoverStylePicker";
 import { ChapterOrder, ClosingEditor, PageOrder } from "@/components/studio/controls/BookStructure";
 import { LayoutPicker } from "@/components/studio/LayoutPicker";
-import { NamePositionPicker } from "@/components/studio/controls/NamePositionPicker";
 import { PageVideos } from "@/components/studio/controls/PageVideos";
 import { PhotoPicker, photoLabel } from "@/components/studio/controls/PhotoPicker";
 import { TooLongWarning } from "@/components/studio/controls/TooLongWarning";
 import { UnprintableWarning } from "@/components/studio/controls/UnprintableWarning";
 import { Tabs } from "@/components/studio/controls/Tabs";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
-import {
-  COVER_FONTS,
-  DEFAULT_COVER_FONT,
-  DEFAULT_COVER_LAYOUT,
-  DEFAULT_COVER_NAME_SIZE,
-  defaultNameAnchor,
-} from "@/lib/book/coverLayouts";
+import { cleanEdits, keepWordsOnly } from "@/lib/book/page-edits";
+import { coverContext, coverLetterings } from "@/lib/book/design/cover";
 import { track } from "@/lib/analytics";
-import { isDecorated, resolveTheme } from "@/lib/book/design";
 import { layoutNoteCount, maxPhotosOnPage } from "@/lib/book/layouts";
 import {
   MAX_NOTE_LENGTH,
@@ -35,7 +28,7 @@ import {
 import type { StudioSlide } from "@/lib/book/studio";
 import { BRAND_PALETTE, sanitizePalette } from "@/lib/book/palette";
 import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
-import type { CoverFontId } from "@/types/book";
+import type { CoverLayoutId, CoverLettering } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 import { SCENE_IDS, type SceneId } from "@/types/theme";
 
@@ -55,15 +48,8 @@ const SCENE_LABELS: Record<SceneId, string> = {
   mixed: "\u2728 A bit of everything",
 };
 
-const NAME_SIZES = [
-  1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10,
-] as const;
-
 const inputClass =
   "w-full rounded-lg border border-page-line bg-white px-3.5 py-2.5 text-base text-page-ink outline-none sm:text-sm transition-colors placeholder:text-page-ink-faint focus:border-periwinkle focus:ring-2 focus:ring-periwinkle/20";
-
-const selectClass =
-  "h-10 w-full rounded-lg border border-page-line bg-white px-2.5 text-base text-page-ink outline-none sm:text-sm transition-colors hover:border-periwinkle focus:border-periwinkle focus:ring-2 focus:ring-periwinkle/20";
 
 /**
  * The tools for whichever page is selected — and only those.
@@ -174,14 +160,25 @@ function CoverPanel({
   const chapters = useOurTailTalesStore((state) => state.chapters);
   const [showUpload, setShowUpload] = useState(false);
 
-  const layoutId = meta.coverLayoutId ?? DEFAULT_COVER_LAYOUT;
-  // The scrapbook themes letter the name themselves on their own cover, so
-  // the font, size and position settings would change nothing there.
-  const themedFront =
-    layoutId === DEFAULT_COVER_LAYOUT && isDecorated(resolveTheme(meta, chapters));
-  const fontId = meta.coverFontId ?? DEFAULT_COVER_FONT;
-  const anchor = meta.coverNameAnchor ?? defaultNameAnchor(layoutId);
-  const nameSize = meta.coverNameSize ?? DEFAULT_COVER_NAME_SIZE;
+  // The theme's script and display faces for the name, and which the cover uses now.
+  const letterings = useMemo(
+    () => coverLetterings(coverContext({ meta, chapters, photos: new Map(photos.map((photo) => [photo.id, photo])) })),
+    [meta, chapters, photos],
+  );
+
+  // A new style is a new composition: where things were moved to belonged
+  // to the old one, so only the owner's own words come along.
+  const pickStyle = (coverLayoutId: CoverLayoutId) => {
+    const edits = meta.pageEdits ?? {};
+    setMeta({ coverLayoutId, pageEdits: { ...edits, cover: keepWordsOnly(edits.cover), back: keepWordsOnly(edits.back) } });
+  };
+  // The lettering chosen here wins over a face picked for the name on the cover itself.
+  const pickLettering = (coverLettering: CoverLettering) => {
+    const cover = meta.pageEdits?.cover;
+    const nameEdit = cover?.elements?.["t:name"];
+    const elements = nameEdit?.font ? { ...cover!.elements, "t:name": { ...nameEdit, font: undefined } } : cover?.elements;
+    setMeta({ coverLettering, ...(cover ? { pageEdits: { ...meta.pageEdits, cover: cleanEdits({ ...cover, elements }) } } : {}) });
+  };
 
   return (
     <Panel title="Cover" hint="The first thing anyone sees.">
@@ -196,67 +193,27 @@ function CoverPanel({
       </Field>
       <UnprintableWarning text={meta.petName} />
 
-      <Field label="Style">
+      <Field label="Style" note="Each one in your book's theme.">
         <CoverStylePicker
-          current={layoutId}
-          petName={meta.petName}
+          meta={meta}
+          chapters={chapters}
+          photos={photos}
           unlocked={unlocked}
-          onPick={(coverLayoutId) => setMeta({ coverLayoutId })}
+          onPick={pickStyle}
           onUnlock={onUnlock ?? (() => {})}
         />
       </Field>
 
-      <BookColors />
-
-      {themedFront ? (
-        <p className="text-sm text-page-ink-faint">
-          This theme letters the name for you. Tap the name on the cover to
-          change its font, size, colour or position.
-        </p>
-      ) : (
-        <>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Font">
-            <select
-              value={fontId}
-              onChange={(event) =>
-                setMeta({ coverFontId: event.target.value as CoverFontId })
-              }
-              className={selectClass}
-              aria-label="Name font"
-            >
-              {COVER_FONTS.map((font) => (
-                <option key={font.id} value={font.id}>
-                  {font.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Size">
-            <select
-              value={nameSize}
-              onChange={(event) => setMeta({ coverNameSize: Number(event.target.value) })}
-              className={selectClass}
-              aria-label="Name size"
-            >
-              {NAME_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-
-        <Field label="Name position">
-          <NamePositionPicker
-            value={anchor}
-            onChange={(next) => setMeta({ coverNameAnchor: next })}
-          />
+      {letterings.faces.script !== letterings.faces.display ? (
+        <Field label="Name lettering">
+          <CoverLetteringPicker name={meta.petName} faces={letterings.faces} current={letterings.current} onPick={pickLettering} />
         </Field>
+      ) : null}
+      <p className="text-sm text-page-ink-faint sm:text-xs">
+        Tap the name on the cover to move it, resize it or change its colour.
+      </p>
 
-        </>
-      )}
+      <BookColors />
 
       <Field label="Cover photo">
         <PhotoPicker

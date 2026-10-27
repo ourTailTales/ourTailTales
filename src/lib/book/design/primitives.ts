@@ -122,6 +122,12 @@ export type Print = Rotated & {
   photoAspect?: number;
   /** How far the photograph is zoomed into its window, past just covering it: 1 or more. */
   zoom?: number;
+  /**
+   * A photograph that is the whole cover board, edge to edge of the trim. The
+   * print file carries it on through the bleed and the board wrap, mirrored
+   * across each edge (`cover-pdf.ts`); what the trim shows is this print.
+   */
+  edgeToEdge?: boolean;
 };
 
 export type PrintShape =

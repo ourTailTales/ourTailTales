@@ -1,5 +1,6 @@
 "use client";
 
+import { migrateCoverMeta } from "@/lib/book/coverLayouts";
 import { create } from "zustand";
 
 import { formatDateLabel, pickCover, pickHero, proposeChapters } from "@/lib/photo/cluster";
@@ -1437,9 +1438,11 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       ? { ...restored.originalBook, chapters: withCameraDates(restored.originalBook.chapters, restored.photos) }
       : null;
     const restoredChapters = withCameraDates(restored.chapters, restored.photos, originalBook?.chapters ?? null);
+    // An old book's cover settings are brought across to today's styles.
+    const migrated = migrateCoverMeta(restored.meta);
     const restoredMeta = restoredChapters.some((chapter) => chapter.aiStatus === "done")
-      ? settledMeta(restored.meta, restoredChapters, restored.photos)
-      : restored.meta;
+      ? settledMeta(migrated, restoredChapters, restored.photos)
+      : migrated;
     set({
       draftId: stored?.draftId ?? null,
       draftSecret: stored?.secret ?? null,

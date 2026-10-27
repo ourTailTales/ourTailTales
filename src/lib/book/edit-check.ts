@@ -68,8 +68,7 @@ export function editedLayoutFindings(args: Book): LayoutFinding[] {
     findings.push(...findingsOf(edited, page.pageNumber, changed));
   }
   const context = coverContext({ meta, chapters, photos });
-  const front = editableFrontCover(context);
-  if (front) findings.push(...findingsOf(front, 0, hasPageEdits(meta.pageEdits?.cover)));
+  findings.push(...findingsOf(editableFrontCover(context), 0, hasPageEdits(meta.pageEdits?.cover)));
   findings.push(...findingsOf(editableBackCover(context), 0, hasPageEdits(meta.pageEdits?.back), true));
   return findings;
 }

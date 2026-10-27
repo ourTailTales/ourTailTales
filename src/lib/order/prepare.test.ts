@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { PDFDocument } from "pdf-lib";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { paginateBook } from "@/lib/book/pagination";
+import { clearCustomCoverFile, setCustomCoverFile } from "@/lib/book/customCoverStore";
+import { fontEmbedding } from "@/lib/book/pdf-embedded-fonts";
 import { setFontLoader } from "@/lib/book/pdf-fonts";
 import { PrintFileProblem, missingPhotosMessage, prepareOrder } from "@/lib/order/prepare";
 import * as assetStore from "@/lib/photo/assetStore";
@@ -242,6 +245,32 @@ describe("preparing an order", () => {
     // The editor falls back to the album's first photo; so does the print.
     await expect(run({ meta: { ...meta, coverPhotoId: null } })).resolves.toMatchObject({ orderId: "order-1" });
     expect(calls).toContain("POST /api/orders");
+  });
+
+  it("prints the customer's own uploaded cover, whatever style the book's cover is set in", async () => {
+    setFontLoader(fromDisk);
+    const calls = serverStub();
+    const fetchStub = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    const { meta, photos, pages } = book();
+    storeAll(photos);
+    setCustomCoverFile(new File([TINY_JPEG as unknown as BlobPart], "my-cover.jpg", { type: "image/jpeg" }));
+    try {
+      const totalPages = orderedInteriorPages(pages.length, 5);
+      const customCover = { fileName: "my-cover.jpg", mimeType: "image/jpeg", sizeBytes: TINY_JPEG.length, validatedForPages: totalPages, widthPt: 19.25 * 72, heightPt: 10.25 * 72 };
+      // The designed cover could not even be printed: its photograph is in no browser. The customer's file is what goes.
+      await run({ meta: { ...meta, coverPhotoId: "gone", coverLayoutId: "collage", themeId: "garden" }, customCover });
+      expect(calls).toContain("PUT https://storage.example/cover");
+      const upload = fetchStub.mock.calls.find(([url]) => url === "https://storage.example/cover")!;
+      const pdf = await PDFDocument.load(new Uint8Array(await (upload[1]!.body as Blob).arrayBuffer()));
+      expect(pdf.getPageCount()).toBe(1);
+      const size = pdf.getPage(0).getSize();
+      expect(Math.round(size.width)).toBe(19.25 * 72);
+      expect(Math.round(size.height)).toBe(10.25 * 72);
+      // The customer's picture, and nothing of ours set over it.
+      expect(fontEmbedding(pdf).fonts).toEqual([]);
+    } finally {
+      clearCustomCoverFile();
+    }
   });
 
   it("refuses a file without its fonts, before rendering or ordering anything", async () => {
