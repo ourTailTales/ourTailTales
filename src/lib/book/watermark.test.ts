@@ -6,7 +6,11 @@ import {
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
-import { WATERMARK_TEXT, watermarkPdf } from "@/lib/book/watermark";
+import {
+  WATERMARK_TEXT,
+  pagesWithoutWatermark,
+  watermarkPdf,
+} from "@/lib/book/watermark";
 
 async function blankPdf(pageCount: number, size = 630): Promise<Uint8Array> {
   const document = await PDFDocument.create();
@@ -41,6 +45,15 @@ describe("watermarkPdf", () => {
     const operators = await pageOperators(stamped);
     expect(operators).toContain("PREVIEW");
     expect(operators).toContain("Tj");
+  });
+
+  it("finds every page marked once stamped, and none before", async () => {
+    const source = await blankPdf(3);
+    expect(await pagesWithoutWatermark(source)).toEqual({ pages: 3, unmarked: [1, 2, 3] });
+    expect(await pagesWithoutWatermark(await watermarkPdf(source))).toEqual({
+      pages: 3,
+      unmarked: [],
+    });
   });
 
   it("names the live domain so a leaked preview is traceable", () => {

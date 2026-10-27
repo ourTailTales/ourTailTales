@@ -15,6 +15,16 @@ import { loadDraftPreview, type DraftPreview } from "@/lib/drafts/preview";
 import { BASE_CHAPTERS, BASE_PRICE, digitalPriceFor } from "@/lib/pricing";
 import { stripeClient } from "@/lib/stripe";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
+import { PREVIEW_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
+import {
+  libraryPdfToServe,
+  parseLibraryPdfPath,
+  type LibraryDraft,
+} from "@/lib/books/library-pdf";
+import { unlockFromSettledOrder } from "@/lib/order/included-pdf";
+
+/** As long as a free preview link: the frame reads a long book in pieces. */
+const SAVED_BOOK_URL_TTL_SECONDS = 60 * 60;
 
 
 export const metadata: Metadata = {
@@ -110,10 +120,9 @@ async function SavedBookProject({ id }: { id: string }) {
   if (error || !data) notFound();
   const book = data as BookProjectRow;
 
-  const { data: previewData, error: previewError } = await supabase.storage
-    .from("book-previews")
-    .createSignedUrl(book.preview_pdf_path, 600);
-  if (previewError || !previewData) notFound();
+  const pdf = await savedBookPdf(book, authData.user.id);
+  if (pdf === "missing") notFound();
+  if (pdf === "unavailable") return <BookUnavailable />;
 
   let coverUrl: string | null = null;
   if (book.cover_preview_path) {
@@ -156,7 +165,7 @@ async function SavedBookProject({ id }: { id: string }) {
             ) : null}
             <div>
               <p className="ott-eyebrow">
-                Your private book
+                {pdf.watermarked ? "Your private preview" : "Your private book"}
               </p>
               <h1 className="mt-1 text-balance font-display text-3xl font-bold text-ink sm:text-4xl">
                 {title}
@@ -165,10 +174,15 @@ async function SavedBookProject({ id }: { id: string }) {
                 <LockKeyhole aria-hidden className="size-3.5" />
                 Only your signed-in account can open this link
               </p>
+              {!pdf.watermarked ? null : (
+                <p className="mt-1 text-sm text-ink-faint">
+                  This copy carries a preview watermark. Buying the PDF removes it.
+                </p>
+              )}
             </div>
           </div>
           <a
-            href={previewData.signedUrl}
+            href={pdf.url}
             target="_blank"
             rel="noreferrer"
             className="ott-btn"
@@ -181,11 +195,97 @@ async function SavedBookProject({ id }: { id: string }) {
         <div className="bg-blush-wash/60 p-3 sm:p-6">
           <iframe
             title={title}
-            src={`${previewData.signedUrl}#view=FitH`}
+            src={`${pdf.url}#view=FitH`}
             className="h-[72dvh] min-h-[34rem] w-full rounded-xl bg-white shadow-[0_8px_24px_-12px_rgb(59_42_49/0.35)]"
           />
         </div>
       </section>
+    </PaperPage>
+  );
+}
+
+/**
+ * The PDF a signed-in owner is shown for a saved book, already signed.
+ *
+ * The row has been read through the owner's own client, so RLS has already
+ * said it is theirs. Its `preview_pdf_path` was written by their browser,
+ * though, so it is only believed when it parses as this user's library copy of
+ * this book and that object exists: only the server writes there, and only
+ * after the draft's secret was shown (see `library-pdf.ts`). Then the draft
+ * decides: bought, the clean file; otherwise the watermarked library copy.
+ *
+ * Books saved before library copies existed point at
+ * `<userId>/<bookId>/preview.pdf` in the owner's own folder. Those have no
+ * draft to look up, are watermarked by the backfill unless they were bought,
+ * and are served as they were, worded as they always were. They are signed by
+ * the server so that narrowing what owners may read from their own folder
+ * (the covers only) does not lock them out.
+ */
+async function savedBookPdf(
+  book: BookProjectRow,
+  userId: string,
+): Promise<{ url: string; watermarked: boolean } | "missing" | "unavailable"> {
+  const admin = supabaseAdmin();
+  const storage = admin.storage.from(PREVIEW_BUCKET);
+
+  const library = parseLibraryPdfPath(book.preview_pdf_path);
+  if (!library) {
+    if (book.preview_pdf_path !== `${userId}/${book.id}/preview.pdf`) return "missing";
+    const { data } = await storage.createSignedUrl(
+      book.preview_pdf_path,
+      SAVED_BOOK_URL_TTL_SECONDS,
+    );
+    return data ? { url: data.signedUrl, watermarked: false } : "missing";
+  }
+  if (library.userId !== userId || library.bookId !== book.id) return "missing";
+
+  // Signing fails for an object that is not there, which is the proof.
+  const { data: copy } = await storage.createSignedUrl(
+    book.preview_pdf_path,
+    SAVED_BOOK_URL_TTL_SECONDS,
+  );
+  if (!copy) return "missing";
+
+  const loadDraft = async (): Promise<LibraryDraft | null> => {
+    const { data } = await admin
+      .from("book_drafts")
+      .select("id, pdf_storage_path, clean_pdf_storage_path, digital_purchased_at")
+      .eq("id", library.draftId)
+      .maybeSingle();
+    return (data as LibraryDraft | null) ?? null;
+  };
+  let draft = await loadDraft().catch(() => null);
+  // Bought with a hardcover whose order page has not been opened since: the
+  // same unlock that page would have made.
+  if (draft && !draft.digital_purchased_at && draft.clean_pdf_storage_path) {
+    if (await unlockFromSettledOrder(draft.id)) draft = (await loadDraft().catch(() => null)) ?? draft;
+  }
+
+  const serve = libraryPdfToServe(book.preview_pdf_path, draft);
+  if (!serve.clean) return { url: copy.signedUrl, watermarked: true };
+
+  const { data: clean } = await storage.createSignedUrl(serve.path, SAVED_BOOK_URL_TTL_SECONDS);
+  // Bought, and the file will not open. Not the watermarked copy, and not a
+  // 404: they paid for this.
+  return clean ? { url: clean.signedUrl, watermarked: false } : "unavailable";
+}
+
+function BookUnavailable() {
+  return (
+    <PaperPage width="medium">
+      <PaperCard className="mt-10 p-8 text-center sm:p-10">
+        <h1 className="text-balance font-display text-3xl font-bold text-ink">
+          Your book could not be opened just now
+        </h1>
+        <p className="mx-auto mt-3 max-w-md text-pretty text-base leading-7 text-ink-soft">
+          It is yours and it is kept. Try this page again in a minute. If it
+          still will not open, write to{" "}
+          <a className="font-semibold text-rose underline" href="mailto:hello@ourtailtales.com">
+            hello@ourtailtales.com
+          </a>{" "}
+          and we will send it to you.
+        </p>
+      </PaperCard>
     </PaperPage>
   );
 }
@@ -218,25 +318,7 @@ function FreeBookPreview({
 
   // A bought book whose file could not be opened. "This preview has expired"
   // is the wrong thing to tell somebody who has paid for it.
-  if (draft.purchased && !draft.pdfUrl) {
-    return (
-      <PaperPage width="medium">
-        <PaperCard className="mt-10 p-8 text-center sm:p-10">
-          <h1 className="text-balance font-display text-3xl font-bold text-ink">
-            Your book could not be opened just now
-          </h1>
-          <p className="mx-auto mt-3 max-w-md text-pretty text-base leading-7 text-ink-soft">
-            It is yours and it is kept. Try this page again in a minute. If it
-            still will not open, write to{" "}
-            <a className="font-semibold text-rose underline" href="mailto:hello@ourtailtales.com">
-              hello@ourtailtales.com
-            </a>{" "}
-            and we will send it to you.
-          </p>
-        </PaperCard>
-      </PaperPage>
-    );
-  }
+  if (draft.purchased && !draft.pdfUrl) return <BookUnavailable />;
 
   if (draft.expired || !draft.pdfUrl) {
     return (

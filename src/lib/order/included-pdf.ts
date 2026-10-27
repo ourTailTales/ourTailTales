@@ -92,3 +92,30 @@ export async function includedPdfUrl(
     return null;
   }
 }
+
+/**
+ * Unlocks a draft's clean PDF from a settled hardcover order for it, the way
+ * the order page does, for a reader who comes to the book from their library
+ * instead. True when the draft is now unlocked by this call.
+ */
+export async function unlockFromSettledOrder(draftId: string): Promise<boolean> {
+  if (!supabaseConfigured()) return false;
+  try {
+    const { data: orders } = await supabaseAdmin()
+      .from("orders")
+      .select("status, chapter_count, stripe_payment_intent_id")
+      .eq("draft_id", draftId);
+    for (const order of orders ?? []) {
+      if (!SETTLED.has(order.status as OrderStatus)) continue;
+      const unlocked = await includeDigitalCopy({
+        draftId,
+        paymentIntentId: order.stripe_payment_intent_id,
+        chapterCount: order.chapter_count,
+      });
+      if (unlocked) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
