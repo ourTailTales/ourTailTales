@@ -8,13 +8,14 @@ import { Orn } from "@/components/landing/Orn";
 import { PaperCard, PaperPage } from "@/components/landing/PaperPage";
 import { SavedBookSignIn } from "@/components/auth/SavedBookSignIn";
 import { BookViewAnalytics } from "@/components/create/BookViewAnalytics";
+import { PdfFrame } from "./PdfFrame";
 import { UpgradeActions } from "./UpgradeActions";
 import { grantDigitalAccess, type GrantOutcome } from "@/lib/drafts/grant-digital";
 import { draftLeadEmail } from "@/lib/drafts/lead";
 import { loadDraftPreview, type DraftPreview } from "@/lib/drafts/preview";
 import { BASE_CHAPTERS, BASE_PRICE, digitalPriceFor } from "@/lib/pricing";
 import { stripeClient } from "@/lib/stripe";
-import { createAuthServerClient } from "@/lib/supabase/auth-server";
+import { createAuthServerClient, signedInUser } from "@/lib/supabase/auth-server";
 import { PREVIEW_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
 import {
   libraryPdfToServe,
@@ -103,8 +104,8 @@ async function confirmCheckout(draftId: string, sessionId: string): Promise<Gran
 
 async function SavedBookProject({ id }: { id: string }) {
   const supabase = await createAuthServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) {
+  const user = await signedInUser(supabase);
+  if (!user) {
     return (
       <PaperPage width="medium">
         <SavedBookSignIn />
@@ -120,17 +121,18 @@ async function SavedBookProject({ id }: { id: string }) {
   if (error || !data) notFound();
   const book = data as BookProjectRow;
 
-  const pdf = await savedBookPdf(book, authData.user.id);
+  // The PDF and the cover are signed side by side, not one after the other.
+  const [pdf, coverUrl] = await Promise.all([
+    savedBookPdf(book, user.id),
+    book.cover_preview_path
+      ? supabase.storage
+          .from("book-previews")
+          .createSignedUrl(book.cover_preview_path, 600)
+          .then(({ data: coverData }) => coverData?.signedUrl ?? null)
+      : Promise.resolve(null),
+  ]);
   if (pdf === "missing") notFound();
   if (pdf === "unavailable") return <BookUnavailable />;
-
-  let coverUrl: string | null = null;
-  if (book.cover_preview_path) {
-    const { data: coverData } = await supabase.storage
-      .from("book-previews")
-      .createSignedUrl(book.cover_preview_path, 600);
-    coverUrl = coverData?.signedUrl ?? null;
-  }
 
   const title = book.pet_name.trim()
     ? `${possessive(book.pet_name)} story`
@@ -193,11 +195,7 @@ async function SavedBookProject({ id }: { id: string }) {
         </div>
 
         <div className="bg-blush-wash/60 p-3 sm:p-6">
-          <iframe
-            title={title}
-            src={`${pdf.url}#view=FitH`}
-            className="h-[72dvh] min-h-[34rem] w-full rounded-xl bg-white shadow-[0_8px_24px_-12px_rgb(59_42_49/0.35)]"
-          />
+          <PdfFrame title={title} src={`${pdf.url}#view=FitH`} />
         </div>
       </section>
     </PaperPage>
@@ -239,13 +237,6 @@ async function savedBookPdf(
   }
   if (library.userId !== userId || library.bookId !== book.id) return "missing";
 
-  // Signing fails for an object that is not there, which is the proof.
-  const { data: copy } = await storage.createSignedUrl(
-    book.preview_pdf_path,
-    SAVED_BOOK_URL_TTL_SECONDS,
-  );
-  if (!copy) return "missing";
-
   const loadDraft = async (): Promise<LibraryDraft | null> => {
     const { data } = await admin
       .from("book_drafts")
@@ -254,7 +245,14 @@ async function savedBookPdf(
       .maybeSingle();
     return (data as LibraryDraft | null) ?? null;
   };
-  let draft = await loadDraft().catch(() => null);
+  // Signing fails for an object that is not there, which is the proof. The
+  // draft is read alongside it rather than after.
+  const [{ data: copy }, loadedDraft] = await Promise.all([
+    storage.createSignedUrl(book.preview_pdf_path, SAVED_BOOK_URL_TTL_SECONDS),
+    loadDraft().catch(() => null),
+  ]);
+  if (!copy) return "missing";
+  let draft = loadedDraft;
   // Bought with a hardcover whose order page has not been opened since: the
   // same unlock that page would have made.
   if (draft && !draft.digital_purchased_at && draft.clean_pdf_storage_path) {

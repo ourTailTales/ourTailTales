@@ -24,14 +24,29 @@ import { brand, hexToRgb01 } from "@/lib/brand";
 
 export const WATERMARK_TEXT = `PREVIEW · ${brand.domain}`;
 
-const FONT_SIZE = 36;
-const OPACITY = 0.15;
-const ANGLE = 45;
+const FONT_SIZE = 22;
+const OPACITY = 0.2;
+const ANGLE = 35;
+/** Space between one repeat of the text and the next along a row. */
+const GAP = 40;
+/** Distance between rows, measured across them. */
+const ROW_PITCH = 72;
 
-function periwinkle() {
-  const { r, g, b } = hexToRgb01(brand.colors.periwinkle);
+/**
+ * The mark repeats across the whole page, so cropping one corner or covering
+ * one line does not get a clean page out of it. The colours rotate through
+ * the brand's darker tones, so the mark reads on light and dark photos alike.
+ */
+const WATERMARK_COLORS = [
+  brand.colors.periwinkle,
+  brand.colors.sageDeep,
+  "#4F6FA8",
+  "#7A5296",
+  "#C2702E",
+].map((hex) => {
+  const { r, g, b } = hexToRgb01(hex);
   return rgb(r, g, b);
-}
+});
 
 /**
  * Returns a new PDF with the preview watermark across every page.
@@ -47,44 +62,53 @@ export async function watermarkPdf(
   const font = await document.embedFont(StandardFonts.HelveticaBold);
 
   for (const page of document.getPages()) {
-    drawDiagonalWatermark(page, font, text);
+    drawTiledWatermark(page, font, text);
   }
 
   return document.save();
 }
 
 /**
- * One diagonal line across the page, anchored on the centre.
+ * The text in diagonal rows from corner to corner, each row offset by half a
+ * step from the last, in rotating colours.
  *
- * The text is measured rather than positioned by guesswork so the mark stays
- * centred on any trim size — the interior runs 8.75in square, the cover does
- * not, and a hardcoded offset would drift off the edge of one of them.
+ * Laid out in the rotated frame around the page centre and mapped back, so
+ * the rows cover any trim size: the interior is 8.75in square, the cover is
+ * not. The grid spans the page's diagonal, which is the widest the rotated
+ * page can be, and anything drawn past the edge is simply clipped.
  */
-function drawDiagonalWatermark(
+export function drawTiledWatermark(
   page: PDFPage,
   font: PDFFont,
-  text: string,
+  text: string = WATERMARK_TEXT,
 ): void {
   const { width, height } = page.getSize();
   const radians = (ANGLE * Math.PI) / 180;
-  const textWidth = font.widthOfTextAtSize(text, FONT_SIZE);
-  const textHeight = font.heightAtSize(FONT_SIZE);
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const step = font.widthOfTextAtSize(text, FONT_SIZE) + GAP;
+  const reach = Math.hypot(width, height) / 2 + step;
+  const rows = Math.ceil(reach / ROW_PITCH);
+  const columns = Math.ceil(reach / step);
 
-  // Walk back from the page centre along the baseline direction by half the
-  // string, then drop by half its height, so the glyph run is centred on the
-  // page rather than starting there.
-  const x = width / 2 - (textWidth / 2) * Math.cos(radians) + (textHeight / 2) * Math.sin(radians);
-  const y = height / 2 - (textWidth / 2) * Math.sin(radians) - (textHeight / 2) * Math.cos(radians);
-
-  page.drawText(text, {
-    x,
-    y,
-    font,
-    size: FONT_SIZE,
-    color: periwinkle(),
-    opacity: OPACITY,
-    rotate: degrees(ANGLE),
-  });
+  for (let row = -rows; row <= rows; row += 1) {
+    const shift = row % 2 === 0 ? 0 : step / 2;
+    for (let column = -columns; column <= columns; column += 1) {
+      const u = column * step + shift - step / 2;
+      const v = row * ROW_PITCH;
+      const colorIndex = (((row + column) % WATERMARK_COLORS.length) + WATERMARK_COLORS.length) %
+        WATERMARK_COLORS.length;
+      page.drawText(text, {
+        x: width / 2 + u * cos - v * sin,
+        y: height / 2 + u * sin + v * cos,
+        font,
+        size: FONT_SIZE,
+        color: WATERMARK_COLORS[colorIndex],
+        opacity: OPACITY,
+        rotate: degrees(ANGLE),
+      });
+    }
+  }
 }
 
 /**
