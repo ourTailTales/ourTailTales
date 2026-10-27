@@ -343,7 +343,25 @@ export function BookFlow({
     ((funnelState === "processing" || funnelState === "album_ready") &&
       chaptersAlreadyWritten);
 
-  const revealing = reading && funnelState !== "exporting" && (finishing || revealPending !== null);
+  // Ordering from the reveal sets `exporting` while the print files render,
+  // which can take a minute or two. The reveal stays on screen through that,
+  // showing its own "Getting it ready" progress, instead of dropping the
+  // customer into the editor with no sign that their order is under way.
+  // "asked" from the tap until the export begins (the order is set up after
+  // a check or two), "exporting" while it runs, and cleared once it ends,
+  // however it ends, so a later order from the editor is not affected.
+  const [orderingFromReveal, setOrderingFromReveal] = useState<"asked" | "exporting" | null>(null);
+  if (orderingFromReveal === "asked" && funnelState === "exporting") setOrderingFromReveal("exporting");
+  if (orderingFromReveal === "exporting" && funnelState !== "exporting") setOrderingFromReveal(null);
+  const exportingFromReveal = orderingFromReveal !== null && funnelState === "exporting";
+  const revealing =
+    reading &&
+    (exportingFromReveal ||
+      (funnelState !== "exporting" && (finishing || revealPending !== null)));
+  const orderFromReveal = (): void => {
+    setOrderingFromReveal("asked");
+    onCheckout();
+  };
 
   // The book has just been written in front of them. Before the reveal, the
   // screen they watched it on says so — every step ticked, the finished cover
@@ -457,7 +475,7 @@ export function BookFlow({
             <BookReveal
               mode={revealPending === "first" && !finishing ? "full" : "sheet"}
               focusSheet={revealPending === "extended"}
-              onBuyHardcover={onCheckout}
+              onBuyHardcover={orderFromReveal}
               prepareDraft={prepareDraft}
               onExtend={onExtend}
               onMakeChanges={closeReveal}

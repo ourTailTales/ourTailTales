@@ -52,8 +52,9 @@ const copiedAlbum = (): PhotoAsset[] =>
   Array.from({ length: 40 }, (_, index) => photo(COPIED + index * 60_000, "lastModified"));
 
 /** Ten-photo runs from the camera, years apart. */
+// From mid-June at midday, so every photo's month is June in any time zone.
 const datedRun = (year: number, count = 10): PhotoAsset[] =>
-  Array.from({ length: count }, (_, index) => photo(Date.UTC(year, 5, 1) + index * DAY));
+  Array.from({ length: count }, (_, index) => photo(Date.UTC(year, 5, 10, 12) + index * DAY));
 
 describe("the camera's dates and the files' own", () => {
   it("only ever takes the camera's", () => {
@@ -70,8 +71,8 @@ describe("the camera's dates and the files' own", () => {
     expect(knownDates([...dated.slice(0, 2), ...copied])).toBeNull();
     // Mostly dated: the camera's range, never stretched to the copy date.
     expect(knownDates([...dated, ...copied.slice(0, 2)])).toEqual({
-      startAt: Date.UTC(2019, 5, 1),
-      endAt: Date.UTC(2019, 5, 4),
+      startAt: Date.UTC(2019, 5, 10, 12),
+      endAt: Date.UTC(2019, 5, 13, 12),
     });
   });
 });

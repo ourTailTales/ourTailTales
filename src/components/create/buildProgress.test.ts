@@ -35,7 +35,8 @@ import type { BookMeta, BookPage, Chapter, PlaceLabel } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 import type { PetProfile } from "@/types/story";
 
-const at = (iso: string): number => new Date(iso).getTime();
+// Midday, so the day (and year) is the same in every time zone the tests run in.
+const at = (iso: string): number => new Date(`${iso}T12:00:00Z`).getTime();
 
 function photo(id: string, patch: Partial<PhotoAsset> = {}): PhotoAsset {
   return {

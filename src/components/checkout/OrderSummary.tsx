@@ -20,7 +20,10 @@ export function OrderSummary({
   const extraCopies = order.quantity - 1;
   // Chapters are billed band by band; the rate each band was charged at is
   // shown rather than folded into one number.
-  const bands = storedPriceBreakdown(order.chapterCount, order.bookPrice);
+  // A single band is the whole book price again, which reads as a second
+  // charge, so the breakdown is shown only when it explains something.
+  const allBands = storedPriceBreakdown(order.chapterCount, order.bookPrice);
+  const bands = allBands.length > 1 ? allBands : [];
 
   return (
     <aside className="h-fit rounded-2xl border border-line bg-white p-6 shadow-lift">
