@@ -250,7 +250,10 @@ const initialClaimState: ClaimState = {
 export type ClaimOutcome =
   /** In the library and banked. */
   | "claimed"
-  /** In the library, but the whole-book file could not be banked. */
+  /**
+   * The whole-book file could not be banked, so it is not in the library yet
+   * either: the library copy is made on the server from the banked book.
+   */
   | "partial"
   /** The book on screen changed while it was being saved, so nothing was recorded. */
   | "abandoned"
@@ -287,7 +290,7 @@ function notePartialClaim(draftId: string): void {
 }
 
 /**
- * Draft ids whose save keeps ending half done: in the library, not banked.
+ * Draft ids whose save keeps ending half done: the whole book never banked.
  *
  * Rendering the whole book is the expensive part and it used to be redone on
  * every page load for as long as banking kept failing. Session storage rather

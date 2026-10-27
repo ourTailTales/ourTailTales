@@ -1,6 +1,9 @@
 import {
+  PDFArray,
   PDFDocument,
+  PDFRawStream,
   StandardFonts,
+  decodePDFRawStream,
   degrees,
   rgb,
   type PDFFont,
@@ -81,5 +84,51 @@ function drawDiagonalWatermark(
     color: periwinkle(),
     opacity: OPACITY,
     rotate: degrees(ANGLE),
+  });
+}
+
+/**
+ * Which pages of a PDF do not carry the preview watermark, by page number
+ * from one, plus the page count.
+ *
+ * Read from each page's decoded content streams, the way the mark is written,
+ * rather than by searching the raw file: pdf-lib compresses those streams and
+ * writes shown text as hex, so the words are not in the bytes as such. Used to
+ * prove a stored copy is watermarked, and to leave one alone that already is.
+ */
+export async function pagesWithoutWatermark(
+  pdfBytes: Uint8Array,
+): Promise<{ pages: number; unmarked: number[] }> {
+  const document = await PDFDocument.load(pdfBytes);
+  const latin1 = new TextDecoder("latin1");
+  const unmarked: number[] = [];
+
+  document.getPages().forEach((page, index) => {
+    const contents = page.node.Contents();
+    const streams = !contents
+      ? []
+      : contents instanceof PDFArray
+        ? contents.asArray().map((ref) => document.context.lookup(ref))
+        : [contents];
+    const operators = streams
+      .filter((stream): stream is PDFRawStream => stream instanceof PDFRawStream)
+      .map((stream) => latin1.decode(decodePDFRawStream(stream).decode()))
+      .map(revealHexStrings)
+      .join("\n");
+    if (!operators.includes(WATERMARK_TEXT)) unmarked.push(index + 1);
+  });
+
+  return { pages: document.getPageCount(), unmarked };
+}
+
+/** `<5052...> Tj` back into the characters it shows. */
+function revealHexStrings(operators: string): string {
+  return operators.replace(/<([0-9A-Fa-f]+)>/g, (match, hex: string) => {
+    if (hex.length % 2 !== 0) return match;
+    let out = "";
+    for (let index = 0; index < hex.length; index += 2) {
+      out += String.fromCharCode(parseInt(hex.slice(index, index + 2), 16));
+    }
+    return out;
   });
 }
