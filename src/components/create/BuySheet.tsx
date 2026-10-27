@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, BookHeart, BookOpen, FileHeart, Gift, Loader2, Plus } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookHeart, BookOpen, FileHeart, Gift, Loader2, LockKeyhole, Plus, RefreshCcw } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ClaimAndBuyDigital } from "@/components/ClaimAndBuyDigital";
@@ -97,7 +97,7 @@ export function BuySheet({
       <Sprig className="absolute -left-1 top-3 size-12 -scale-x-100" />
       <Blossom className="absolute right-4 top-4 size-8" />
 
-      <h2 id="buySheetTitle" className="px-8 text-center font-display text-[1.45rem] leading-tight text-(--ott-ink) sm:text-3xl">
+      <h2 id="buySheetTitle" className="text-balance px-8 text-center font-display text-[1.45rem] leading-tight text-(--ott-ink) sm:text-3xl">
         {name ? `Bring ${possessive(name)} book home` : "Bring the book home"}
       </h2>
       <p className="mt-1 text-center text-base text-(--ott-ink-soft)">
@@ -140,13 +140,15 @@ export function BuySheet({
               `Order the hardcover · ${formatUsd(summary.subtotal)}`
             )}
           </button>
-          <p role="status" className="mt-2 text-sm leading-5 text-(--ott-ink-soft)">
-            {preparing
-              ? (exportMessage ?? "Preparing the print files. This can take a minute.")
-              : !memoriesReady
+          {preparing ? (
+            <PreparingProgress message={exportMessage} />
+          ) : (
+            <p role="status" className="mt-2 text-sm leading-5 text-(--ott-ink-soft)">
+              {!memoriesReady
                 ? "One of your videos is still being prepared. Ordering opens as soon as it is."
                 : "Shipping (US only) is added at checkout. Nothing prints until you pay."}
-          </p>
+            </p>
+          )}
         </div>
 
         {/* The PDF */}
@@ -176,6 +178,19 @@ export function BuySheet({
           />
         </div>
       </div>
+
+      {/* What makes paying feel safe, said where the paying starts rather
+          than only on the last checkout page. */}
+      <ul className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm text-(--ott-ink-soft)">
+        <li className="inline-flex items-center gap-1.5">
+          <RefreshCcw aria-hidden className="size-4 text-(--ott-sage-deep)" />
+          Free reprint if it arrives damaged
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <LockKeyhole aria-hidden className="size-4 text-(--ott-sage-deep)" />
+          Secure card payment by Stripe
+        </li>
+      </ul>
 
       {/* Add-ons */}
       <div className="mt-6 flex flex-col gap-3">
@@ -323,4 +338,75 @@ function LengthUpgrade({
       ) : null}
     </div>
   );
+}
+
+/**
+ * The wait between "Order the hardcover" and the address form.
+ *
+ * Every page is drawn again at print resolution in this browser before the
+ * order exists (`prepareOrder`), which takes a minute or more on a laptop
+ * and longer on a phone. It used to be one small grey line under a greyed
+ * button, "Rendering page 13 of 36 at print resolution…", which read like a
+ * stall at exactly the moment somebody had decided to buy. This says what is
+ * happening in their words, how far along it is, and what comes next.
+ */
+function PreparingProgress({ message }: { message: string | null }) {
+  // Never runs backwards: the same "Setting up your order…" is said at the
+  // start and again near the end.
+  const [shown, setShown] = useState<{ message: string | null; share: number } | null>(null);
+  if (!shown || shown.message !== message) {
+    const before = shown?.share ?? 0;
+    setShown({ message, share: Math.max(before, progressShare(message, before)) });
+  }
+  const percent = Math.round((shown?.share ?? 0) * 100);
+
+  return (
+    <div className="mt-3 rounded-2xl bg-(--ott-cream) p-3.5">
+      <div
+        role="progressbar"
+        aria-label="Getting your book ready to print"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-2 w-full overflow-hidden rounded-full bg-(--ott-blush-wash)"
+      >
+        <span
+          className="block h-full rounded-full bg-(--ott-rose) transition-[width] duration-500"
+          style={{ width: `${Math.max(4, percent)}%` }}
+        />
+      </div>
+      <p role="status" className="mt-2.5 text-sm font-semibold leading-5 text-(--ott-ink)">
+        {friendlyStep(message)}
+      </p>
+      <p className="mt-1 text-sm leading-5 text-(--ott-ink-soft)">
+        This takes a minute or two. Keep this page open, then you&rsquo;ll add the address.
+      </p>
+    </div>
+  );
+}
+
+/** How far along the print files are, from the status `prepareOrder` reports. */
+function progressShare(message: string | null, sofar: number): number {
+  if (!message) return 0.02;
+  const page = /page (\d+) of (\d+)/i.exec(message);
+  if (page) return 0.06 + 0.74 * (Number(page[1]) / Math.max(1, Number(page[2])));
+  if (/typefaces/i.test(message)) return 0.04;
+  if (/laying out/i.test(message)) return 0.05;
+  if (/measuring/i.test(message)) return 0.82;
+  if (/cover/i.test(message)) return 0.86;
+  if (/setting up/i.test(message)) return sofar > 0.5 ? 0.9 : 0.02;
+  if (/uploading/i.test(message)) return 0.93;
+  if (/pdf/i.test(message)) return 0.97;
+  return sofar;
+}
+
+/** The same steps, said the way a customer would. */
+function friendlyStep(message: string | null): string {
+  if (!message) return "Getting your book ready to print\u2026";
+  const page = /page (\d+) of (\d+)/i.exec(message);
+  if (page) return `Preparing page ${page[1]} of ${page[2]} for the printer\u2026`;
+  if (/cover/i.test(message)) return "Preparing the cover for the printer\u2026";
+  if (/uploading/i.test(message)) return "Saving the print files\u2026";
+  if (/pdf/i.test(message)) return "Saving your PDF copy\u2026";
+  return message;
 }

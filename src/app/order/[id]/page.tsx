@@ -247,6 +247,29 @@ function OrderDetail({
         </Callout>
       )}
 
+      {/* The first thing seen after paying. It opened straight on a status
+          timeline, with no thank-you and no word about when the book comes
+          or where the confirmation went. */}
+      {!needsAttention &&
+        (order.status === "paid" || order.status === "submitted" || order.status === "production") && (
+          <section className="mt-8 rounded-2xl border border-periwinkle/20 bg-periwinkle-wash/40 p-6">
+            <h2 className="font-display text-2xl text-ink">
+              Thank you! {order.petName ? `${order.petName}\u2019s` : "Your"} book is ordered.
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">
+              It is printed and bound to order, which takes a few days, and we&rsquo;ll
+              email you again when it ships.
+              {order.email ? (
+                <>
+                  {" "}Your confirmation is on its way to{" "}
+                  <strong className="font-semibold text-ink">{order.email}</strong>.
+                </>
+              ) : null}{" "}
+              This page always shows where it is.
+            </p>
+          </section>
+        )}
+
       {!needsAttention && !preparingMemories && order.status !== "pending_payment" && (
         <ol className="mt-8 space-y-1">
           {TIMELINE.map((entry) => {

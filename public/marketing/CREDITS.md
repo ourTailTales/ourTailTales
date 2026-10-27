@@ -43,3 +43,10 @@ Neither licence requires attribution; the sources are kept here so that any one 
 
 - `hardcover-on-dresser.webp` is a re-encode of the existing `mockup-2.png` (the "Gracie" hardcover on a bedside table), which was already in this folder.
 - `banner-2.png` and `mockup-2.png` are the previous landing page's images. They are kept for now, and the new landing page no longer uses `banner-2.png`.
+
+## Reel (`reel.mp4`, `reel-poster.webp`)
+
+The "See it in action" film on the landing page, re-encoded from the owner's `reel-v2-nocturne.mp4` (1080×1920, 21.9 s) to 720×1280 H.264 + AAC 96 kbps, `+faststart`, about 2 MB:
+`ffmpeg -i reel-v2-nocturne.mp4 -vf scale=720:-2:flags=lanczos -c:v libx264 -preset slow -crf 20 -maxrate 1400k -bufsize 2800k -profile:v high -level 4.0 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 96k reel.mp4`.
+The poster is the frame at 17.5 s (a photo page with "Order · $49.99"), as WebP at quality 78.
+It shows the app itself. The soundtrack is Chopin's Nocturne in E-flat, Op. 9 No. 2, from Musopen's "The Complete Chopin Collection" (https://archive.org/details/musopen-chopin), released under CC0 1.0: the composition and this recording are both public domain, free for commercial use with no attribution required.
