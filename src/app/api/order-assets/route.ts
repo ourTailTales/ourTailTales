@@ -6,16 +6,21 @@ import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
 import {
   STORAGE_BUCKET,
   orderAssetPath,
+  resumableUploadEndpoint,
   supabaseAdmin,
 } from "@/lib/supabase/server";
 
 const requestSchema = z.object({ orderId: z.string().uuid() });
 
 /**
- * Mints short-lived signed upload URLs for one order's two print files.
+ * Mints short-lived signed upload tokens for one order's two print files.
  *
  * The bucket is private and the service-role key stays on the server; the
- * browser only ever receives these scoped, expiring URLs.
+ * browser only ever receives these scoped, expiring tokens. Each names one
+ * object path and lasts two hours. The browser sends the files with them in
+ * resumable pieces (`resumable-upload.ts`), to `endpoint`, and asks here
+ * again for fresh ones when an upload outlasts them; asking again is
+ * harmless, the paths written below stay the same.
  *
  * Requires the order's token. Without it, anyone who learned an order id could
  * mint an upload URL for somebody else's print files.
@@ -77,7 +82,12 @@ export async function POST(request: Request): Promise<Response> {
 
     if (updateError) throw new Error(updateError.message);
 
-    return Response.json({ interior, cover });
+    return Response.json({
+      endpoint: resumableUploadEndpoint(),
+      bucket: STORAGE_BUCKET,
+      interior,
+      cover,
+    });
   } catch (error) {
     return routeError(error, "Upload URLs could not be created.");
   }
@@ -85,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
 
 async function signUpload(
   path: string,
-): Promise<{ path: string; signedUrl: string }> {
+): Promise<{ path: string; signedUrl: string; token: string }> {
   const { data, error } = await supabaseAdmin()
     .storage.from(STORAGE_BUCKET)
     .createSignedUploadUrl(path, { upsert: true });
@@ -93,5 +103,5 @@ async function signUpload(
   if (error || !data) {
     throw new Error(error?.message ?? `Could not sign upload for ${path}`);
   }
-  return { path, signedUrl: data.signedUrl };
+  return { path, signedUrl: data.signedUrl, token: data.token };
 }

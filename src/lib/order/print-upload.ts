@@ -1,3 +1,9 @@
+import {
+  TicketRefusedError,
+  resumableUpload,
+  type ResumableFile,
+  type UploadTicket,
+} from "@/lib/order/resumable-upload";
 import { postHogHeaders } from "@/lib/posthog-client";
 
 /**
@@ -18,8 +24,14 @@ import { postHogHeaders } from "@/lib/posthog-client";
  * (`printFilesStored`), so a reload that cut the upload off is refused there
  * too. While it runs, leaving the page asks first.
  *
+ * Each file goes up in resumable 6 MB pieces (`resumable-upload.ts`), so a
+ * slow or flaky connection loses at most the piece it was on: after a drop
+ * it waits and carries on, and "try again" after it has given up resumes
+ * from what the server already has rather than starting over.
+ *
  * Plain module state, like the photo store: client-side navigation keeps
- * it, from the book to the checkout pages, and a reload loses it.
+ * it, from the book to the checkout pages, and a reload loses it (the files
+ * themselves live only in this tab).
  */
 
 export type PrintUploadStatus = "uploading" | "done" | "failed";
@@ -27,14 +39,22 @@ export type PrintUploadStatus = "uploading" | "done" | "failed";
 export type PrintUploadSnapshot = {
   orderId: string;
   status: PrintUploadStatus;
+  /** Whole percent of both files' bytes the server has, 0 to 100. */
+  percent: number;
 };
+
+type Kind = "interior" | "cover";
 
 type Upload = {
   orderId: string;
   orderToken: string;
   /** Held until they are stored, then let go. */
   files: { interior: Blob; cover: Blob } | null;
+  /** The two resumable uploads, kept across retries so they resume. */
+  transfers: Record<Kind, ResumableFile> | null;
+  sent: Record<Kind, number>;
   status: PrintUploadStatus;
+  percent: number;
   done: Promise<void>;
   /**
    * Settles once the upload links are issued, which is when the order is
@@ -51,7 +71,7 @@ let snapshot: PrintUploadSnapshot | null = null;
 const listeners = new Set<() => void>();
 
 function publish(): void {
-  snapshot = current ? { orderId: current.orderId, status: current.status } : null;
+  snapshot = current ? { orderId: current.orderId, status: current.status, percent: current.percent } : null;
   for (const listener of [...listeners]) listener();
 }
 
@@ -70,39 +90,100 @@ function holdPage(event: BeforeUnloadEvent): void {
   event.preventDefault();
 }
 
+const UPLOAD_FAILED = "Your print files could not be uploaded. Please try again in a moment.";
+
+type Tickets = Record<Kind, UploadTicket>;
+
+/**
+ * Upload tokens for both files, from the server, which checks the order's
+ * token. Asked for at the start of every attempt (so a retry an hour later
+ * is not refused) and again when a long upload outlasts them.
+ */
+async function issueTickets(upload: Upload): Promise<Tickets> {
+  let response: Response;
+  try {
+    response = await fetch("/api/order-assets", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-order-token": upload.orderToken,
+        ...postHogHeaders(),
+      },
+      body: JSON.stringify({ orderId: upload.orderId }),
+    });
+  } catch {
+    throw new Error(UPLOAD_FAILED);
+  }
+  const body = (await response.json().catch(() => ({}))) as {
+    endpoint?: string;
+    bucket?: string;
+    interior?: { path: string; token: string };
+    cover?: { path: string; token: string };
+    error?: string;
+  };
+  if (!response.ok || !body.endpoint || !body.bucket || !body.interior || !body.cover) {
+    const message = body.error ?? UPLOAD_FAILED;
+    // The order was paid or is unknown: asking again will not help.
+    throw response.status >= 400 && response.status < 500 && response.status !== 429
+      ? new TicketRefusedError(message)
+      : new Error(message);
+  }
+  const ticket = (file: { path: string; token: string }): UploadTicket => ({
+    endpoint: body.endpoint!,
+    bucket: body.bucket!,
+    path: file.path,
+    token: file.token,
+  });
+  return { interior: ticket(body.interior), cover: ticket(body.cover) };
+}
+
 async function send(upload: Upload): Promise<void> {
   const files = upload.files;
   if (!files) return;
-  // Fresh URLs each time, so a retry an hour later is not refused.
-  const response = await fetch("/api/order-assets", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-order-token": upload.orderToken,
-      ...postHogHeaders(),
-    },
-    body: JSON.stringify({ orderId: upload.orderId }),
-  });
-  const urls = (await response.json().catch(() => ({}))) as {
-    interior?: { signedUrl: string };
-    cover?: { signedUrl: string };
-    error?: string;
-  };
-  if (!response.ok || !urls.interior || !urls.cover) {
-    throw new Error(urls.error ?? "Your print files could not be uploaded. Please try again in a moment.");
-  }
+  const tickets = await issueTickets(upload);
   upload.markRegistered();
-  await Promise.all([put(urls.interior.signedUrl, files.interior), put(urls.cover.signedUrl, files.cover)]);
-}
 
-async function put(signedUrl: string, blob: Blob): Promise<void> {
-  const response = await fetch(signedUrl, {
-    method: "PUT",
-    headers: { "Content-Type": "application/pdf", "x-upsert": "true" },
-    body: blob,
-  });
-  if (!response.ok) {
-    throw new Error("Your print files could not be uploaded. Please try again in a moment.");
+  // One request for fresh tokens serves both files.
+  let renewing: Promise<Tickets> | null = null;
+  const renew = (kind: Kind) => async (): Promise<UploadTicket> => {
+    renewing ??= issueTickets(upload).finally(() => {
+      setTimeout(() => {
+        renewing = null;
+      }, 0);
+    });
+    return (await renewing)[kind];
+  };
+
+  if (!upload.transfers) {
+    const transfer = (kind: Kind): ResumableFile =>
+      resumableUpload({
+        file: files[kind],
+        ticket: tickets[kind],
+        renewTicket: renew(kind),
+        onProgress: (sent) => {
+          upload.sent[kind] = sent;
+          const total = files.interior.size + files.cover.size;
+          const percent = total > 0 ? Math.min(100, Math.floor(((upload.sent.interior + upload.sent.cover) / total) * 100)) : 0;
+          if (percent !== upload.percent && upload === current) {
+            upload.percent = percent;
+            publish();
+          }
+        },
+      });
+    upload.transfers = { interior: transfer("interior"), cover: transfer("cover") };
+  } else {
+    upload.transfers.interior.useTicket(tickets.interior);
+    upload.transfers.cover.useTicket(tickets.cover);
+  }
+
+  const { interior, cover } = upload.transfers;
+  const results = await Promise.allSettled([interior.start(), cover.start()]);
+  if (results.some((result) => result.status === "rejected")) {
+    const refusal = results
+      .map((result) => (result.status === "rejected" ? (result.reason as { causingError?: unknown }) : null))
+      .map((reason) => (reason instanceof TicketRefusedError ? reason : reason?.causingError))
+      .find((reason): reason is TicketRefusedError => reason instanceof TicketRefusedError);
+    throw new Error(refusal?.message ?? UPLOAD_FAILED);
   }
 }
 
@@ -113,7 +194,9 @@ function run(upload: Upload): Promise<void> {
   upload.done = send(upload).then(
     () => {
       upload.status = "done";
+      upload.percent = 100;
       upload.files = null;
+      upload.transfers = null;
     },
     (error: unknown) => {
       upload.status = "failed";
@@ -143,11 +226,17 @@ export function startPrintUpload(args: {
   const registered = new Promise<void>((resolve) => {
     markRegistered = resolve;
   });
+  current?.transfers?.interior.abort();
+  current?.transfers?.cover.abort();
+  watchConnection();
   current = {
     orderId: args.orderId,
     orderToken: args.orderToken,
     files: { interior: args.interior, cover: args.cover },
+    transfers: null,
+    sent: { interior: 0, cover: 0 },
     status: "uploading",
+    percent: 0,
     done: Promise.resolve(),
     registered,
     markRegistered,
@@ -188,4 +277,17 @@ export function retryPrintUpload(orderId: string): void {
   const upload = current;
   if (!upload || upload.orderId !== orderId || upload.status !== "failed") return;
   void run(upload).catch(() => {});
+}
+
+/**
+ * A failed upload is tried again by itself when the browser says it is back
+ * online, so a customer who lost signal does not have to notice.
+ */
+let watching = false;
+function watchConnection(): void {
+  if (watching || typeof window === "undefined") return;
+  watching = true;
+  window.addEventListener("online", () => {
+    if (current?.status === "failed") retryPrintUpload(current.orderId);
+  });
 }
