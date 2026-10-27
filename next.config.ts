@@ -20,8 +20,10 @@ import type { NextConfig } from "next";
  *
  * What each allowance is for:
  * - Stripe: its script, its card and wallet frames, and its API.
- * - Supabase: sign-in, direct uploads of print files and book PDFs, and the
- *   signed links the saved-book page shows in a frame.
+ * - Supabase: sign-in, direct uploads of book PDFs (and of print files until
+ *   R2 is configured), and the signed links the saved-book page shows in a
+ *   frame.
+ * - Cloudflare R2: direct uploads of print files, once configured.
  * - PostHog and Vercel: analytics.
  * - `blob:` and `data:`: photographs and PDFs made in the browser.
  *
@@ -46,6 +48,22 @@ const supabaseStorageOrigin = (() => {
   const hosted = supabaseOrigin.match(/^https:\/\/([a-z0-9]+)\.supabase\.co$/);
   return hosted ? ` https://${hosted[1]}.storage.supabase.co` : "";
 })();
+/**
+ * Print files go to Cloudflare R2 once it is configured (`print-store.ts`):
+ * the browser PUTs each part to a presigned URL on the account's S3 host.
+ * Read at build time, like the Supabase origin above, so the R2 variables
+ * must be set for the build (they are, on Vercel, when set for the
+ * environment). `R2_ENDPOINT` overrides the host, as it does on the server.
+ */
+const r2Origin = (() => {
+  try {
+    if (process.env.R2_ENDPOINT) return ` ${new URL(process.env.R2_ENDPOINT).origin}`;
+  } catch {
+    return "";
+  }
+  const account = process.env.R2_ACCOUNT_ID?.trim();
+  return account && /^[a-z0-9]+$/i.test(account) ? ` https://${account}.r2.cloudflarestorage.com` : "";
+})();
 const posthogOrigins = "https://*.posthog.com";
 const stripeOrigins = "https://*.stripe.com https://*.stripe.network";
 
@@ -55,7 +73,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${supabaseOrigin} ${stripeOrigins}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${supabaseOrigin}${supabaseStorageOrigin} ${supabaseOrigin.replace("https://", "wss://")} ${stripeOrigins} ${posthogOrigins} https://vitals.vercel-insights.com https://va.vercel-scripts.com${dev ? " ws: http://localhost:*" : ""}`,
+  `connect-src 'self' ${supabaseOrigin}${supabaseStorageOrigin}${r2Origin} ${supabaseOrigin.replace("https://", "wss://")} ${stripeOrigins} ${posthogOrigins} https://vitals.vercel-insights.com https://va.vercel-scripts.com${dev ? " ws: http://localhost:*" : ""}`,
   `frame-src 'self' blob: ${supabaseOrigin} ${stripeOrigins}`,
   "worker-src 'self' blob:",
   "media-src 'self' blob: data:",

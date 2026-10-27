@@ -1,4 +1,5 @@
-import { STORAGE_BUCKET, orderAssetPath, supabaseAdmin } from "@/lib/supabase/server";
+import { copyPrintFile, siblingPrintPath } from "@/lib/storage/print-store";
+import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
  * Takes the print files out of the customer's reach, the moment they pay.
@@ -32,12 +33,6 @@ export async function freezePrintFiles(orderId: string): Promise<boolean> {
   if (error) throw new Error(error.message);
   if (!order) return false;
 
-  const frozenInterior = orderAssetPath(orderId, "frozen-interior");
-  const frozenCover = orderAssetPath(orderId, "frozen-cover");
-
-  // Already done by an earlier delivery of the same webhook.
-  if (order.frozen_interior_path === frozenInterior) return true;
-
   // On the Video Memory path the freeze route has already moved the interior
   // pointer across and blanked the upload one, so the live file is whichever
   // of the two is still set.
@@ -45,8 +40,16 @@ export async function freezePrintFiles(orderId: string): Promise<boolean> {
   const sourceCover = order.cover_path;
   if (!sourceInterior || !sourceCover) return false;
 
-  await copy(sourceInterior, frozenInterior);
-  await copy(sourceCover, frozenCover);
+  // The frozen pair goes in the same store as the uploads (`print-store.ts`):
+  // R2 for new orders, Supabase for orders placed before it.
+  const frozenInterior = siblingPrintPath(sourceInterior, orderId, "frozen-interior");
+  const frozenCover = siblingPrintPath(sourceCover, orderId, "frozen-cover");
+
+  // Already done by an earlier delivery of the same webhook.
+  if (order.frozen_interior_path === frozenInterior) return true;
+
+  await copyPrintFile(sourceInterior, frozenInterior);
+  await copyPrintFile(sourceCover, frozenCover);
 
   const { error: updateError } = await supabase
     .from("orders")
@@ -61,17 +64,4 @@ export async function freezePrintFiles(orderId: string): Promise<boolean> {
 
   if (updateError) throw new Error(updateError.message);
   return true;
-}
-
-async function copy(from: string, to: string): Promise<void> {
-  const storage = supabaseAdmin().storage.from(STORAGE_BUCKET);
-  // A retry after a half-finished run finds the destination already there,
-  // and copy refuses to overwrite. Clearing first makes the whole thing
-  // repeatable.
-  await storage.remove([to]).then(
-    () => undefined,
-    () => undefined,
-  );
-  const { error } = await storage.copy(from, to);
-  if (error) throw new Error(`Could not freeze ${from}: ${error.message}`);
 }

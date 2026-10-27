@@ -3,9 +3,9 @@ import { z } from "zod";
 import { routeError } from "@/lib/env";
 import { requireOrderToken } from "@/lib/order/token";
 import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
+import { printFilePath, printStore } from "@/lib/storage/print-store";
 import {
   STORAGE_BUCKET,
-  orderAssetPath,
   resumableUploadEndpoint,
   supabaseAdmin,
 } from "@/lib/supabase/server";
@@ -13,9 +13,16 @@ import {
 const requestSchema = z.object({ orderId: z.string().uuid() });
 
 /**
- * Mints short-lived signed upload tokens for one order's two print files.
+ * Says where one order's two print files go, and records those paths on the
+ * order.
  *
- * The bucket is private and the service-role key stays on the server; the
+ * With R2 configured (`printStore()`), the answer is only the paths: the
+ * browser then uploads each file as an S3 multipart upload through
+ * `/api/order-assets/multipart`, which checks the same token on every call
+ * and only ever signs URLs for these two keys. Nothing can be completed there
+ * once the order is paid. Without R2, it is Supabase Storage, as below.
+ *
+ * Supabase: mints short-lived signed upload tokens for the two files. The bucket is private and the service-role key stays on the server; the
  * browser only ever receives these scoped, expiring tokens. Each names one
  * object path and lasts two hours. The browser sends the files with them in
  * resumable pieces (`resumable-upload.ts`), to `endpoint`, and asks here
@@ -64,13 +71,14 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const interiorPath = orderAssetPath(orderId, "interior");
-    const coverPath = orderAssetPath(orderId, "cover");
+    const backend = printStore();
+    const interiorPath = printFilePath(orderId, "interior", backend);
+    const coverPath = printFilePath(orderId, "cover", backend);
 
-    const [interior, cover] = await Promise.all([
-      signUpload(interiorPath),
-      signUpload(coverPath),
-    ]);
+    const [interior, cover] =
+      backend === "supabase"
+        ? await Promise.all([signUpload(interiorPath), signUpload(coverPath)])
+        : [{ path: interiorPath }, { path: coverPath }];
 
     const { error: updateError } = await supabase
       .from("orders")
@@ -82,7 +90,11 @@ export async function POST(request: Request): Promise<Response> {
 
     if (updateError) throw new Error(updateError.message);
 
+    if (backend === "r2") {
+      return Response.json({ backend, interior, cover });
+    }
     return Response.json({
+      backend,
       endpoint: resumableUploadEndpoint(),
       bucket: STORAGE_BUCKET,
       interior,
