@@ -76,10 +76,7 @@ export async function POST(request: Request): Promise<Response> {
     // is worse than not mailing at all.
     if (!row?.pdf_stored_at) {
       return Response.json(
-        {
-          error: "Your book is still being prepared. Please try again shortly.",
-          code: "pdf_not_ready",
-        },
+        { error: "Your book is still being prepared. Please try again shortly." },
         { status: 409 },
       );
     }
@@ -114,10 +111,7 @@ export async function POST(request: Request): Promise<Response> {
 
     if (downloadError || !file) {
       return Response.json(
-        {
-          error: "Your book is still being prepared. Please try again shortly.",
-          code: "pdf_not_ready",
-        },
+        { error: "Your book is still being prepared. Please try again shortly." },
         { status: 409 },
       );
     }
