@@ -80,8 +80,6 @@ const loadPrepare = () => import("@/lib/order/prepare");
 /** How long after leaving for checkout the finish page stops saying "preparing". */
 const CHECKOUT_SETTLE_MS = 8_000;
 
-/** How long checkout waits for the hardcover's PDF copy before moving on. */
-const PDF_BANK_GRACE_MS = 20_000;
 
 /** Chapters written at once. Keeps the AI endpoint from being hammered. */
 const STORY_CONCURRENCY = 2;
@@ -1429,16 +1427,36 @@ export function Funnel({
       // files rather than beside them: each one renders the whole book, and
       // two whole-book renders at once is twice the photographs decoded at
       // once, which is what made an iPhone reload the tab halfway through
-      // checkout. Before leaving for checkout it is given a little longer to
-      // finish, because a payment page that redirects to a bank would cut it
-      // off. If it still has not finished, or it failed, this browser
-      // remembers that the PDF is owed and the editor finishes the job the
-      // next time the book is opened here. A failure costs the PDF copy for
-      // now, never the printed book.
+      // checkout. It finishes behind the checkout pages, which are the same
+      // tab; a payment page that redirects to a bank would cut it off, but
+      // the address and shipping steps come first. If it has not finished,
+      // or it failed, this browser remembers that the PDF is owed and the
+      // editor finishes the job the next time the book is opened here. A
+      // failure costs the PDF copy for now, never the printed book.
       let draftId = state.draftId;
       let draftSecret = state.draftSecret;
       let bankable = false;
       const owedKey = state.leadEmail ?? "";
+
+      // The print files: usually made already, or nearly, while the buy
+      // sheet was open; otherwise begun now, while the draft is settled
+      // below. `prepareOrder` waits for these same files.
+      const prepare = await loadPrepare();
+      const printInput = {
+        meta: state.meta,
+        chapters: state.chapters,
+        pages: state.pages,
+        chapterCount: state.chapterCount,
+        photos: photoMapOf(state.photos),
+        placements,
+        customCover: state.customCover,
+      };
+      const onStatus = (message: string) => state.setExporting(message);
+      state.setExporting("Setting up your order…");
+      void prepare.printFilesFor(printInput, onStatus).catch(() => {
+        // Reported by `prepareOrder`, which waits for the same files.
+      });
+
       if (placements.length === 0) {
         try {
           // The button goes busy before the first wait, so a second tap
@@ -1456,21 +1474,14 @@ export function Funnel({
         }
       }
 
-      const prepare = await loadPrepare();
       let prepared: Awaited<ReturnType<typeof prepare.prepareOrder>>;
       try {
         prepared = await prepare.prepareOrder({
-          meta: state.meta,
-          chapters: state.chapters,
-          pages: state.pages,
-          chapterCount: state.chapterCount,
-          photos: photoMapOf(state.photos),
+          ...printInput,
           email: state.leadEmail,
           draftId,
           draftSecret,
-          placements,
-          customCover: state.customCover,
-          onStatus: (message) => state.setExporting(message),
+          onStatus,
         });
       } catch (error) {
         // Found before anything was ordered: a photograph this browser no
@@ -1499,24 +1510,21 @@ export function Funnel({
       const { orderId, orderToken } = prepared;
 
       if (bankable) {
+        // Not waited for. It renders the whole book again, and the customer
+        // used to sit through up to twenty seconds of it before the address
+        // form; it finishes behind the checkout pages instead, which keep
+        // this tab and its memory. Until it has, the PDF is marked as owed.
+        // After the print files are stored, so it never takes their share
+        // of a slow connection.
         markPdfOwed(owedKey);
-        state.setExporting("Saving your PDF copy…");
-        const banking = loadClaim()
+        void prepared.uploaded
+          .catch(() => {})
+          .then(loadClaim)
           .then((claim) => claim.bankCleanBookForOrder())
           .then(
-            () => {
-              clearPdfOwed(owedKey);
-              return true;
-            },
-            (bankError: unknown) => {
-              captureClientException(bankError);
-              return false;
-            },
+            () => clearPdfOwed(owedKey),
+            (bankError: unknown) => captureClientException(bankError),
           );
-        await Promise.race([
-          banking,
-          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), PDF_BANK_GRACE_MS)),
-        ]);
       }
 
       track("checkout_started", { chapters: state.chapterCount });

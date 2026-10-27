@@ -8,7 +8,16 @@ import { paginateBook } from "@/lib/book/pagination";
 import { clearCustomCoverFile, setCustomCoverFile } from "@/lib/book/customCoverStore";
 import { fontEmbedding } from "@/lib/book/pdf-embedded-fonts";
 import { setFontLoader } from "@/lib/book/pdf-fonts";
-import { PrintFileProblem, missingPhotosMessage, prepareOrder } from "@/lib/order/prepare";
+import { printConcurrency } from "@/lib/book/print-raster";
+import { renderInteriorPdf } from "@/lib/book/interior-pdf";
+import {
+  PrintFileProblem,
+  missingPhotosMessage,
+  prepareOrder,
+  prerenderPrintFiles,
+} from "@/lib/order/prepare";
+import { printFilesKnown } from "@/lib/order/print-files";
+import { printUploadSnapshot, waitForPrintUpload } from "@/lib/order/print-upload";
 import * as assetStore from "@/lib/photo/assetStore";
 import { orderedInteriorPages } from "@/lib/pricing";
 import type { BookMeta, Chapter } from "@/types/book";
@@ -165,6 +174,10 @@ describe("preparing an order", () => {
     storeAll(photos);
 
     const prepared = await run();
+    // The order is handed back as soon as it exists; the files go up behind
+    // the checkout pages.
+    expect(calls.slice(0, 2)).toEqual(["POST /api/lulu/cover-dimensions", "POST /api/orders"]);
+    await prepared.uploaded;
     expect(calls).toEqual([
       "POST /api/lulu/cover-dimensions",
       "POST /api/orders",
@@ -176,7 +189,7 @@ describe("preparing an order", () => {
     expect(prepared.totalPages).toBe(orderedInteriorPages(book().pages.length, 5));
   });
 
-  it("decodes each original at the size it prints, upright, through one canvas it then gives back", async () => {
+  it("decodes each original at the size it prints, upright, through canvases it then gives back", async () => {
     setFontLoader(fromDisk);
     serverStub();
     storeAll(book().photos);
@@ -188,8 +201,9 @@ describe("preparing an order", () => {
       expect(options.resizeWidth ?? ORIGINAL.width).toBeLessThanOrEqual(ORIGINAL.width);
     }
     expect(decodes.some((options) => options.resizeWidth && options.resizeWidth < ORIGINAL.width)).toBe(true);
-    // One canvas per render (interior, cover), each emptied at the end.
-    expect(canvases).toHaveLength(2);
+    // One canvas per photo drawn at once, and one for the cover, each
+    // emptied at the end.
+    expect(canvases.length).toBeLessThanOrEqual(printConcurrency() + 1);
     expect(canvases.every((canvas) => canvas.width === 0 && canvas.height === 0)).toBe(true);
   });
 
@@ -258,7 +272,8 @@ describe("preparing an order", () => {
       const totalPages = orderedInteriorPages(pages.length, 5);
       const customCover = { fileName: "my-cover.jpg", mimeType: "image/jpeg", sizeBytes: TINY_JPEG.length, validatedForPages: totalPages, widthPt: 19.25 * 72, heightPt: 10.25 * 72 };
       // The designed cover could not even be printed: its photograph is in no browser. The customer's file is what goes.
-      await run({ meta: { ...meta, coverPhotoId: "gone", coverLayoutId: "collage", themeId: "garden" }, customCover });
+      const prepared = await run({ meta: { ...meta, coverPhotoId: "gone", coverLayoutId: "collage", themeId: "garden" }, customCover });
+      await prepared.uploaded;
       expect(calls).toContain("PUT https://storage.example/cover");
       const upload = fetchStub.mock.calls.find(([url]) => url === "https://storage.example/cover")!;
       const pdf = await PDFDocument.load(new Uint8Array(await (upload[1]!.body as Blob).arrayBuffer()));
@@ -284,6 +299,94 @@ describe("preparing an order", () => {
     expect((error as PrintFileProblem).kind).toBe("fonts_not_embedded");
     expect((error as PrintFileProblem).pages).toEqual([]);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("print files made ahead of the order", () => {
+  it("are used by the order instead of being made again", async () => {
+    setFontLoader(fromDisk);
+    const calls = serverStub();
+    const { meta, chapters, pages, photos, chapterCount } = book();
+    storeAll(photos);
+    prerenderPrintFiles({ meta, chapters, pages, photos, chapterCount });
+    // The order is asked for part way through: it waits for the same files.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const statuses: string[] = [];
+    const prepared = await prepareOrder({
+      meta,
+      chapters,
+      pages,
+      photos,
+      chapterCount,
+      email: null,
+      onStatus: (message) => statuses.push(message),
+    });
+    expect(prepared.orderId).toBe("order-1");
+    // One interior and one cover, not two of each.
+    expect(calls.filter((call) => call === "POST /api/lulu/cover-dimensions")).toHaveLength(1);
+    expect(statuses.some((message) => /page \d+ of \d+/.test(message))).toBe(true);
+  });
+
+  it("are made again for a book that changed after them", async () => {
+    setFontLoader(fromDisk);
+    const calls = serverStub();
+    const { meta, chapters, pages, photos, chapterCount } = book();
+    storeAll(photos);
+    prerenderPrintFiles({ meta, chapters, pages, photos, chapterCount });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const renamed = { ...meta, petName: "Pip" };
+    await prepareOrder({ meta: renamed, chapters, pages, photos, chapterCount, email: null, onStatus: () => {} });
+    // The first, for Biscuit, was stopped or thrown away; Pip's was made.
+    expect(calls.filter((call) => call === "POST /api/orders")).toHaveLength(1);
+    const order = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.find(([url]) => url === "/api/orders")!;
+    expect(JSON.parse(order[1]!.body as string).petName).toBe("Pip");
+  });
+
+  it("give way to any render somebody is waiting for", async () => {
+    setFontLoader(fromDisk);
+    const calls = serverStub();
+    const { meta, chapters, pages, photos, chapterCount } = book();
+    storeAll(photos);
+    prerenderPrintFiles({ meta, chapters, pages, photos, chapterCount });
+    // A foreground render (the teaser, the saved book) starts while it runs.
+    expect(printFilesKnown({ meta, chapters, pages, photos, chapterCount })).toBe(true);
+    await renderInteriorPdf({ pages: pages.slice(0, 2), chapters, meta, photos, targetPpi: 110 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The one made ahead stopped and was let go, so the order makes its own.
+    expect(printFilesKnown({ meta, chapters, pages, photos, chapterCount })).toBe(false);
+    await expect(
+      prepareOrder({ meta, chapters, pages, photos, chapterCount, email: null, onStatus: () => {} }),
+    ).resolves.toMatchObject({ orderId: "order-1" });
+    expect(calls.filter((call) => call === "POST /api/orders")).toHaveLength(1);
+  });
+});
+
+describe("the upload behind the checkout pages", () => {
+  it("is waited for before payment, and tried again after a failure", async () => {
+    setFontLoader(fromDisk);
+    const calls = serverStub();
+    const fetchStub = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    const passthrough = fetchStub.getMockImplementation()!;
+    let failInterior = true;
+    fetchStub.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "https://storage.example/interior" && failInterior) {
+        calls.push("PUT https://storage.example/interior (failed)");
+        return new Response(null, { status: 500 });
+      }
+      return passthrough(url, init);
+    });
+    storeAll(book().photos);
+    const prepared = await run();
+    await expect(prepared.uploaded).rejects.toThrow(/could not be uploaded/);
+    expect(printUploadSnapshot()).toEqual({ orderId: "order-1", status: "failed" });
+
+    failInterior = false;
+    await expect(waitForPrintUpload("order-1")).resolves.toBe("done");
+    expect(printUploadSnapshot()).toEqual({ orderId: "order-1", status: "done" });
+    expect(calls.filter((call) => call === "POST /api/order-assets")).toHaveLength(2);
+    expect(calls).toContain("PUT https://storage.example/interior");
+    // Another order, or none in this tab: the server decides.
+    await expect(waitForPrintUpload("order-2")).resolves.toBe("none");
   });
 });
 

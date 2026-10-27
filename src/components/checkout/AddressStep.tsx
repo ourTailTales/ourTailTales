@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PrintUploadNote } from "@/components/checkout/PrintUploadNote";
 import { Field, StepCard, inputClass, primaryButton } from "@/components/checkout/ui";
 import { stateCode } from "@/components/checkout/us-states";
 import { captureClientException } from "@/lib/analytics";
@@ -268,6 +269,7 @@ export function AddressStep({
       <button type="submit" disabled={busy} className={primaryButton}>
         {busy ? "Saving…" : "See delivery options"}
       </button>
+      <PrintUploadNote orderId={orderId} />
       </form>
     </StepCard>
   );

@@ -31,6 +31,7 @@ import {
   VIDEO_MEMORY_MAX_STORAGE_COST_RATIO,
 } from "@/lib/video-memory/config";
 import { centsToUsd, videoMemoryQuote } from "@/lib/video-memory/pricing";
+import { printFilesStored } from "@/lib/order/print-files-stored";
 import type { FrozenBookRevision } from "@/types/video-memory";
 
 /**
@@ -182,9 +183,19 @@ export async function POST(request: Request): Promise<Response> {
           { status: 400 },
         );
       }
-    } else if (!order.interior_path || !order.cover_path) {
+    } else if (
+      !order.interior_path ||
+      !order.cover_path ||
+      // The paths are written before the files are uploaded, and the upload
+      // finishes behind the checkout pages; only files actually stored count.
+      !(await printFilesStored(orderId))
+    ) {
       return Response.json(
-        { error: "Your print files are still uploading. Please try again." },
+        {
+          error:
+            "Your book's print files have not finished uploading. Keep the page you ordered from open and try again in a moment, or go back to your book and order again. You have not been charged.",
+          code: "print_files_uploading",
+        },
         { status: 409 },
       );
     }

@@ -14,27 +14,64 @@ import type { Placement } from "@/lib/photo/pipeline";
  *   and a browser that ran out of memory there failed the photo, which the
  *   book then printed as an empty box. It is never decoded larger than it
  *   is, and the photo's EXIF orientation is applied as it is decoded.
- * - One canvas is reused for every photo and given back to the browser at
- *   the end (`releasePrintCanvas`), rather than one allocated and abandoned
- *   per photo for the garbage collector to find later.
+ * - Canvases are reused from photo to photo and given back to the browser
+ *   at the end (`releasePrintCanvas`), rather than one allocated and
+ *   abandoned per photo for the garbage collector to find later. There is
+ *   one per photo being drawn at once (`printConcurrency`), never more.
  */
 
-let canvas: OffscreenCanvas | null = null;
+/** Canvases no photo is being drawn on right now. */
+const idleCanvases: OffscreenCanvas[] = [];
+/** More than this many idle are given back rather than kept. */
+const MAX_IDLE_CANVASES = 3;
 
-function canvasOf(width: number, height: number): OffscreenCanvas {
-  if (!canvas) canvas = new OffscreenCanvas(width, height);
+function takeCanvas(width: number, height: number): OffscreenCanvas {
+  const canvas = idleCanvases.pop() ?? new OffscreenCanvas(width, height);
   // Resizing a canvas also clears it.
   canvas.width = width;
   canvas.height = height;
   return canvas;
 }
 
-/** Gives the shared canvas's memory back. Called when a render ends, however it ends. */
-export function releasePrintCanvas(): void {
-  if (!canvas) return;
+function giveBack(canvas: OffscreenCanvas): void {
+  if (idleCanvases.length < MAX_IDLE_CANVASES) {
+    idleCanvases.push(canvas);
+    return;
+  }
   canvas.width = 0;
   canvas.height = 0;
-  canvas = null;
+}
+
+/** Gives the idle canvases' memory back. Called when a render ends, however it ends. */
+export function releasePrintCanvas(): void {
+  for (const canvas of idleCanvases.splice(0)) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+/**
+ * How many photos a print render decodes and resamples at once.
+ *
+ * Decoding and re-encoding the photographs is most of a render, and the
+ * browser does both off the main thread, so two or three at once finish a
+ * book in about half the time on a computer. Each one in flight is a decoded
+ * photograph in memory, though, and a phone that ran out of memory reloads
+ * the tab. So more than one only where the browser says it has the memory
+ * (`navigator.deviceMemory`, Chromium only), and one on an iPhone, which
+ * does not say.
+ */
+export function printConcurrency(): number {
+  if (typeof navigator === "undefined") return 1;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const cores = navigator.hardwareConcurrency || 2;
+  if (cores <= 2) return 1;
+  if (typeof memory === "number") return memory >= 8 ? 3 : memory >= 4 ? 2 : 1;
+  // No memory figure: Safari and Firefox. A phone or tablet gets one.
+  const mobile =
+    /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints ?? 0) > 1;
+  return mobile ? 1 : 2;
 }
 
 export type PrintRasterRequest = {
@@ -71,13 +108,17 @@ export async function rasterizeForPrint(file: Blob, request: PrintRasterRequest)
     const width = Math.max(1, Math.round(wantWidth * shrink));
     const height = Math.max(1, Math.round(wantHeight * shrink));
 
-    const target = canvasOf(width, height);
-    const context = target.getContext("2d");
-    if (!context) throw new Error("2D context unavailable");
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
-
-    const blob = await target.convertToBlob({ type: "image/jpeg", quality });
+    const target = takeCanvas(width, height);
+    let blob: Blob;
+    try {
+      const context = target.getContext("2d");
+      if (!context) throw new Error("2D context unavailable");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+      blob = await target.convertToBlob({ type: "image/jpeg", quality });
+    } finally {
+      giveBack(target);
+    }
     // A decode-time resize only ever stops at what the placement uses, so
     // this is still the resolution the original can give this print.
     return { blob, width, height, ppi: Math.round(width / widthInches) };
