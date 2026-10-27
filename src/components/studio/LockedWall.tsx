@@ -101,7 +101,7 @@ export function LockedWall({
             {price !== undefined
               ? compact
                 ? `Hardcover · ${formatUsd(price)}`
-                : `Order the hardcover — ${formatUsd(price)}`
+                : `Order the hardcover · ${formatUsd(price)}`
               : "Order the hardcover"}
           </button>
         ) : null}

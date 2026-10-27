@@ -295,6 +295,33 @@ export function tidyDateLabel(label: string): string {
     );
 }
 
+/**
+ * The writer's lines with no em dash in them. An em dash is the mark readers
+ * most often take for machine-written prose, so none is ever printed: one
+ * between two parts of a sentence becomes a comma, and one at either end goes.
+ * The en dash of a date range ("2017–2019") is a different mark and stays.
+ */
+export function withoutEmDashes(text: string): string {
+  return text
+    .replace(/^\s*—\s*|\s*—\s*$/gu, "")
+    .replace(/\s*—\s*/gu, ", ")
+    .replace(/,\s*(?=[,.;:!?])/g, "");
+}
+
+function draftWithoutEmDashes(draft: StoryDraft): StoryDraft {
+  const cleaned = { ...draft, title: withoutEmDashes(draft.title), blurb: withoutEmDashes(draft.blurb) };
+  if (draft.closingLine !== undefined) cleaned.closingLine = withoutEmDashes(draft.closingLine);
+  if (draft.pages) {
+    cleaned.pages = draft.pages.map((page) => {
+      const kept = { ...page };
+      if (page.caption !== undefined) kept.caption = withoutEmDashes(page.caption);
+      if (page.note !== undefined) kept.note = withoutEmDashes(page.note);
+      return kept;
+    });
+  }
+  return cleaned;
+}
+
 export type DraftCheck = {
   /**
    * The draft with every refused caption removed from its page and an
@@ -464,7 +491,8 @@ export const MAX_CLOSING_LINE_LENGTH = 90;
  * chapter already printed or a guessed "he"/"she" leaves its page without
  * one.
  */
-export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftCheck {
+export function checkDraft(written: StoryDraft, chapter: CheckedChapter): DraftCheck {
+  const draft = draftWithoutEmDashes(written);
   const pronoun = ownerPronoun(chapter.notes, chapter.petName);
   const usedTitles = chapter.alreadyUsed?.titles ?? [];
   const usedCaptions = chapter.alreadyUsed?.captions ?? [];

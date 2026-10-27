@@ -62,7 +62,7 @@ const RESPONSE_SCHEMA: Schema = {
     dateLabel: {
       type: Type.STRING,
       description:
-        "The period's dates only, in the style the instructions give — a season or a month and a year, or a range of them. Never a place: the place is printed beside it.",
+        "The period's dates only, in the style the instructions give: a season or a month and a year, or a range of them. Never a place: the place is printed beside it.",
     },
     blurb: {
       type: Type.STRING,
@@ -91,7 +91,7 @@ const RESPONSE_SCHEMA: Schema = {
           caption: {
             type: Type.STRING,
             description:
-              "Three to twelve words about this page, in the chapter's voice. On a page whose photographs are attached, a warm, true line about what the animal is doing in them — only what is visible on this page, never a detail from another page. On a page with none attached, only what its dates, season and place support. On a page of two, about the first photograph or the pair. Different from every other caption in the book, and never a line quoted in the instructions. An empty string when there is nothing true and particular to say: the page then prints its date. No full stop needed.",
+              "Three to twelve words about this page, in the chapter's voice. On a page whose photographs are attached, a warm, true line about what the animal is doing in them, only what is visible on this page, never a detail from another page. On a page with none attached, only what its dates, season and place support. On a page of two, about the first photograph or the pair. Different from every other caption in the book, and never a line quoted in the instructions. An empty string when there is nothing true and particular to say: the page then prints its date. No full stop needed.",
           },
           note: {
             type: Type.STRING,

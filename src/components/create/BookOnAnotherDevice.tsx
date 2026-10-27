@@ -34,7 +34,7 @@ export function BookOnAnotherDevice({
         device
       </h2>
       <p className="mt-1 leading-6 text-page-ink-soft">
-        This book&rsquo;s photos are on the device you made it on &mdash; open
+        This book&rsquo;s photos are on the device you made it on. Open
         this link there to edit or order the hardcover. Photos never leave the
         device a book is made on, so it can&rsquo;t be edited from here.
       </p>

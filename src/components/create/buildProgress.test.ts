@@ -367,10 +367,10 @@ describe("statusLine", () => {
   it("says the book is ready, with its size", () => {
     const chapters = [0, 1, 2, 3, 4].map((index) => chapter(index, { aiStatus: "done" }));
     const pages = pagesFor(chapters, 4).slice(0, 27);
-    expect(readyLine({ petName: "Biscuit", chapters, pages })).toBe("Biscuit’s book is ready — 5 chapters, 28 pages");
+    expect(readyLine({ petName: "Biscuit", chapters, pages })).toBe("Biscuit’s book is ready: 5 chapters, 28 pages");
     expect(
       readyLine({ petName: "Biscuit", chapters: [chapters[0]!, chapter(1, { aiStatus: "error" })], pages }),
-    ).toBe("Biscuit’s book is ready — 1 of 2 chapters, 28 pages");
+    ).toBe("Biscuit’s book is ready: 1 of 2 chapters, 28 pages");
   });
 });
 
