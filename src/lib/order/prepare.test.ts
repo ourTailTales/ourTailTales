@@ -23,6 +23,22 @@ import { orderedInteriorPages } from "@/lib/pricing";
 import type { BookMeta, Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 
+// The resumable upload has its own tests against a TUS server stand-in
+// (`resumable-upload.test.ts`). Here each file is one PUT to its endpoint
+// and path, so what was sent can be read back from the fetch stub.
+vi.mock("@/lib/order/resumable-upload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/order/resumable-upload")>()),
+  resumableUpload: ({ file, ticket, onProgress }: { file: Blob; ticket: { endpoint: string; path: string }; onProgress?: (sent: number, total: number) => void }) => ({
+    async start() {
+      const response = await fetch(`${ticket.endpoint}/${ticket.path}`, { method: "PUT", body: file });
+      if (!response.ok) throw new Error(`PUT failed (${response.status})`);
+      onProgress?.(file.size, file.size);
+    },
+    useTicket() {},
+    abort() {},
+  }),
+}));
+
 const FONT_DIR = path.join(process.cwd(), "public", "fonts");
 const fromDisk = async (file: string) => new Uint8Array(fs.readFileSync(path.join(FONT_DIR, file)));
 
@@ -141,8 +157,10 @@ function serverStub() {
     if (url === "/api/orders") return json({ orderId: "order-1", orderToken: "token-1" });
     if (url === "/api/order-assets") {
       return json({
-        interior: { path: "i.pdf", signedUrl: "https://storage.example/interior" },
-        cover: { path: "c.pdf", signedUrl: "https://storage.example/cover" },
+        endpoint: "https://storage.example",
+        bucket: "orders",
+        interior: { path: "interior", token: "t-interior" },
+        cover: { path: "cover", token: "t-cover" },
       });
     }
     if (url.startsWith("https://storage.example/")) return new Response(null, { status: 200 });
@@ -378,11 +396,11 @@ describe("the upload behind the checkout pages", () => {
     storeAll(book().photos);
     const prepared = await run();
     await expect(prepared.uploaded).rejects.toThrow(/could not be uploaded/);
-    expect(printUploadSnapshot()).toEqual({ orderId: "order-1", status: "failed" });
+    expect(printUploadSnapshot()).toMatchObject({ orderId: "order-1", status: "failed" });
 
     failInterior = false;
     await expect(waitForPrintUpload("order-1")).resolves.toBe("done");
-    expect(printUploadSnapshot()).toEqual({ orderId: "order-1", status: "done" });
+    expect(printUploadSnapshot()).toEqual({ orderId: "order-1", status: "done", percent: 100 });
     expect(calls.filter((call) => call === "POST /api/order-assets")).toHaveLength(2);
     expect(calls).toContain("PUT https://storage.example/interior");
     // Another order, or none in this tab: the server decides.

@@ -39,6 +39,21 @@ export function supabaseConfigured(): boolean {
   return isConfigured("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY");
 }
 
+/**
+ * Where browsers send resumable (TUS) uploads that carry a signed upload
+ * token: the `/sign` variant of Supabase's resumable endpoint, which takes
+ * the token as `x-signature` instead of a user's JWT. On a hosted project
+ * this is the direct storage hostname, which Supabase recommends for large
+ * uploads.
+ */
+export function resumableUploadEndpoint(): string {
+  const [url] = requireEnv("NEXT_PUBLIC_SUPABASE_URL");
+  const base = new URL(url);
+  const hosted = base.hostname.match(/^([a-z0-9]+)\.supabase\.co$/);
+  if (hosted) base.hostname = `${hosted[1]}.storage.supabase.co`;
+  return `${base.origin}/storage/v1/upload/resumable/sign`;
+}
+
 /** Object paths for one order's temporary print files. */
 /**
  * `interior` and `cover` are where the browser uploads, through signed URLs

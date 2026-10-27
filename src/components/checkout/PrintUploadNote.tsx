@@ -12,7 +12,9 @@ import {
  * One line on the checkout steps while the book's print files are still
  * uploading from this tab (`print-upload.ts`): that they are, that the page
  * should stay open, and a way to try again if the upload failed. Nothing
- * once they are stored, or in a tab that is not uploading them.
+ * once they are stored, or in a tab that is not uploading them. While they
+ * go up it says how far along they are, since on a slow connection a big
+ * book can take a good while.
  */
 export function PrintUploadNote({ orderId }: { orderId: string }) {
   const upload = useSyncExternalStore(subscribePrintUpload, printUploadSnapshot, () => null);
@@ -40,7 +42,10 @@ export function PrintUploadNote({ orderId }: { orderId: string }) {
         aria-hidden
         className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-periwinkle/25 border-t-periwinkle"
       />
-      Your book&rsquo;s print files are uploading. Keep this page open; you can carry on.
+      <span>
+        Your book&rsquo;s print files are uploading
+        {upload.percent > 0 ? <> ({upload.percent}%)</> : null}. Keep this page open; you can carry on.
+      </span>
     </p>
   );
 }
