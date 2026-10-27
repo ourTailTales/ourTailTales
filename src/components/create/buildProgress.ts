@@ -440,14 +440,14 @@ export function chapterRows(input: Pick<BuildInput, "chapters" | "clock" | "writ
 
 /* ------------------------------ the status line ------------------------------ */
 
-/** "Biscuit's book is ready — 5 chapters, 28 pages". */
+/** "Biscuit's book is ready: 5 chapters, 28 pages". */
 export function readyLine(input: Pick<BuildInput, "petName" | "chapters" | "pages">): string {
   const name = input.petName.trim();
   const written = input.chapters.filter((chapter) => chapter.aiStatus === "done").length;
   const total = input.chapters.length;
   const chapters = written === total ? `${total} ${total === 1 ? "chapter" : "chapters"}` : `${written} of ${total} chapters`;
   const head = name ? `${possessive(name)} book is ready` : "Your book is ready";
-  return `${head} — ${chapters}, ${input.pages.length + 1} pages`;
+  return `${head}: ${chapters}, ${input.pages.length + 1} pages`;
 }
 
 /**

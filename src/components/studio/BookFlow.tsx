@@ -125,6 +125,7 @@ export function BookFlow({
   const species = useOurTailTalesStore((state) => state.meta.species);
   const revealPending = useOurTailTalesStore((state) => state.revealPending);
   const dismissReveal = useOurTailTalesStore((state) => state.dismissReveal);
+  const revealPage = useOurTailTalesStore((state) => state.revealPage);
   const chooseBookSize = useOurTailTalesStore((state) => state.chooseBookSize);
   const photos = useOurTailTalesStore((state) => state.photos);
   const videoMemoriesEnabled = useVideoMemoriesEnabled();
@@ -376,7 +377,10 @@ export function BookFlow({
     const timer = window.setTimeout(() => setReadyHeld(true), READY_HOLD_MS);
     return () => window.clearTimeout(timer);
   }, [holdingReady]);
-  const closeReveal = (): void => {
+  // To the editor from the reveal, turned to the page whose pencil was
+  // tapped (or the cover) rather than to the start of the book.
+  const closeReveal = (pageKey?: string): void => {
+    if (pageKey) revealPage(pageKey);
     dismissReveal();
     if (finishing) onKeepEditing();
   };
@@ -479,6 +483,8 @@ export function BookFlow({
               prepareDraft={prepareDraft}
               onExtend={onExtend}
               onMakeChanges={closeReveal}
+              unlocked={unlocked}
+              onUnlock={onUnlock}
             />
           </div>
         ) : reading ? (

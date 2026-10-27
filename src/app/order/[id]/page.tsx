@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 import { BrandMark } from "@/components/BrandMark";
+import { InstagramLink } from "@/components/InstagramLink";
 import { readOrder, type OrderView } from "@/lib/order/read";
 import { AutoRefresh } from "@/components/checkout/AutoRefresh";
 import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
@@ -266,6 +267,10 @@ function OrderDetail({
                 </>
               ) : null}{" "}
               This page always shows where it is.
+            </p>
+            <p className="mt-3 text-sm leading-6 text-ink-soft">
+              While it prints, come say hi on Instagram:{" "}
+              <InstagramLink className="inline-flex items-center gap-1.5 font-semibold text-periwinkle-deep underline decoration-2 underline-offset-4" />
             </p>
           </section>
         )}

@@ -219,7 +219,7 @@ function tokenNotAccepted(req: HttpRequest, res: HttpResponse): boolean {
  * and a hash of its first and last 64 KB, so a different file made for the
  * same order never resumes into this one's upload.
  */
-async function fingerprint(file: Blob | Uint8Array, path: string): Promise<string> {
+export async function fingerprint(file: Blob | Uint8Array, path: string): Promise<string> {
   const size = file instanceof Blob ? file.size : file.byteLength;
   const edge = 64 * 1024;
   const read = async (start: number, end: number): Promise<Uint8Array> =>

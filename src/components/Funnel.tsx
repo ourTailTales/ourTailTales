@@ -1044,22 +1044,26 @@ export function Funnel({
         return null;
       });
       if (!stillThisBook()) return "abandoned";
-      if (banked) useOurTailTalesStore.getState().setBookUrl(banked.url);
+      // The library copy is made on the server from the banked book, so a
+      // book that did not bank has nothing to put in the library yet. It is
+      // tried again when it is next opened signed in, and only once more:
+      // see `exhaustedPartialClaims`.
+      if (!banked) return "partial";
+      useOurTailTalesStore.getState().setBookUrl(banked.url);
 
       const saved = useOurTailTalesStore.getState();
-      await saveBookProject({
-        meta: saved.meta,
-        chapters: saved.chapters,
-        pages: saved.pages,
-        photos: saved.photos,
-      });
+      await saveBookProject(
+        {
+          meta: saved.meta,
+          chapters: saved.chapters,
+          pages: saved.pages,
+          photos: saved.photos,
+        },
+        banked,
+      );
       track("free_book_saved", { chapters: saved.chapterCount });
       if (!stillThisBook()) return "abandoned";
 
-      // Only once it is both banked and in the library. A book that got half
-      // way is tried again when it is next opened signed in, and only once
-      // more: see `exhaustedPartialClaims`.
-      if (!banked) return "partial";
       useOurTailTalesStore.getState().setClaimedAt(new Date().toISOString());
       await save();
       return "claimed";

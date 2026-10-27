@@ -1205,3 +1205,15 @@ describe("what one real book repeated (the Felix album)", () => {
     }
   });
 });
+
+describe("em dashes in the writer's lines", () => {
+  it("never prints one, and keeps a date range's en dash", async () => {
+    const { withoutEmDashes } = await import("@/lib/story/guard");
+    expect(withoutEmDashes("Biscuit loved the beach — every single wave")).toBe("Biscuit loved the beach, every single wave");
+    expect(withoutEmDashes("Mud—then a bath")).toBe("Mud, then a bath");
+    expect(withoutEmDashes("Home at last —")).toBe("Home at last");
+    expect(withoutEmDashes("Naps — lots of them — in the sun.")).toBe("Naps, lots of them, in the sun.");
+    expect(withoutEmDashes("The garden — .")).toBe("The garden.");
+    expect(withoutEmDashes("2017–2019")).toBe("2017–2019");
+  });
+});

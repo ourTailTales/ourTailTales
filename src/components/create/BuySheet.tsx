@@ -6,7 +6,6 @@ import { useMemo, useState } from "react";
 import { ClaimAndBuyDigital } from "@/components/ClaimAndBuyDigital";
 import { Blossom, Sprig } from "@/components/create/Florals";
 import { possessive } from "@/components/create/labels";
-import { usePrintPrerender } from "@/components/create/usePrintPrerender";
 import styles from "@/components/create/warm.module.css";
 import { ThemePicker } from "@/components/studio/ThemePicker";
 import { track } from "@/lib/analytics";
@@ -26,6 +25,35 @@ import { extensionImpact, useOurTailTalesStore } from "@/store/useOurTailTalesSt
 import type { VideoMemoryPlacement } from "@/types/video-memory";
 
 const NO_PLACEMENTS: VideoMemoryPlacement[] = [];
+
+/**
+ * What the hardcover costs and whether it can be ordered right now: the one
+ * reading of it shared by the buy sheet and the bar under the book, so the
+ * two can never quote different prices.
+ */
+export function useHardcoverOffer() {
+  const pages = useOurTailTalesStore((state) => state.pages);
+  const chapterCount = useOurTailTalesStore((state) => state.chapterCount);
+  const funnelState = useOurTailTalesStore((state) => state.funnelState);
+  const exportMessage = useOurTailTalesStore((state) => state.exportMessage);
+  const videoAssets = useOurTailTalesStore((state) => state.videoAssets);
+  const storedPlacements = useOurTailTalesStore((state) => state.placements);
+  const videoMemoriesEnabled = useVideoMemoriesEnabled();
+  const placements = videoMemoriesEnabled ? storedPlacements : NO_PLACEMENTS;
+
+  const summary = useMemo(
+    () => orderSummary({ chapterCount, pageCount: pages.length, placements }),
+    [chapterCount, pages.length, placements],
+  );
+  return {
+    summary,
+    chapterCount,
+    placements,
+    exportMessage,
+    preparing: funnelState === "exporting",
+    memoriesReady: placedMemoriesReadyForCheckout(placements, videoAssets),
+  };
+}
 
 /**
  * The two ways to take the book home, right under the book.
@@ -60,27 +88,12 @@ export function BuySheet({
   const meta = useOurTailTalesStore((state) => state.meta);
   const chapters = useOurTailTalesStore((state) => state.chapters);
   const photos = useOurTailTalesStore((state) => state.photos);
-  const pages = useOurTailTalesStore((state) => state.pages);
-  const chapterCount = useOurTailTalesStore((state) => state.chapterCount);
   const draftId = useOurTailTalesStore((state) => state.draftId);
   const draftSecret = useOurTailTalesStore((state) => state.draftSecret);
   const leadEmail = useOurTailTalesStore((state) => state.leadEmail);
-  const funnelState = useOurTailTalesStore((state) => state.funnelState);
-  const exportMessage = useOurTailTalesStore((state) => state.exportMessage);
-  const videoAssets = useOurTailTalesStore((state) => state.videoAssets);
-  const storedPlacements = useOurTailTalesStore((state) => state.placements);
-  const videoMemoriesEnabled = useVideoMemoriesEnabled();
-  const placements = videoMemoriesEnabled ? storedPlacements : NO_PLACEMENTS;
-
-  const summary = useMemo(
-    () => orderSummary({ chapterCount, pageCount: pages.length, placements }),
-    [chapterCount, pages.length, placements],
-  );
-  const preparing = funnelState === "exporting";
-  const memoriesReady = placedMemoriesReadyForCheckout(placements, videoAssets);
-  // While this is open the hardcover's print files are made ahead, so the
-  // order button finds them ready instead of starting them.
-  usePrintPrerender({ enabled: memoriesReady, placements });
+  const { summary, chapterCount, preparing, memoriesReady, exportMessage } = useHardcoverOffer();
+  // The hardcover's print files are made ahead by the buy bar (`BuyBar`),
+  // which is on screen the whole time the book is, sheet or no sheet.
   const name = meta.petName.trim();
 
   const upgrades = useMemo(
@@ -210,8 +223,7 @@ export function BuySheet({
         <div className="flex items-start gap-3 rounded-2xl bg-(--ott-sage-wash) px-4 py-3">
           <Gift aria-hidden className="mt-0.5 size-5 shrink-0 text-(--ott-ink-soft)" />
           <p className="text-sm leading-5 text-(--ott-ink)">
-            <span className="font-semibold">Extra copy for family? {Math.round(EXTRA_COPY_DISCOUNT * 100)}% off</span>
-            {" — "}
+            <span className="font-semibold">Extra copy for family? {Math.round(EXTRA_COPY_DISCOUNT * 100)}% off:</span>{" "}
             {formatUsd(extraCopyPrice(summary.bookPrice))} each. Choose how many at checkout.
           </p>
         </div>
@@ -408,7 +420,7 @@ function progressShare(message: string | null, sofar: number): number {
 }
 
 /** The same steps, said the way a customer would. */
-function friendlyStep(message: string | null): string {
+export function friendlyStep(message: string | null): string {
   if (!message) return "Getting your book ready to print\u2026";
   const page = /page (\d+) of (\d+)/i.exec(message);
   if (page) return `Preparing page ${page[1]} of ${page[2]} for the printer\u2026`;

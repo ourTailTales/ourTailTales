@@ -93,12 +93,15 @@ export async function renderAndBankFullBook(): Promise<{ bookUrl: string | null 
   useOurTailTalesStore.getState().setBookUrl(banked.url);
 
   const saved = useOurTailTalesStore.getState();
-  await saveBookProject({
-    meta: saved.meta,
-    chapters: saved.chapters,
-    pages: saved.pages,
-    photos: saved.photos,
-  });
+  await saveBookProject(
+    {
+      meta: saved.meta,
+      chapters: saved.chapters,
+      pages: saved.pages,
+      photos: saved.photos,
+    },
+    banked,
+  );
   track("free_book_saved", { chapters: saved.chapterCount });
   assertSameBook();
 

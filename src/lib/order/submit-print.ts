@@ -6,20 +6,16 @@ import {
 } from "@/lib/lulu/client";
 import { alertOps } from "@/lib/ops/alert";
 import { fulfilmentModeMismatch } from "@/lib/stripe";
-import { STORAGE_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
+import { signPrintDownload } from "@/lib/storage/print-store";
+import { supabaseAdmin } from "@/lib/supabase/server";
 import type { ShippingAddress } from "@/types/order";
 
+/** Seven days, R2's longest: Lulu fetches the files some time after the job is made. */
 const DOWNLOAD_TTL_SECONDS = 60 * 60 * 24 * 7;
 
-export async function signDownload(path: string): Promise<string> {
-  const { data, error } = await supabaseAdmin()
-    .storage.from(STORAGE_BUCKET)
-    .createSignedUrl(path, DOWNLOAD_TTL_SECONDS);
-
-  if (error || !data?.signedUrl) {
-    throw new Error(error?.message ?? `Could not sign download for ${path}`);
-  }
-  return data.signedUrl;
+/** A link Lulu downloads a print file from, in whichever store holds it. */
+export function signDownload(path: string): Promise<string> {
+  return signPrintDownload(path, DOWNLOAD_TTL_SECONDS);
 }
 
 export async function markNeedsReview(orderId: string, reason: string): Promise<void> {

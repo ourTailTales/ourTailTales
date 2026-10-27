@@ -119,7 +119,10 @@ type State = {
   videoAssets: VideoAsset[];
   placements: VideoMemoryPlacement[];
   videoNotice: string | null;
-  /** A page the editor should turn to, once it can. */
+  /**
+   * A page the editor should turn to, once it can: an interior page's id, or
+   * `cover` / `back-cover` for the boards (the editor's slide keys).
+   */
   revealPageId: string | null;
   albumVideos: AlbumVideoPreview[];
   freePreviewReady: boolean;
@@ -171,6 +174,14 @@ type State = {
   revealPending: "first" | "extended" | null;
   /** The reveal has been shown for this book, so a later retry does not repeat it. */
   revealShown: boolean;
+  /**
+   * Where the book was open at in the reveal, by the key of its first printed
+   * side (`lib/book/spreads`), so coming back to buy — from the editor, or
+   * from the finish step's own address — opens it there again. Not persisted.
+   */
+  revealSpreadKey: string | null;
+  /** The reveal was left for the editor from one of its pencils, and not yet come back to. */
+  revealEditing: boolean;
   /**
    * Said once when a change of look set the owner's layout edits aside
    * (their words are kept), until they have read it. Not persisted.
@@ -239,7 +250,10 @@ const initialClaimState: ClaimState = {
 export type ClaimOutcome =
   /** In the library and banked. */
   | "claimed"
-  /** In the library, but the whole-book file could not be banked. */
+  /**
+   * The whole-book file could not be banked, so it is not in the library yet
+   * either: the library copy is made on the server from the banked book.
+   */
   | "partial"
   /** The book on screen changed while it was being saved, so nothing was recorded. */
   | "abandoned"
@@ -276,7 +290,7 @@ function notePartialClaim(draftId: string): void {
 }
 
 /**
- * Draft ids whose save keeps ending half done: in the library, not banked.
+ * Draft ids whose save keeps ending half done: the whole book never banked.
  *
  * Rendering the whole book is the expensive part and it used to be redone on
  * every page load for as long as banking kept failing. Session storage rather
@@ -359,6 +373,8 @@ type Actions = {
    */
   extendBook: (chapters: number) => void;
   dismissReveal: () => void;
+  /** Where the reveal is open at; `editing` when it is being left for the editor from there. */
+  rememberRevealSpread: (key: string, editing?: boolean) => void;
 
   updateChapterText: (
     chapterId: string,
@@ -409,7 +425,8 @@ type Actions = {
     photoIds: string[],
   ) => void;
   /**
-   * Asks the editor to turn to a page. Cleared by whoever turns to it, so a
+   * Asks the editor to turn to a page — by its id, or `cover` / `back-cover`
+   * for the boards. Cleared by whoever turns to it, so a
    * page that has just been made or just been filled can be shown without the
    * editor and the panel inside it having to know about each other.
    */
@@ -594,6 +611,8 @@ const initialState: State = {
   coverPickedByOwner: false,
   revealPending: null,
   revealShown: false,
+  revealSpreadKey: null,
+  revealEditing: false,
   editsNotice: null,
   storyClock: EMPTY_STORY_CLOCK,
 };
@@ -948,6 +967,9 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
     }),
 
   dismissReveal: () => set({ revealPending: null, revealShown: true }),
+
+  rememberRevealSpread: (key, editing = false) =>
+    set({ revealSpreadKey: key, revealEditing: editing }),
 
   finishStoryGeneration: () =>
     set((before) => {
@@ -1471,6 +1493,9 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       revealPending: null,
       // A book coming back from storage has been seen already.
       revealShown: restored.chapters.length > 0,
+      // Another book's place in the reveal means nothing in this one.
+      revealSpreadKey: null,
+      revealEditing: false,
       bookExpiresAt: restored.bookExpiresAt
         ? new Date(restored.bookExpiresAt)
         : null,

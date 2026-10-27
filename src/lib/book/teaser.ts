@@ -22,6 +22,21 @@ export const TEASER_PAGE_COUNT = 10;
 export const TEASER_INTERIOR_PAGES = TEASER_PAGE_COUNT - 1;
 
 /**
+ * Whether a side of the book is past the free preview for this reader.
+ *
+ * The one rule the editor's flip-through (`buildSlides`) and the reveal's
+ * (`FlipBook`) both read, so the two can never lock different pages: without
+ * an account the front cover and the first `TEASER_INTERIOR_PAGES` interior
+ * pages are readable, and every interior page after them and the back cover
+ * are not. `at` is an interior page's 0-based index in the book, or a board.
+ */
+export function isLeafLocked(at: number | "cover" | "back-cover", unlocked: boolean): boolean {
+  if (unlocked || at === "cover") return false;
+  if (at === "back-cover") return true;
+  return at >= TEASER_INTERIOR_PAGES;
+}
+
+/**
  * The largest a legitimate teaser PDF can actually be.
  *
  * `TEASER_PAGE_COUNT` is the free content: the cover plus nine interior

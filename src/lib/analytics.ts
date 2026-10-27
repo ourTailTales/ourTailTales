@@ -44,6 +44,13 @@ export type FunnelEvent =
   | "payment_succeeded"
   // The book reveal and the buy sheet beneath it.
   | "book_reveal_viewed"
+  // Turning the pages of the revealed book, and leaving it for the editor
+  // from one of them (and coming back to buy).
+  | "reveal_flip"
+  | "reveal_edit_opened"
+  | "reveal_edit_returned"
+  // The full buy sheet opened from the reveal: at the last spread, or asked for.
+  | "reveal_options_opened"
   | "buy_option_chosen"
   | "book_length_upgraded"
   | "theme_changed"
