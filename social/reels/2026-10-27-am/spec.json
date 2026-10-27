@@ -1,0 +1,204 @@
+{
+  "id": "2026-10-27-am",
+  "concept": "Cats review their own biography (deadpan quote cuts over cat clips, 5-star twist, book reveal)",
+  "music": {
+    "track": "wholesome",
+    "start": 0
+  },
+  "xfade": 0,
+  "cover_t": 0.9,
+  "scenes": [
+    {
+      "dur": 1.6,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/49058.mp4",
+          "start": 6.0,
+          "focus": [
+            0.21,
+            0.5
+          ],
+          "punch": 0
+        },
+        {
+          "type": "text",
+          "text": "Cats review their own biography",
+          "font": "inter-black",
+          "size": 80,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "words",
+          "in": 0,
+          "leading": 1.05,
+          "stagger": 0.07
+        }
+      ]
+    },
+    {
+      "dur": 1.7,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/45347.mp4",
+          "start": 4.0,
+          "focus": [
+            0.43,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "\u201cToo many photos of the dog.\u201d",
+          "font": "inter-black",
+          "size": 76,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 1.7,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/4102.mp4",
+          "start": 2.0,
+          "focus": [
+            0.58,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "\u201cChapter 3 should just be me, sleeping.\u201d",
+          "font": "inter-black",
+          "size": 76,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 1.7,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/45405.mp4",
+          "start": 8.5,
+          "focus": [
+            0.45,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "\u201cWhere is the 3am zoomies chapter?\u201d",
+          "font": "inter-black",
+          "size": 76,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 1.5,
+      "layers": [
+        {
+          "type": "clip",
+          "src": "social/engine/stock/1546.mp4",
+          "start": 0.4,
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "punch": 0.07
+        },
+        {
+          "type": "text",
+          "text": "\u201c...fine. 5 stars.\u201d",
+          "font": "inter-black",
+          "size": 88,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        }
+      ]
+    },
+    {
+      "dur": 2.6,
+      "layers": [
+        {
+          "type": "full",
+          "src": "public/marketing/banner-2.png",
+          "focus": [
+            0.507,
+            0.47
+          ],
+          "zoom": [
+            1.14,
+            1.04
+          ],
+          "punch": 0.08
+        },
+        {
+          "type": "text",
+          "text": "The book they'll pretend not to love.",
+          "font": "inter-black",
+          "size": 70,
+          "color": "white",
+          "stroke": 7,
+          "stroke_color": "#000000",
+          "y": 0.16,
+          "maxw": 880,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "ourTailTales  |  link in bio",
+          "font": "inter-black",
+          "size": 46,
+          "color": "white",
+          "stroke": 5,
+          "stroke_color": "#000000",
+          "y": 0.28,
+          "maxw": 880,
+          "anim": "rise",
+          "in": 0.5,
+          "leading": 1.05
+        }
+      ]
+    }
+  ]
+}

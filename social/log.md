@@ -5,6 +5,7 @@ Newest first. Every run reads this before it starts and appends to it before it 
 ## Slots
 | date | slot | reel | pillar | format | footage used | status |
 |---|---|---|---|---|---|---|
+| 2026-10-27 | 9 am ET | 2026-10-27-am | playful / trend remix | "Cats review their own biography" (deadpan quote cuts, twist, reveal) | Mixkit 49058, 45347, 4102, 45405, 1546; banner-2 (Milo) | delivered |
 | 2026-10-26 | 9 am ET | 2026-10-26-c | story / trend remix | 5-chapter montage, native text, book reveal | Mixkit 1548, 45843, 45868, 1494, 1479, 1478; mockup-2 | delivered (replaces a) |
 | 2026-10-26 | 6 pm ET | 2026-10-26-b | playful / comment bait | pet name → book title | banner-2 cover crops (Gracie, Milo, Luna) | delivered |
 | 2026-10-26 | — | 2026-10-26-a | story / emotion | "Money can't buy happiness, but…" | mockup-2, banner-2 Gracie crop | retired: too slow, ad-like |
@@ -22,6 +23,16 @@ comments, write each title in the brand voice (warm, specific, a little funny, n
 sad) and log the best ones as material for a "part 2" reel.
 
 ## Trend notes
+### 2026-10-27
+- No roundup dated this week yet. Latest fall audio: the Gilmore Girls "La La La" sound
+  and "Autumn Colors" by LuLuMusic are carrying cozy fall montages; "Patient Zero" by
+  Taylor Swift is still climbing. https://socialpilot.co/blog/instagram-reels-trends/
+- Pets: "pets reacting to…" and "GRWM (dog edition)" are steady formats. The Taylor Swift
+  "August" cat-spinning trend is criticised by the RSPCA for animal welfare: skip it.
+  https://www.nationalworld.com/culture/music/taylor-swift-cat-tiktok-trend-pet-pop-icon-song-august-4268132
+- Cats were missing from our mix. Cat-owner humor (indifference, judgment) is a reliable
+  share driver; balance dog and cat reels from here on.
+
 ### 2026-10-26
 - Later's Reels trends for October: "Money can't buy happiness but…" (7 s, text over
   product, original audio), "Vlog timestamps" (timestamped day, *Pump It*), "Take that
@@ -42,6 +53,10 @@ sad) and log the best ones as material for a "part 2" reel.
 - Gifting season starts now: lean into "gift for a dog mom" angles through December.
 
 ## Ideas backlog
+- "Daily GRWM loading" remix: "Your dog's book loading… 0% → 100%", a percentage climbing
+  with each cut, the book at 100%.
+- Dogs review their own biography (the follow-up to the cat version, opposite energy:
+  everything is "BEST BOOK EVER").
 - Pet name → book title, part 2 (from real comments).
 - Vlog-timestamps remix: "A day in the life of a very good boy," each timestamp a book
   chapter title (needs one day of clips).
