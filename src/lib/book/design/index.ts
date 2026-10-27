@@ -80,7 +80,7 @@ export function themeOf(context: Pick<DesignContext, "meta" | "theme" | "chapter
 const SCRAPBOOK: BookDesign = {
   id: "scrapbook",
   name: "Scrapbook",
-  tagline: "Florals, shells or ferns — whichever suits the book.",
+  tagline: "Florals, shells or ferns, whichever suits the book.",
   designPage: (page, context) => designPage(page, { ...context, meta: withDesign(context.meta, "scrapbook"), theme: undefined }),
 };
 

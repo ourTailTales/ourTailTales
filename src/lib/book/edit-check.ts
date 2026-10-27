@@ -38,7 +38,7 @@ function placeName(pageNumber: number, back = false): string {
 
 /** The print check's line for words that do not fit: one per page, naming it. */
 export function wordsCutMessage(place: string): string {
-  return `The words on ${place} are too long to fit — shorten them, or they will print cut short.`;
+  return `The words on ${place} are too long to fit. Shorten them, or they will print cut short.`;
 }
 
 function findingsOf(edited: EditedPage, pageNumber: number, changed: boolean, back = false): LayoutFinding[] {

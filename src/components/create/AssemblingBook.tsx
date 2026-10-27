@@ -50,7 +50,7 @@ import type { PhotoAsset } from "@/types/photo";
  * polite live region that changes only when something happens; nothing here
  * takes focus. With reduced motion the pages simply appear.
  *
- * `ready` is the last beat — "Biscuit's book is ready — 5 chapters, 28 pages"
+ * `ready` is the last beat — "Biscuit's book is ready: 5 chapters, 28 pages"
  * — held for a moment by `BookFlow` before the reveal takes over, without a
  * tap in between.
  */
