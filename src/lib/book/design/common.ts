@@ -11,7 +11,7 @@ import { FACES } from "@/lib/book/design/faces";
 import { faceFor, layoutTextBlock, measure, wrap } from "@/lib/book/design/text";
 import { isPhotoLayout, layoutNoteCount } from "@/lib/book/layouts";
 import { CLOSING_LINE, possessivePetName } from "@/lib/book/pagination";
-import type { BookMeta, BookPage, Chapter, DesignId } from "@/types/book";
+import type { BookMeta, BookPage, Chapter, DesignId, PlaceLabel } from "@/types/book";
 
 /**
  * A book design: how every kind of page looks.
@@ -382,7 +382,7 @@ export function pageNotes(page: BookPage, context: DesignContext): PageNote[] {
     return {
       text: own ?? given,
       date,
-      place: index === 0 && slots === 1 ? placeLabel(context) : null,
+      place: index === 0 && slots === 1 ? pagePlaceName(page, context) : null,
     };
   });
 }
@@ -392,10 +392,45 @@ function chapterDate(context: DesignContext): string | null {
   return label ? label : null;
 }
 
-function placeLabel(context: DesignContext): string | null {
-  const place = context.chapter?.places[0];
-  if (!place) return null;
-  return place.city || place.region || place.country || null;
+/** How far from a place's middle a photograph may be and still be said to be there, km. */
+const PAGE_PLACE_KM = 40;
+
+/**
+ * Where a page's photographs were taken, by name, for the line under them.
+ *
+ * A chapter's first place used to stand for every page in it, so the five
+ * stops of a road trip were each printed "Flagstaff". A chapter in one
+ * place still says it on every page; a chapter in several says the one the
+ * page's first photograph is near, and nothing at all where that cannot be
+ * told (a place saved before places knew where they were, a photograph
+ * with no position, or one far from every place the chapter names).
+ */
+export function pagePlaceName(page: Pick<BookPage, "photoIds">, context: DesignContext): string | null {
+  const places = context.chapter?.places ?? [];
+  const nameOf = (place: PlaceLabel): string | null => (place.city || place.region || place.country || "").trim() || null;
+  if (places.length === 0) return null;
+  if (places.length === 1) return nameOf(places[0]!);
+  const point = page.photoIds.map((id) => context.pointOf?.(id)).find(Boolean);
+  if (!point) return null;
+  let best: PlaceLabel | null = null;
+  let bestKm = Infinity;
+  for (const place of places) {
+    if (typeof place.lat !== "number" || typeof place.lng !== "number") continue;
+    const km = haversineKm(point, { lat: place.lat, lng: place.lng });
+    if (km < bestKm) {
+      best = place;
+      bestKm = km;
+    }
+  }
+  return best && bestKm <= PAGE_PLACE_KM ? nameOf(best) : null;
+}
+
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 /** True for a note with nothing at all to print. */

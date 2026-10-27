@@ -19,6 +19,7 @@ import {
 } from "@/lib/book/design";
 import { COVER_LAYOUTS } from "@/lib/book/coverLayouts";
 import { coverContext, designBackCover, designFrontCover } from "@/lib/book/design/cover";
+import { pagePlaceName } from "@/lib/book/design/common";
 import { FACES } from "@/lib/book/design/faces";
 import {
   arcPolygon,
@@ -918,6 +919,55 @@ describe("word wrap", () => {
       expect(lines.length).toBeGreaterThan(1);
       expect(lines.at(-1)).toContain(" ");
       expect(lines.join(" ")).toBe(text);
+    }
+  });
+});
+
+describe("the place printed under a page's photographs", () => {
+  const photo = (id: string, lat: number, lng: number) =>
+    [id, { id, fileName: id, fileSize: 1, capturedAt: null, dateSource: "unknown", lat, lng, width: 4, height: 3, orientation: "landscape", qualityScore: 1, dHash: "0", fingerprint: id, isDuplicate: false, usable: true, thumbUrl: "" }] as const;
+  const photos = new Map([photo("moab", 38.58, -109.54), photo("billings", 45.78, -108.49), photo("nowhere", 41, -100)]);
+  const trip: Chapter = {
+    ...chapterAt(0),
+    photoIds: ["moab", "billings", "nowhere"],
+    places: [
+      { city: "Flagstaff", region: "Arizona", lat: 35.2, lng: -111.65 },
+      { city: "Moab", region: "Utah", lat: 38.57, lng: -109.55 },
+      { city: "Billings", region: "Montana", lat: 45.78, lng: -108.5 },
+    ],
+  };
+  const meta: BookMeta = { petName: "Felix", birthYear: "", deathYear: "", coverPhotoId: null };
+  const at = (chapter: Chapter, id: string) =>
+    pagePlaceName({ photoIds: [id] }, designContext({ meta, chapter, chapters: [chapter], photos }));
+
+  it("is the stop the page's own photograph was taken at, on a road trip", () => {
+    expect(at(trip, "moab")).toBe("Moab");
+    expect(at(trip, "billings")).toBe("Billings");
+  });
+
+  it("is left off rather than guessed", () => {
+    // Far from every place the chapter names.
+    expect(at(trip, "nowhere")).toBeNull();
+    // Places saved before they knew where they were: which one is not known.
+    const old = { ...trip, places: trip.places.map(({ city, region }) => ({ city, region })) };
+    expect(at(old, "moab")).toBeNull();
+  });
+
+  it("is the chapter's one place on every page of a chapter in one place", () => {
+    expect(at({ ...trip, places: [{ city: "Portland", region: "Oregon" }] }, "nowhere")).toBe("Portland");
+  });
+});
+
+describe("Clean Classic's caption pages", () => {
+  it("keep a landscape photograph's own shape in the tall slot beside the words", () => {
+    const chapter = { ...chapterAt(0), photoIds: ["wide"] };
+    const meta: BookMeta = { petName: "Felix", birthYear: "", deathYear: "", coverPhotoId: null, themeId: "classic" };
+    const wide = { id: "wide", fileName: "w", fileSize: 1, capturedAt: null, dateSource: "unknown" as const, width: 2048, height: 1536, orientation: "landscape" as const, qualityScore: 1, dHash: "0", fingerprint: "w", isDuplicate: false, usable: true, thumbUrl: "" };
+    const context = designContext({ meta, chapter, chapters: [chapter], photos: new Map([["wide", wide]]) });
+    for (const layoutId of ["caption-right-1", "caption-left-1"] as const) {
+      const page: BookPage = { id: "p", kind: "photos", pageNumber: 3, layoutId, photoIds: ["wide"], chapterId: chapter.id, chapterIndex: 0, chapterPageIndex: 0, caption: "Nose first into the snowbank" };
+      const [print] = designPage(page, context).prints;
+      expect(print!.w / print!.h).toBeCloseTo(4 / 3, 1);
     }
   });
 });

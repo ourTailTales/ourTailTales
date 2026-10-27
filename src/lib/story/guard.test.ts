@@ -1144,3 +1144,64 @@ describe("a caption longer than a caption holds", () => {
     expect(check.draft.pages?.map((page) => page.caption)).toEqual([undefined, "Asleep by the door"]);
   });
 });
+
+describe("what one real book repeated (the Felix album)", () => {
+  const book = (openings: string[]) => ({
+    ...chapter,
+    chapterNumber: openings.length + 1,
+    book: {
+      chapters: openings.map((opening, index) => ({ n: index + 1, dates: "2018", photos: 6, title: `Title ${index + 1}`, opening })),
+    },
+  });
+
+  it("hears the same sentence shape in a second chapter, and asks again when the rest would not stand", () => {
+    const earlier = "Snow piled up against the porch for most of the month. Biscuit took every drift as an invitation to dig.";
+    const blurb =
+      "The car was packed and the map was out for a week of motels and diners. Biscuit took every new town at a trot and slept between them on the back seat.";
+    const check = checkDraft(draftOf({ blurb }), book([earlier]));
+    expect(check.stale).toContain("Biscuit took");
+    // What is left is one fifteen-word sentence: too little to print alone.
+    expect(check.trimmed).toBeNull();
+  });
+
+  it("finds the frame however the nouns change", () => {
+    expect(lines.echoedFrames("Felix took every mile in stride.", ["Rain all week. Felix took every puddle head on."])).toEqual(["Felix took"]);
+    expect(lines.echoedFrames("Felix traded the woods for the shore.", ["Felix traded long routes for open fields."])).toEqual(["Felix traded"]);
+    expect(lines.echoedFrames("Felix logged a week of miles.", ["Felix traded long routes for open fields."])).toEqual([]);
+    // "The" and "a" need a third word before two sentences are one shape.
+    expect(lines.echoedFrames("The truck stayed home.", ["The thaw came late."])).toEqual([]);
+  });
+
+  it("does not let the calendar be the one doing things", () => {
+    for (const blurb of [
+      "November brought wide timberlands and rocky overlooks.",
+      "Cooler weeks brought thin layers of frost across the pastures.",
+      "August days meant heading out toward the water.",
+      "Cold weather settled over the fields and quiet streets.",
+      "Every weekend meant heading out through the tall pines.",
+      "Every afternoon meant checking out whatever lived past the wire.",
+    ]) {
+      expect(checkDraft(draftOf({ blurb: `${blurb} Biscuit was out in all of it, nose down and tail up, every single morning of it.` }), chapter).stale.length, blurb).toBeGreaterThan(0);
+    }
+  });
+
+  it("drops a caption that guesses the day was long", () => {
+    const check = checkDraft(draftOf({}, ["Resting close by after a long day", "Nose deep in the snowbank", "Resting on the rocks after a long stretch", "Resting nearby"]), chapter);
+    expect(check.draft.pages?.map((page) => page.caption)).toEqual([undefined, "Nose deep in the snowbank", undefined, undefined]);
+  });
+
+  it("asks once more for a title that is only a span of time, and says why", async () => {
+    const flat = draftOf({ title: "Through the Cold Months" });
+    const generateStory = vi.fn().mockResolvedValueOnce(flat).mockResolvedValueOnce(draftOf());
+    const draft = await generateCheckedStory({ generateStory }, chapter);
+    expect(generateStory).toHaveBeenCalledTimes(2);
+    expect(generateStory.mock.calls[1]![2]).toMatchObject({ flatTitle: true });
+    expect(draft.title).toBe("Mud Up to the Elbows");
+    for (const title of ["First Months Around", "Quiet Weeks Indoors", "Floor Level Routine", "Through Gila County Trails", "Outdoors All Year Round"]) {
+      expect(checkDraft(draftOf({ title }), chapter).titleFlat, title).toBe(true);
+    }
+    for (const title of ["Mud Up to the Elbows", "Front Seat Miles", "A Cousin Called Chester"]) {
+      expect(checkDraft(draftOf({ title }), chapter).titleFlat, title).toBe(false);
+    }
+  });
+});

@@ -242,6 +242,48 @@ describe("the chapters that count then produces", () => {
 });
 
 
+describe("an album with long drives in it", () => {
+  /**
+   * Felix's book: a run of weeks at home, a few weeks of snow, a visit far
+   * away, a lake week farther still, a road trip of daily stops hundreds of
+   * kilometres apart, then months on the prairie and a winter in the new
+   * house. Every long drive scores high on distance, and the strongest four
+   * seams alone gave a five-chapter book of 17, 5, 5, 5 and 18 photographs.
+   */
+  function felix(): PhotoAsset[] {
+    const runs: { from: number; days: number[]; at: [number, number][] }[] = [
+      { from: 0, days: [0, 1, 7, 22, 29, 36], at: [[34.4, -111.5]] },
+      { from: 63, days: [0, 0, 7, 14, 21], at: [[34.38, -111.45]] },
+      { from: 133, days: [0, 0, 1, 7, 7, 14], at: [[35.2, -111.65]] },
+      { from: 224, days: [0, 7, 21, 22, 28], at: [[34.4, -111.5]] },
+      { from: 274, days: [0, 0, 2, 6, 6], at: [[39.74, -104.99]] },
+      { from: 308, days: [0, 2, 3, 5, 8], at: [[46.81, -90.82]] },
+      { from: 341, days: [0, 1, 3, 5, 6, 7], at: [[35.2, -111.65], [38.57, -109.55], [43.49, -112.03], [45.78, -108.5], [47.5, -111.3], [50.45, -104.62]] },
+      { from: 365, days: [0, 6, 14, 20, 27, 37], at: [[50.51, -104.47]] },
+      { from: 484, days: [0, 14, 27, 34, 41, 48], at: [[50.45, -104.62]] },
+    ];
+    return runs.flatMap((run) =>
+      run.days.map((offset, index) => {
+        const [lat, lng] = run.at[Math.min(index, run.at.length - 1)]!;
+        return { ...photoAt(START + (run.from + offset) * DAY), lat, lng };
+      }),
+    );
+  }
+
+  it("still splits five chapters about evenly, at real seams", () => {
+    const chapters = proposeChapters(felix(), 5);
+    const sizes = chapters.map((chapter) => chapter.candidateIds.length);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(50);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(12);
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(5);
+  });
+
+  it("gives every period its own chapter when there is room for all of them", () => {
+    const sizes = proposeChapters(felix(), 9).map((chapter) => chapter.candidateIds.length);
+    expect(sizes).toEqual([6, 5, 6, 5, 5, 5, 6, 6, 6]);
+  });
+});
+
 describe("the photograph a chapter opens on", () => {
   const scored = (id: string, quality: number, dHash = id.padStart(16, "0")): PhotoAsset => ({
     ...photoAt(START),

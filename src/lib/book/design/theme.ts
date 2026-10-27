@@ -619,6 +619,18 @@ const SEEN: Partial<Record<ThemeId, string>> = {
 };
 
 /**
+ * The looks the AI's first glance may open a book in: the ones a handful of
+ * photographs show beyond doubt — water and sand, snow, desert. Its other
+ * reads ("trails and trees", "fields", "town") are what most outdoor dogs'
+ * albums look like at a glance, and opened two golden retrievers' books of
+ * flowers and beaches in brown-and-orange Cozy Woodland while the landing
+ * page had sold them Garden Party. Those wait for the written chapters, and
+ * are offered, never switched to, when half the book bears them out
+ * (`themeOffer`).
+ */
+const OPENS_FROM_A_GLANCE: ReadonlySet<ThemeId> = new Set<ThemeId>(["seaside", "lake", "winter", "desert", "tropical"]);
+
+/**
  * The book's own choice of theme, made once, before any chapter is written,
  * as its cover is about to be shown — and a short line saying why.
  *
@@ -627,9 +639,10 @@ const SEEN: Partial<Record<ThemeId, string>> = {
  *   remembering;
  * - an album of a few weeks spent in four or more places far apart, none of
  *   them home, is a road trip;
- * - the AI's look at the photographs, when it saw something particular —
- *   water, snow, trails, the city — and a beach in the tropics is Tropical
- *   Getaway rather than Seaside;
+ * - the AI's look at the photographs, when it saw something no handful of
+ *   photographs gets wrong — water, snow, desert — and a beach in the
+ *   tropics is Tropical Getaway rather than Seaside (trails, fields and
+ *   town wait for the chapters, see `OPENS_FROM_A_GLANCE`);
  * - a few weeks in the tropics is a getaway; a few weeks of winter is Cozy
  *   Winter;
  * - the pet's character: the sleepy and cuddly to Sweet Dreams, the playful
@@ -649,7 +662,7 @@ export function openingTheme(meta: BookMeta, album: AlbumSignals): { id: ThemeId
   const species = meta.species?.trim() || "pet";
   const suggested = vibe?.suggestedTheme;
   const short = album.spanDays !== null && album.spanDays <= TRIP_DAYS;
-  if (suggested && isThemeId(suggested) && isDecorated(suggested) && suggested !== "garden" && suggested !== "forgetmenot") {
+  if (suggested && isThemeId(suggested) && OPENS_FROM_A_GLANCE.has(suggested)) {
     if ((suggested === "seaside" || suggested === "lake") && inTheTropics(album)) {
       return { id: "tropical", reason: "Somewhere sunny and tropical" };
     }

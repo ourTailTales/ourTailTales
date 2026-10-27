@@ -426,6 +426,8 @@ export type DesignContext = {
    * then cropped round it rather than round the middle (`Print.focus`).
    */
   focusOf?: (photoId: string) => { x: number; y: number } | undefined;
+  /** Where a photograph was taken, when it says — for naming the place of the page it is on. */
+  pointOf?: (photoId: string) => { lat: number; lng: number } | undefined;
   captionOf: (photoId: string) => string | null;
   /** The book's colors — chosen for this pet (see `palette.ts`). */
   palette: BookPalette;

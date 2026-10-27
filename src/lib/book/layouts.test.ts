@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_PHOTOS_PER_PAGE,
+  chooseLayout,
   layoutForCount,
   layoutNoteCount,
   layoutPhotoCount,
@@ -40,5 +41,16 @@ describe("a layout for this many photographs", () => {
   it("has nothing for a page of seven", () => {
     expect(layoutForCount(MAX_PHOTOS_PER_PAGE + 1, false)).toBeNull();
     expect(layoutForCount(0, false)).toBeNull();
+  });
+});
+
+describe("a photograph's shape against its slot", () => {
+  it("never puts landscape photographs in portrait slots for variety's sake", () => {
+    for (let seed = 0; seed < 200; seed += 1) {
+      const pair = chooseLayout(["landscape", "landscape"], { recent: ["two-horizontal", "caption-right-2", "caption-left-2"], seed: `s${seed}`, wantsWords: false });
+      expect(pair).not.toBe("two-vertical");
+      const one = chooseLayout(["landscape"], { recent: ["caption-below-1"], seed: `t${seed}`, wantsWords: false });
+      expect(["caption-left-1", "caption-right-1"]).not.toContain(one);
+    }
   });
 });
