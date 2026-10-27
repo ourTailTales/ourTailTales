@@ -193,8 +193,20 @@ function extractAddressFeedback(
     if (differs) suggested = candidate;
   }
 
+  // Lulu describes a correction as "street1: 123 Main St -> 123 N Main", which
+  // is written for developers. Next to a suggested address it says nothing
+  // the suggestion does not, so it is dropped; on its own it becomes a line a
+  // customer can act on.
+  const isFieldChange = (message: string) => /^\s*[a-z_0-9]+\s*:\s.*->/i.test(message);
+  const plain = warningMessages.filter((message) => !isFieldChange(message));
+  const warning =
+    plain[0] ??
+    (!suggested && warningMessages.some(isFieldChange)
+      ? "Our printer's address check flagged part of this address. Please double-check it before paying."
+      : undefined);
+
   return {
-    warning: warningMessages[0],
+    warning,
     suggested,
   };
 }

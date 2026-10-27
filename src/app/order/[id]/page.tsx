@@ -330,7 +330,11 @@ function OrderDetail({
         <Row label="Book" value={formatUsd(order.bookPrice)} />
         {/* The bands the chapters were billed at, so the receipt explains its
             own total rather than asserting one. */}
-        {storedPriceBreakdown(order.chapterCount, order.bookPrice).map((line) => (
+        {/* Only when there is more than one band: a single one repeats the
+            book price and reads as a second charge. */}
+        {storedPriceBreakdown(order.chapterCount, order.bookPrice)
+          .filter((_, __, all) => all.length > 1)
+          .map((line) => (
           <Row
             key={line.tier.id}
             label={

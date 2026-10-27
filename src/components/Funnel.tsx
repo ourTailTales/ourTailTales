@@ -1699,6 +1699,8 @@ export function Funnel({
   const [offerFound, setOfferFound] = useState<{
     key: string;
     book: OtherLocalBook | null;
+    /** Another book for this address is on this device, offered or not. */
+    exists: boolean;
   } | null>(null);
   useEffect(() => {
     if (!offerFor || !givenEmail) return;
@@ -1710,6 +1712,7 @@ export function Funnel({
           key: offerFor,
           book:
             found && !offerDismissed(found.localDraftId, localDraftId) ? found : null,
+          exists: Boolean(found),
         });
       })
       .catch(() => {
@@ -1719,7 +1722,13 @@ export function Funnel({
       current = false;
     };
   }, [offerFor, givenEmail, localDraftId]);
-  const otherBook = offerFor && offerFound?.key === offerFor ? offerFound.book : null;
+  // Asked before a book is made, never over one: once this book has pages
+  // the customer has chosen it, and both books are kept either way.
+  const otherBook =
+    offerFor && offerFound?.key === offerFor && store.pages.length === 0
+      ? offerFound.book
+      : null;
+  const otherBookHere = Boolean(offerFor && offerFound?.key === offerFor && offerFound.exists);
 
   const openOtherBook = useCallback(
     (book: OtherLocalBook) => {
@@ -1855,7 +1864,7 @@ export function Funnel({
   // Above the book, where they are the first thing read.
   const banners = (
     <>
-      {elsewhereBook && !otherBook ? (
+      {elsewhereBook && !otherBook && !otherBookHere && store.pages.length === 0 ? (
         <div className="mx-auto w-full max-w-[90rem] px-5 sm:px-8">
           <BookOnAnotherDevice
             petName={elsewhereBook.petName}
@@ -2168,7 +2177,13 @@ function offerDismissed(otherId: string, thisId: string | null): boolean {
   try {
     const raw = window.sessionStorage.getItem(OFFER_DISMISSED_KEY);
     const kept = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(kept) && kept.includes(offerKey(otherId, thisId));
+    // "Keep this new one" is usually said before the new book has an id (it
+    // gets one when its photos are saved), so a keep recorded for "new"
+    // still counts once that book has its id.
+    return (
+      Array.isArray(kept) &&
+      (kept.includes(offerKey(otherId, thisId)) || kept.includes(offerKey(otherId, null)))
+    );
   } catch {
     return false;
   }
