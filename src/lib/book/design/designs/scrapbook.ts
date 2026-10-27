@@ -8,6 +8,7 @@ import {
   type PageDesign,
   type Print,
   type PrintShape,
+  type Shape,
 } from "@/lib/book/design/primitives";
 
 import { photoBackground } from "@/lib/book/design/themes/backgrounds";
@@ -45,6 +46,7 @@ import { insidePage, textPolygon } from "@/lib/book/design/geometry";
 import { isCaptionLayout, isPhotoLayout, layoutRegions } from "@/lib/book/layouts";
 
 
+import { coverLetteringOf } from "@/lib/book/coverLayouts";
 import { brand } from "@/lib/brand";
 
 import type { BookPage, Chapter, PhotoLayoutId, Slot } from "@/types/book";
@@ -284,7 +286,9 @@ export function designScrapbookPage(id: DecoratedThemeId, page: BookPage, contex
 export function designScrapbookCover(id: DecoratedThemeId, context: DesignContext): PageDesign {
   const theme = scrapbookTheme(id);
   const page: BookPage = { id: "cover", kind: "title", pageNumber: 0, layoutId: null, photoIds: [] };
-  return theme.pages.title(context, settingFor(theme, page, context));
+  const setting = settingFor(theme, page, context);
+  const lettering = coverLetteringOf(context.meta);
+  return theme.pages.title(context, lettering ? { ...setting, lettering: setting.style.fonts[lettering] } : setting);
 }
 
 /** Every place the book's chapters happened, once each, with the years it was visited. */
@@ -315,13 +319,22 @@ export function placesVisited(chapters: readonly Chapter[]): { name: string; reg
  * place's name round the top, its region round the bottom, the years it was
  * visited in the middle — with the book's closing line and the colophon.
  */
-export function designScrapbookBack(id: DecoratedThemeId, context: DesignContext): PageDesign {
+export function designScrapbookBack(
+  id: DecoratedThemeId,
+  context: DesignContext,
+  /**
+   * What the back is printed on, when the cover's style asks for the same
+   * ground as its front (`design/covers`): the shapes, given the theme's
+   * style. The theme's own back paper otherwise.
+   */
+  ground?: (style: ThemeStyle, random: () => number) => Shape[],
+): PageDesign {
   const theme = scrapbookTheme(id);
   const page: BookPage = { id: "back-cover", kind: "closing", pageNumber: 0, layoutId: null, photoIds: [] };
   const setting = settingFor(theme, page, context);
   const { style, random } = setting;
   const sheet = new Sheet(style.colors.paper);
-  sheet.design.under.push(...theme.back.paper(style, random));
+  sheet.design.under.push(...(ground ?? theme.back.paper)(style, random));
 
   const places = placesVisited(context.chapters ?? []).slice(0, 9);
   const name = context.meta.petName.trim();

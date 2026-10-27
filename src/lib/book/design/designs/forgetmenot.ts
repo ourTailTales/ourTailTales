@@ -321,4 +321,5 @@ export const FORGETMENOT_THEME = defineScrapbookTheme({
   tagline: { cheerful: "our little love, in chapters", memorial: "loved always, remembered in chapters", font: "display", size: 18, color: "ink", years: true },
   imprint: () => [ORN.fmnFlowers, 0.09],
   back: { paper: (style) => [gradientTop("#E3ECF8", style.colors.paper, 0.55), wash(ORN.fmnStarfall, 0.5, 0.5, 1.04, style)], scriptHeading: true, closingFont: "display" },
+  cover: { ground: "sky", wreath: { cheerful: ORN.fmnWreath, memorial: ORN.fmnWreath }, topper: { cheerful: ORN.fmnStar, memorial: ORN.fmnStar }, label: "cloud", portrait: "oval" },
 });

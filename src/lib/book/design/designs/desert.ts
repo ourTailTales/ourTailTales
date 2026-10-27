@@ -314,4 +314,5 @@ export const DESERT_THEME = defineScrapbookTheme({
   tagline: { cheerful: "sunny days & open roads", memorial: "every road, together", font: "hand", size: 17, color: "ink", years: true },
   imprint: () => [ORN.desertEcheveria, 0.09],
   back: { paper: (style) => [wash(ORN.desertRays, 0.5, 0.2, 1.1, style), wash(ORN.desertMesas, 0.5, 0.93, 1.06, style)], scriptHeading: false, closingFont: "hand" },
+  cover: { ground: "rays", wreath: null, topper: { cheerful: ORN.desertSmallSun, memorial: ORN.desertSmallSun }, label: "rounded", portrait: "arch" },
 });

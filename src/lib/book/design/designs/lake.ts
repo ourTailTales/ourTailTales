@@ -329,4 +329,5 @@ export const LAKE_THEME = defineScrapbookTheme({
   tagline: { cheerful: "lake days & happy paws", memorial: "still waters, sweet memories", font: "script", size: 24, color: "title", years: true, yearsColor: "deep" },
   imprint: (memorial) => [memorial ? ORN.lakeWaterLily : ORN.lakeDragonfly, 0.1],
   back: { paper: (style) => [sky(style, 0.5), water(style, 0.9)], scriptHeading: true, closingFont: "hand" },
+  cover: { ground: "sky", wreath: { cheerful: ORN.lakeWreath, memorial: ORN.lakeWreathMemorial }, topper: { cheerful: ORN.lakeDragonfly, memorial: ORN.lakeDragonfly }, label: "rounded", portrait: "arch" },
 });

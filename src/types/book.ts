@@ -232,29 +232,34 @@ export type BookPage = {
   caption?: string;
 };
 
-/** Free position on the front cover, as a percentage of width/height (0–100), anchored at its center. */
-export type CoverPosition = { x: number; y: number };
-
 /**
- * The front cover's composition.
- *
- * The first four are built on the owner's photograph; `keepsake` and
- * `monogram` carry none at all — a plain, engraved-looking cover in the
- * book's own colors, which is what a great many memorial books actually are.
+ * The front cover's composition (`lib/book/coverLayouts`). The style picks
+ * the composition; the book's theme dresses it — its paper, type, flowers
+ * and frames — so every style is drawn in every theme by the design engine
+ * (`lib/book/design/covers`).
  */
 export type CoverLayoutId =
   | "classic"
-  | "minimal"
-  | "editorial"
+  | "snapshot"
+  | "full-photo"
+  | "collage"
   | "portrait"
-  | "keepsake"
   | "monogram";
 
-/** Which typeface renders the pet's name on the front cover. */
-export type CoverFontId = "cover" | "display" | "playfair" | "caveat" | "sans";
+/**
+ * Styles a book saved before the covers were redesigned may still name.
+ * Read as today's styles (`coverStyleOf`): never drawn as they were.
+ */
+export type LegacyCoverLayoutId = "minimal" | "editorial" | "keepsake";
 
-/** Where the pet's name sits on the front cover — a 3×3 grid, like a caption anchor. */
-export type CoverNameAnchor =
+/** How the pet's name is lettered on the cover: in the theme's script, or in its display face. */
+export type CoverLettering = "script" | "display";
+
+/** The old cover editor's name fonts. Only read, to bring an old book's choice across (`migrateCoverMeta`). */
+export type LegacyCoverFontId = "cover" | "display" | "playfair" | "caveat" | "sans";
+
+/** Where the old cover editor put the name: a 3×3 grid. Only read, as above. */
+export type LegacyCoverNameAnchor =
   | "top-left"
   | "top-center"
   | "top-right"
@@ -333,17 +338,23 @@ export type BookMeta = {
    * said no to. Never offered again (`themeOffer`).
    */
   themeDeclined?: ThemeId;
-  /** Optional — falls back to DEFAULT_COVER_LAYOUT (see lib/book/coverLayouts). */
-  coverLayoutId?: CoverLayoutId;
-  /** Optional — falls back to DEFAULT_COVER_FONT. */
-  coverFontId?: CoverFontId;
-  /** Optional — falls back to that layout's default anchor. */
-  coverNameAnchor?: CoverNameAnchor;
-  /** Cover name font size in rem units — defaults to DEFAULT_COVER_NAME_SIZE. */
+  /**
+   * The cover's style. Optional — falls back to DEFAULT_COVER_LAYOUT. Older
+   * books may hold a retired style here; read it with `coverStyleOf`.
+   */
+  coverLayoutId?: CoverLayoutId | LegacyCoverLayoutId;
+  /** The theme's script or display face for the name on the cover; unset, the style's own choice. */
+  coverLettering?: CoverLettering;
+  /**
+   * The old cover editor's settings: its font, the name's place on a 3×3
+   * grid, its size, bold and underline. The covers are now designed by the
+   * theme and the name is moved and restyled on the cover itself, so these
+   * are only read to bring an old book across (`migrateCoverMeta`).
+   */
+  coverFontId?: LegacyCoverFontId;
+  coverNameAnchor?: LegacyCoverNameAnchor;
   coverNameSize?: number;
-  /** Whether the cover name is bold — defaults to true. */
   coverNameBold?: boolean;
-  /** Whether the cover name is underlined — defaults to false. */
   coverNameUnderline?: boolean;
   /**
    * What the pet looks like and the palettes proposed for their book, from

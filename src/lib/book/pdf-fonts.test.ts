@@ -11,7 +11,6 @@ import { pdfPageCount } from "@/lib/book/pdf-pages";
 import {
   FONT_FILES,
   bookFontsAvailable,
-  coverNameFont,
   drawable,
   loadBookFonts,
   setFontLoader,
@@ -100,11 +99,11 @@ describe("characters the faces do not have", () => {
     }
   });
 
-  it("names the cover's Inter as Inter and the book's sans as Arimo", async () => {
+  it("names Inter as Inter and the book's sans as Arimo", async () => {
     const pdf = await PDFDocument.create();
     const fonts = await loadBookFonts(pdf, ["inter", "interBold", "sans", "sansBold"]);
-    expect(coverNameFont("sans", fonts, false).name).toMatch(/Inter-Regular/);
-    expect(coverNameFont("sans", fonts, true).name).toMatch(/Inter-Bold/);
+    expect(fonts.inter.name).toMatch(/Inter-Regular/);
+    expect(fonts.interBold.name).toMatch(/Inter-Bold/);
     expect(fonts.sans.name).toMatch(/Arimo-Regular/);
     expect(fonts.sansBold.name).toMatch(/Arimo-Bold/);
   });

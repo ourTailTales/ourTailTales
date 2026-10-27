@@ -334,4 +334,5 @@ export const DREAMS_THEME = defineScrapbookTheme({
   tagline: { cheerful: "a sleepy little life, in chapters", memorial: "a gentle life, remembered in chapters", font: "display", size: 16, color: "ink", years: true },
   imprint: (memorial) => [memorial ? ORN.dreamsShootingStar : ORN.dreamsMoonAndStars, 0.11],
   back: { paper: (style, random) => [evening(style, 0.5), stars(style, random, 0.6), cloudBank(style, 0.9)], scriptHeading: true, closingFont: "hand" },
+  cover: { ground: "evening", wreath: { cheerful: ORN.dreamsWreath, memorial: ORN.dreamsWreathMemorial }, topper: { cheerful: ORN.dreamsStar, memorial: ORN.dreamsStar }, label: "cloud", portrait: "oval" },
 });

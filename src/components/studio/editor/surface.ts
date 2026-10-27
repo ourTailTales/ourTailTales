@@ -54,9 +54,8 @@ export function buildSurface(
   }
   const surface = slide.surface === "back" ? "back" : "cover";
   const context = coverContext({ meta, chapters, photos });
+  // Every cover style is a design, so every cover is edited here, like any page.
   const base = surface === "back" ? baseBackCover(context) : baseFrontCover(context);
-  // A cover in one of the editor's own styles is set from the cover panel, not here.
-  if (!base) return null;
   const args = editArgs(surface, context);
   const target: EditTarget = { kind: "book", key: surface };
   const edits = readEdits(target, meta, chapters);

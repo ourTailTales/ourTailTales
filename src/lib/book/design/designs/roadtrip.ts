@@ -332,4 +332,5 @@ export const ROADTRIP_THEME = defineScrapbookTheme({
   tagline: { cheerful: "every mile, together", memorial: "the long road home", font: "script", size: 26, color: "ink", years: true, yearsColor: "deep" },
   imprint: (memorial) => [memorial ? ORN.roadStamp : ORN.roadCompass, 0.1],
   back: { paper: (style, random) => [map(style, random, 0.8), hills(style, 0.9)], scriptHeading: false, closingFont: "hand" },
+  cover: { ground: "map", wreath: { cheerful: ORN.roadRing, memorial: ORN.roadRingMemorial }, topper: { cheerful: ORN.roadHeartPin, memorial: ORN.roadHeartPin }, label: "ticket", portrait: "arch" },
 });
