@@ -161,6 +161,10 @@ export function designContext(args: {
     palette: resolvePalette(meta),
     orientationOf: (id) => photos.get(id)?.orientation,
     aspectOf: (id) => aspectOfPhoto(photos.get(id)),
+    pointOf: (id) => {
+      const photo = photos.get(id);
+      return typeof photo?.lat === "number" && typeof photo.lng === "number" ? { lat: photo.lat, lng: photo.lng } : undefined;
+    },
     // The camera's date only: a file's own date is the day it was copied.
     // A chapter mostly without the camera's dates has none (`knownDates`),
     // so none of its pages prints one either.

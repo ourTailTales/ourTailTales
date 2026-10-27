@@ -81,6 +81,27 @@ function fitted(area: Slot, orientation: Orientation | undefined): Slot {
   return { x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h };
 }
 
+/**
+ * A caption page's slot, or the photograph's own shape inside it when the
+ * two are far apart: a landscape picture in the tall slot beside a column of
+ * words kept a third of its width, and in one book the dog's head with it.
+ * Classic is quiet type and white space, so the room left over is the look.
+ */
+function ownShape(slot: Slot, photoId: string, context: DesignContext): Slot {
+  const aspect = context.aspectOf?.(photoId);
+  const slotAspect = slot.w / slot.h;
+  if (!aspect || !(slotAspect > 0)) return slot;
+  const apart = aspect > slotAspect ? aspect / slotAspect : slotAspect / aspect;
+  if (apart < 1.45) return slot;
+  let w = slot.w;
+  let h = w / aspect;
+  if (h > slot.h) {
+    h = slot.h;
+    w = h * aspect;
+  }
+  return { x: slot.x + (slot.w - w) / 2, y: slot.y + (slot.h - h) / 2, w, h };
+}
+
 function rule(cy: number, half: number, context: DesignContext): LineShape {
   return {
     kind: "line",
@@ -346,7 +367,7 @@ function captionPage(page: BookPage, context: DesignContext, design: PageDesign)
 
   design.prints = page.photoIds.flatMap((id, index) => {
     const slot = regions.photos[index];
-    return slot ? [framedPrint(slot, id, context)] : [];
+    return slot ? [framedPrint(ownShape(slot, id, context), id, context)] : [];
   });
 
   pageNotes(page, context).forEach((note, index) => {

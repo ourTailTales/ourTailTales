@@ -130,6 +130,16 @@ describe("the book's first look, from what is known before any chapter", () => {
     expect(openingTheme(metaWith({ petProfile: sea }), signals(hawaii)).id).toBe("tropical");
   });
 
+  it("waits for the chapters before dressing a book in trails, fields or town", () => {
+    // Two golden retrievers' albums of flowers and beaches, and Felix's of
+    // trails and snow, all opened in brown-and-orange Woodland from one
+    // glance at four photographs. The brand look until the chapters say so.
+    for (const suggestedTheme of ["woodland", "meadow", "cafe"] as const) {
+      const outdoors = profile({ personality: "adventurous", energy: "lively", suggestedTheme });
+      expect(openingTheme(metaWith({ petProfile: outdoors }), signals(lifeWithTrips())).id, suggestedTheme).toBe("garden");
+    }
+  });
+
   it("is Cozy Winter for a few weeks of winter, by the camera's dates", () => {
     const winter = runs([[PORTLAND, Date.UTC(2021, 11, 10), 12]]);
     expect(openingTheme(metaWith({ petProfile: profile() }), signals(winter)).id).toBe("winter");

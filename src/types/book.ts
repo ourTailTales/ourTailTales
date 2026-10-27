@@ -22,6 +22,13 @@ export type PlaceLabel = {
   country?: string;
   /** Absent from labels made before the geocoder reported it. */
   kind?: PlaceKind;
+  /**
+   * Roughly where it is (the middle of the photographs it names), so a page
+   * can say which of a chapter's places its own photographs were taken in.
+   * Absent from labels made before it was kept.
+   */
+  lat?: number;
+  lng?: number;
 };
 
 export type AiStatus = "idle" | "pending" | "done" | "error";

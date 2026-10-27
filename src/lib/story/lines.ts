@@ -141,6 +141,72 @@ export function angleWords(angle: string): string[] {
 }
 
 /**
+ * Filler that chapters written side by side both reached for, as written in
+ * `paragraph`: "took everything in stride" and "from morning until night"
+ * each turned up twice in one book. The server's list is longer
+ * (`STOCK_FILLER` in `lib/ai/prompt`); these are the ones seen to repeat
+ * between chapters that could not read each other.
+ */
+const SIDE_BY_SIDE_FILLER = [
+  /\b(took|takes|take|taking) [^.!?]{0,30}\bin (their |her |his )?stride\b/i,
+  /\bfrom (morning|dawn|sunrise) (until|till|to|til) (night|dusk|dark|sunset|bedtime)\b/i,
+  /\bas an invitation\b/i,
+  /\bwithout missing a beat\b/i,
+  /\b(took|takes|take|taking) (every|each)\b/i,
+];
+
+export function sharedFiller(paragraph: string, others: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const pattern of SIDE_BY_SIDE_FILLER) {
+    const match = pattern.exec(paragraph);
+    if (!match || !others.some((other) => pattern.test(other))) continue;
+    if (!found.includes(match[0].trim())) found.push(match[0].trim());
+  }
+  return found;
+}
+
+/** Words at the start of a sentence two chapters may share before it is heard as one shape. */
+export const FRAME_WORDS = 3;
+
+/** A paragraph's sentences, as written. */
+function sentencesIn(paragraph: string): string[] {
+  return paragraph.split(/(?<=[.!?…])\s+/).filter((sentence) => sentence.trim());
+}
+
+/**
+ * The opening words of each sentence in the paragraph, as written, where
+ * another paragraph has a sentence that starts the same way.
+ *
+ * One book had "Felix took every open path…", "Felix took every mile…",
+ * "Felix took every high point…", "Felix took every snowy stretch…" and
+ * "Felix took every morning…" in five chapters, and the next draft opened
+ * three on "Felix traded…" and two on "Felix logged…": never four content
+ * words in a row, which is checked — the same sentence with the nouns
+ * swapped.
+ */
+export function echoedFrames(paragraph: string, others: readonly string[]): string[] {
+  // "Felix traded…", "Felix logged…": a sentence that opens on a name and a
+  // verb is heard as one shape after two words. One that opens on "the",
+  // "a" or "Biscuit had" needs a third word before it is anything.
+  const size = (words: string[]): number =>
+    words[0] && words[1] && !FUNCTION_WORDS.has(words[0]) && !FUNCTION_WORDS.has(words[1]) ? 2 : FRAME_WORDS;
+  const frame = (sentence: string): string => {
+    const words = wordsOf(sentence);
+    const length = size(words);
+    return words.length >= length ? words.slice(0, length).join(" ") : "";
+  };
+  const theirs = new Set(others.flatMap((other) => sentencesIn(other).map(frame)).filter(Boolean));
+  const found: string[] = [];
+  for (const sentence of sentencesIn(paragraph)) {
+    const key = frame(sentence);
+    if (!key || !theirs.has(key)) continue;
+    const written = sentence.trim().split(/\s+/).slice(0, key.split(" ").length).join(" ").replace(/[^\w]+$/, "");
+    if (!found.includes(written)) found.push(written);
+  }
+  return found;
+}
+
+/**
  * Below this, what is left of a trimmed introduction does not stand on its
  * own: a single 12-word sentence ("Familiar corridors brought a steady mix of
  * visitors and quiet hallway stops.") printed as a chapter's introduction.

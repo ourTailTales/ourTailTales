@@ -30,7 +30,7 @@ const WHEN: Partial<Record<string, string>> = {
   seaside: "water or a beach in more than one of the photographs",
   winter: "snow in more than one of the photographs",
   desert: "desert, sand dunes or cacti in more than one of the photographs",
-  woodland: "trails, forest or mountains, or an adventurous animal out far from home",
+  woodland: "dense forest or mountain trails in most of the photographs (grass, a park, a garden or a beach is not this)",
   cafe: "mostly city streets, cafés, shops or a town",
   meadow: "mostly open fields, parks or countryside",
 };

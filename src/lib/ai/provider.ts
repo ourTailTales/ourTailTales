@@ -73,6 +73,8 @@ export type GenerateOptions = {
   missedOtherAnimal?: boolean;
   /** The refused draft's title or introduction was longer than a page holds whole. */
   tooLong?: boolean;
+  /** The draft that was thrown away had a title made of a span of time or a stock stage of life. */
+  flatTitle?: boolean;
   /**
    * This call is already a second attempt, so the provider should not spend
    * a retry of its own on top of it.

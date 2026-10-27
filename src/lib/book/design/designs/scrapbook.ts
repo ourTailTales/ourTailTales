@@ -1,4 +1,4 @@
-import { closingLineOf, fittedWords, fromPt, heroOf, imprintTexts, isEmptyNote, lineAt, nameLines, pageNotes } from "@/lib/book/design/common";
+import { closingLineOf, fittedWords, fromPt, heroOf, imprintTexts, isEmptyNote, lineAt, nameLines, pageNotes, pagePlaceName } from "@/lib/book/design/common";
 
 import {
   between,
@@ -229,11 +229,11 @@ function photoPage(page: BookPage, context: DesignContext, setting: Setting, dat
 
   if (captioned) {
     const regions = layoutRegions(layoutId, frame, GRID);
-    const facts = context.chapter ? placeFacts(context.chapter) : null;
+    const place = pagePlaceName(page, context);
     pageNotes(page, context).forEach((note, index) => {
       const slot = regions.texts[index];
       if (!slot || isEmptyNote(note)) return;
-      sheet.piece(noteCard({ slot, note, context, style, random, index, place: facts?.name ?? null }));
+      sheet.piece(noteCard({ slot, note, context, style, random, index, place }));
     });
   } else if (written && band) {
     const dated = dateLabelled || prints.some((print) => print.caption);

@@ -6,6 +6,7 @@ import {
 import {
   guessesTheSex,
   isFillerCaption,
+  isFlatTitle,
   mentionsTheCamera,
   ownerPronoun,
   seasonPhrases,
@@ -23,6 +24,7 @@ import {
   anglesShare,
   normalizeLine,
   sameLine,
+  echoedFrames,
   sharedRun,
   titlesClash,
   withoutSentencesHolding,
@@ -345,6 +347,12 @@ export type DraftCheck = {
    * "Between long stretches…" were three chapters of one book.
    */
   blurbEcho: string | null;
+  /**
+   * The title is a label of time ("Through the Cold Months") or a stock
+   * stage of life ("First Months Around"), not this chapter's own. Worth one
+   * retry; kept afterwards, because a flat title is better than none.
+   */
+  titleFlat: boolean;
   /** The title calls the animal he or she without being told. Costs the title. */
   titleGuess: boolean;
   /** The introduction does. Costs the introduction. */
@@ -529,7 +537,8 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     .map((entry) => entry.opening ?? "")
     .filter(Boolean);
   const sharedStock = sharedStockPhrases(draft.blurb, openings);
-  const stale = [...seasonPhrases(draft.blurb), ...blurbRuns, ...sharedStock];
+  const frames = echoedFrames(draft.blurb, openings);
+  const stale = [...seasonPhrases(draft.blurb), ...blurbRuns, ...sharedStock, ...frames];
   const stock = stockPhrases(draft.blurb).filter((phrase) => !sharedStock.includes(phrase));
 
   const { closingLine: _written, ...rest } = draft;
@@ -552,6 +561,7 @@ export function checkDraft(draft: StoryDraft, chapter: CheckedChapter): DraftChe
     blurbMatch: matchedExampleInOpening(draft.blurb),
     blurbEcho: echoedOpening(draft.blurb, chapter),
     titleShapeEcho: echoedTitleShape(draft.title, chapter),
+    titleFlat: isFlatTitle(draft.title),
     titleGuess,
     blurbGuess,
     guessedSex: titleGuess || blurbGuess,
@@ -612,7 +622,7 @@ export async function generateCheckedStory(
   if (now() - startedAt > budget) return finish(first, chapter);
 
   const rejected = [
-    first.titleMatch || first.titleRepeat || first.titleEnding || first.titleShapeEcho
+    first.titleMatch || first.titleRepeat || first.titleEnding || first.titleShapeEcho || first.titleFlat
       ? first.draft.title
       : null,
     first.blurbMatch || first.blurbEnding || first.blurbEcho ? first.draft.blurb : null,
@@ -640,6 +650,7 @@ export async function generateCheckedStory(
         stale: [...first.stale, ...first.stock],
         missedOtherAnimal: first.missedOtherAnimal,
         tooLong: first.tooLong,
+        flatTitle: first.titleFlat,
         isRetry: true,
       }),
       chapter,
@@ -692,7 +703,7 @@ function blurbLost(check: DraftCheck): boolean {
  */
 function problems(check: DraftCheck): number {
   return (
-    (titleLost(check) ? 2 : check.titleRepeat ? 1 : 0) +
+    (titleLost(check) ? 2 : check.titleRepeat || check.titleFlat ? 1 : 0) +
     (blurbLost(check) ? 2 : unfixablyWorn(check) ? 1 : 0) +
     (check.missedOtherAnimal ? 1 : 0) +
     (check.angleRepeat ? 1 : 0) +

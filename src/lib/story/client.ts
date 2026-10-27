@@ -14,7 +14,7 @@ import type {
   StoryRequest,
 } from "@/types/story";
 import { SCENE_IDS, type SceneId } from "@/types/theme";
-import { sharedRun, titlesClash, withoutSentencesHolding } from "@/lib/story/lines";
+import { echoedFrames, sharedFiller, sharedRun, titlesClash, withoutSentencesHolding } from "@/lib/story/lines";
 
 /**
  * The chapter's best photographs, after its opener: the pages that get a
@@ -197,9 +197,17 @@ async function clashWithFinished(
   const titleTaken = others.some(
     (other) => story.title && other.title && titlesClash(story.title, other.title),
   );
-  const runs = others
-    .map((other) => (story.blurb && other.blurb ? sharedRun(story.blurb, other.blurb, 4) : null))
-    .filter((run): run is string => run !== null);
+  const theirs = others.map((other) => other.blurb).filter(Boolean);
+  const runs = [
+    ...others
+      .map((other) => (story.blurb && other.blurb ? sharedRun(story.blurb, other.blurb, 4) : null))
+      .filter((run): run is string => run !== null),
+    // The same sentence shape ("Felix took every…") and the same filler
+    // ("from morning until night"), which chapters written side by side
+    // could not see in each other.
+    ...(story.blurb ? echoedFrames(story.blurb, theirs) : []),
+    ...(story.blurb ? sharedFiller(story.blurb, theirs) : []),
+  ];
   if (!titleTaken && runs.length === 0) return null;
   const trimmed = runs.length > 0 ? withoutSentencesHolding(story.blurb, runs) : null;
   const run = trimmed && trimmed !== story.blurb ? trimmed : null;
@@ -533,7 +541,14 @@ async function resolvePlaces(
     // label. Kept as it came: it rides along on `chapter.places` for the
     // designs, and `/api/story` strips it from what reaches the prompt.
     const data = (await response.json()) as { places: PlaceLabel[] };
-    return resolved(data.places ?? []);
+    const places = data.places ?? [];
+    // Each place keeps where it is when the geocoder named every point, so a
+    // page can say which of them its own photographs were taken in.
+    return resolved(
+      places.length === clusters.length
+        ? places.map((place, index) => ({ ...place, lat: clusters[index]!.centroid.lat, lng: clusters[index]!.centroid.lng }))
+        : places,
+    );
   } catch {
     // The book still works with dates alone.
     return none;

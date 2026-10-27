@@ -517,6 +517,12 @@ function shapeScore(shapes: SlotShape[], orientations: PhotoOrientation[]): numb
     if (shape === "any") score += 0.5;
     else if (shape === orientation) score += 1;
     else if (shape === "square" || orientation === "square") score += 0.25;
+    // A landscape photograph in a portrait slot, or the other way round:
+    // the clean designs cut their slots to the layout, not the photograph,
+    // so this kept a third of a 4:3 picture and, in one book, both dogs'
+    // heads. Costly enough that variety alone never chooses it; words still
+    // can, where the layouts with room for them are all the wrong shape.
+    else score -= 1.25;
   }
   return score;
 }

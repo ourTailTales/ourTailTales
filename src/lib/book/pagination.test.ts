@@ -761,3 +761,44 @@ describe("the words written for a page", () => {
     for (const page of worded) expect(page.caption).toBeTruthy();
   });
 });
+
+describe("the photograph on the closing page", () => {
+  const chapterWith = (index: number, photoIds: string[], candidateIds = photoIds): Chapter => ({
+    id: `chapter-${index + 1}`,
+    index,
+    photoIds,
+    candidateIds,
+    startAt: null,
+    endAt: null,
+    title: `Chapter ${index + 1}`,
+    dateLabel: "",
+    blurb: "",
+    places: [],
+    heroPhotoId: photoIds[0] ?? null,
+    aiStatus: "idle",
+  });
+  const meta: BookMeta = { petName: "Felix", birthYear: "", deathYear: "", coverPhotoId: "a0" };
+  const closing = (pages: BookPage[]) => pages.find((page) => page.kind === "closing")!.photoIds[0];
+  const lastPhotoPage = (pages: BookPage[]) => pages.filter((page) => page.kind === "photos").at(-1)!.photoIds;
+
+  it("is never the picture printed on the page before it", () => {
+    const chapters = [chapterWith(0, ["a0", "a1", "a2", "a3"]), chapterWith(1, ["b0", "b1", "b2", "b3", "b4"])];
+    const pages = paginateBook(meta, chapters);
+    expect(lastPhotoPage(pages)).not.toContain(closing(pages));
+    // Every photograph is in the book, so it is the last chapter's opener, pages back.
+    expect(closing(pages)).toBe("b0");
+  });
+
+  it("is a photograph the book has not printed, when the last chapter has a good one to spare", () => {
+    const hashes = ["0000000000000000", "ffffffffffffffff", "00000000ffffffff", "ffffffff00000000", "0f0f0f0f0f0f0f0f", "f0f0f0f0f0f0f0f0"];
+    const ids = ["b0", "b1", "b2", "b3", "spare-soft", "spare"];
+    const photos = new Map(ids.map((id, index) => [id, { orientation: "landscape" as const, dHash: hashes[index], qualityScore: id === "spare-soft" ? 0.2 : 0.8 }]));
+    const chapters = [chapterWith(0, ["a0", "a1", "a2"]), chapterWith(1, ["b0", "b1", "b2", "b3"], ids)];
+    expect(closing(paginateBook(meta, chapters, photos))).toBe("spare");
+  });
+
+  it("is still the owner's choice when they made one", () => {
+    const chapters = [chapterWith(0, ["a0", "a1", "a2"]), chapterWith(1, ["b0", "b1", "b2"])];
+    expect(closing(paginateBook({ ...meta, closingPhotoId: "b2" }, chapters))).toBe("b2");
+  });
+});

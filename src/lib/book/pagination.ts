@@ -29,6 +29,7 @@ import type {
 } from "@/types/book";
 import type { Orientation } from "@/types/photo";
 import { keepWordsOnly, withPageEditsList } from "@/lib/book/page-edits";
+import { hammingHex } from "@/lib/photo/dedupe";
 
 /**
  * The most photo pages a chapter can run to. The opener is the first of its
@@ -193,8 +194,8 @@ export function paginateBook(
     (photos.size === 0 || photos.has(meta.closingPhotoId))
       ? meta.closingPhotoId
       : null;
-  const closingPhoto =
-    chosenClosing ?? chapters.at(-1)?.photoIds.at(-1) ?? chapters.at(-1)?.heroPhotoId ?? null;
+  const printedLast = pages.at(-1)?.kind === "photos" ? pages.at(-1)!.photoIds : [];
+  const closingPhoto = chosenClosing ?? closingPhotoOf(chapters, meta.coverPhotoId, printedLast, photos);
 
   push({
     id: "page-closing",
@@ -211,6 +212,48 @@ export function paginateBook(
   });
 
   return pages;
+}
+
+/** Bits of perceptual hash under which two photographs are the same picture to a reader. */
+const SAME_PICTURE_BITS = 10;
+
+/**
+ * The photograph under the book's last words, when the owner has not chosen
+ * one.
+ *
+ * It used to be the last photograph of the last chapter, which is always the
+ * one printed on the page before: every book ended on the same picture twice
+ * in a row. Now, in order: a photograph of the last chapter that is printed
+ * nowhere else in the book and is not a near copy of one that is (the
+ * sharpest of them, the latest on a tie); then the last chapter's opening
+ * photograph, pages back; and only then the last photograph, for a chapter
+ * with nothing else.
+ */
+function closingPhotoOf(
+  chapters: readonly Chapter[],
+  cover: string | null,
+  printedLast: readonly string[],
+  photos: PhotoLookup,
+): string | null {
+  const last = chapters.at(-1);
+  if (!last) return null;
+  const printed = new Set(chapters.flatMap((chapter) => [...chapter.photoIds, chapter.heroPhotoId ?? ""]));
+  if (cover) printed.add(cover);
+  const printedHashes = [...printed]
+    .map((id) => photos.get(id)?.dHash)
+    .filter((hash): hash is string => Boolean(hash));
+  const spare = last.candidateIds
+    .map((id, order) => ({ id, order, photo: photos.get(id) }))
+    .filter(({ id, photo }) => {
+      if (printed.has(id) || !photo?.dHash) return false;
+      if ((photo.qualityScore ?? 0) < 0.5) return false;
+      return printedHashes.every((hash) => hammingHex(hash, photo.dHash!) > SAME_PICTURE_BITS);
+    })
+    .sort((a, b) => (b.photo!.qualityScore ?? 0) - (a.photo!.qualityScore ?? 0) || b.order - a.order)[0];
+  if (spare) return spare.id;
+  const hero = last.heroPhotoId;
+  if (hero && hero !== cover && !printedLast.includes(hero)) return hero;
+  return last.photoIds.at(-1) ?? hero ?? null;
 }
 
 /**

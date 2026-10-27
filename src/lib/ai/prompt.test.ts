@@ -512,6 +512,18 @@ describe("the prompts' own examples", () => {
 // of it is a line a book could print whole. Adding a quoted phrase to the
 // prompts means adding it here or to `lib/ai/examples`, on purpose.
 const FORBIDDEN_WORDING = [
+  "keeping them warm",
+  "November brought…",
+  "January brought…",
+  "cooler weeks brought…",
+  "August days meant…",
+  "cold weather settled…",
+  "took every path",
+  "took every mile in stride",
+  "took everything as an invitation",
+  "from morning until night",
+  "first months",
+  "all year",
   "X, Y, and Z",
   "as if he'd earned it",
   "brought nothing better than…",
@@ -757,7 +769,7 @@ describe("the profile's vibe and cover pick", () => {
   it("gives the theme rules: water is seaside, snow winter, trails woodland, towns cafe, the rest garden", () => {
     expect(PROFILE_SYSTEM_PROMPT).toContain("water or a beach in more than one of the photographs is seaside");
     expect(PROFILE_SYSTEM_PROMPT).toContain("snow in more than one of the photographs is winter");
-    expect(PROFILE_SYSTEM_PROMPT).toContain("trails, forest or mountains, or an adventurous animal out far from home is woodland");
+    expect(PROFILE_SYSTEM_PROMPT).toContain("dense forest or mountain trails in most of the photographs (grass, a park, a garden or a beach is not this) is woodland");
     expect(PROFILE_SYSTEM_PROMPT).toContain("mostly city streets, cafés, shops or a town is cafe");
     expect(PROFILE_SYSTEM_PROMPT).toContain("mostly open fields, parks or countryside is meadow");
     expect(PROFILE_SYSTEM_PROMPT).toContain("mostly at home or in a garden — garden");
