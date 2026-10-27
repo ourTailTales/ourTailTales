@@ -55,6 +55,11 @@
   transform-style: flat;
 }
 
+/* Moved every frame of a turn: its own layer, so the pages on the base are never repainted for it. */
+.edge {
+  will-change: transform, opacity;
+}
+
 /*
  * Under each half: the cloth board, a little larger than the pages, and the
  * page block, both peeking out past the outer and bottom edges of the page

@@ -196,6 +196,9 @@
 .side {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  /* Its own layer on the flat book, so showing or hiding it as a leaf
+     lifts or lands never repaints the pages around it. */
+  will-change: transform;
 }
 /*
  * A page's edge, drawn inside it. Not an outer shadow: a shadow outside a
@@ -292,6 +295,8 @@
 .castLeftPage {
   opacity: 0;
   z-index: 4;
+  /* Moved every frame of a turn: its own layer, so the page under it is not repainted. */
+  will-change: transform, opacity;
   background: linear-gradient(
     to right,
     rgb(40 18 28 / 0.45),

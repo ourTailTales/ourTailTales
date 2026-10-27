@@ -154,7 +154,7 @@ export function PageBlock({
     <div
       ref={attach}
       aria-hidden
-      className={`pointer-events-none absolute inset-y-0 ${single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"}`}
+      className={`pointer-events-none absolute inset-y-0 ${styles.edge} ${single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"}`}
     >
       <div className={`${styles.case} ${left ? styles.caseLeft : styles.caseRight}`} />
       <div className={`${styles.block} ${left ? styles.blockLeft : styles.blockRight}`} />
