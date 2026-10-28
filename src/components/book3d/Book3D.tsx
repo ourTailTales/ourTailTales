@@ -133,12 +133,85 @@ export function BookBase({ children }: { children: ReactNode }) {
 }
 
 /**
- * The paper and cloth board under one half of an open book, drawn on the
- * flat `BookBase`: the edges of the pages and the rim of the board showing
- * past the outer and bottom edges of the page, as the tilt shows them. The
- * engine slides it out from under the page as that half grows thicker
- * (`edgeLeft` / `edgeRight`), so the block thins on one side and thickens on
- * the other as the book is read.
+ * How far a board stands out past the pages it covers (the "squares"), at
+ * the head, the foot and the fore-edge, as a share of a page. A board is
+ * flush with the pages only at the spine.
+ */
+export const SQUARE = 0.012;
+
+const pct = (share: number): string => `${(share * 100).toFixed(3)}%`;
+
+/** Where a board lies on its half: the page, grown by the squares on its three outer sides. */
+function boardBox(outer: "left" | "right"): CSSProperties {
+  return { top: pct(-SQUARE), bottom: pct(-SQUARE), [outer]: pct(-SQUARE), [outer === "left" ? "right" : "left"]: 0 };
+}
+
+/**
+ * Where a cover board lying shut sits on its half of the book (`outer` is
+ * its free edge, away from the spine): the page grown by the squares, so it
+ * overhangs the pages under it just as the cloth board of the open book does.
+ */
+export function boardFaceStyle(outer: "left" | "right"): CSSProperties {
+  return { position: "absolute", ...boardBox(outer) };
+}
+
+/**
+ * The printed cover on a board: square, as tall as the board, out to its
+ * free edge (the printed wrap; the sliver at the spine folds into the hinge).
+ */
+export function BoardArt({ outer, children }: { outer: "left" | "right"; children: ReactNode }) {
+  return <div className={`${styles.boardArt} ${outer === "left" ? styles.boardArtLeft : styles.boardArtRight}`}>{children}</div>;
+}
+
+/**
+ * The finish over a board's printed face, the same lying shut and swinging:
+ * the cloth rolling round the spine at its binding edge, the hinge groove
+ * pressed in beside it where the board bends open, and a soft sheen.
+ */
+export function BoardFinish({ spine }: { spine: "left" | "right" }) {
+  return (
+    <>
+      <span aria-hidden className={`${styles.hinge} ${spine === "left" ? styles.hingeLeft : styles.hingeRight}`} />
+      <span aria-hidden className={styles.sheen} />
+    </>
+  );
+}
+
+/**
+ * The inside of a board: the endpaper (`children`, a page's size) pasted
+ * down on it, and round it the cloth turned in over the board's edges, as the
+ * open book shows it.
+ */
+function BoardInside({ outer, children }: { outer: "left" | "right"; children: ReactNode }) {
+  const inset: CSSProperties = {
+    top: pct(SQUARE / (1 + 2 * SQUARE)),
+    bottom: pct(SQUARE / (1 + 2 * SQUARE)),
+    [outer]: pct(SQUARE / (1 + SQUARE)),
+    [outer === "left" ? "right" : "left"]: 0,
+  };
+  return (
+    <div className={`absolute inset-0 ${styles.cloth}`}>
+      <div className="absolute overflow-hidden" style={inset}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The book under one half, drawn on the flat `BookBase` the way a hardcover
+ * is built, from the bottom up: the cloth board (its face standing out past
+ * the pages by the squares, its edge below that), the block of pages on it
+ * (their edges, fine lines, along the fore-edge and the foot) and, while a
+ * cover board lies shut on top, that board's own edge, the shadow it casts
+ * into the recess where the pages sit back from it, and the cloth of the
+ * spine closing the foot at the binding.
+ *
+ * The thickness is drawn, not modelled: the engine slides the board and the
+ * pages (`stack`) out from under the side lying on top, down and away from
+ * the spine, by as thick as that half is, and shows the shut board's edge
+ * (`board`) only while a board lies there. It stays one flat plane however
+ * the book is tilted.
  */
 export function PageBlock({
   side,
@@ -150,14 +223,24 @@ export function PageBlock({
   single: boolean;
 }) {
   const left = side === "left" && !single;
+  const outer = left ? "left" : "right";
   return (
     <div
       ref={attach}
       aria-hidden
-      className={`pointer-events-none absolute inset-y-0 ${styles.edge} ${single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"}`}
+      className={`pointer-events-none absolute inset-y-0 ${single ? "inset-x-0" : left ? "left-0 w-1/2" : "left-1/2 w-1/2"}`}
     >
-      <div className={`${styles.case} ${left ? styles.caseLeft : styles.caseRight}`} />
-      <div className={`${styles.block} ${left ? styles.blockLeft : styles.blockRight}`} />
+      <div data-part="stack" className={`absolute inset-0 ${styles.edge}`}>
+        <div className={`${styles.case} ${left ? styles.caseLeft : styles.caseRight}`} style={boardBox(outer)} />
+        <div className={`${styles.block} ${left ? styles.blockLeft : styles.blockRight}`} />
+      </div>
+      <div
+        data-part="board"
+        className={`${styles.boardEdge} ${left ? styles.boardEdgeLeft : styles.boardEdgeRight}`}
+        style={{ ...boardBox(outer), opacity: 0 }}
+      >
+        <span className={`${styles.spineFoot} ${left ? styles.spineFootLeft : styles.spineFootRight}`} />
+      </div>
     </div>
   );
 }
@@ -174,7 +257,7 @@ export function CurlLeaf({
   widths,
   single,
   shown,
-  stiff,
+  board,
   front,
   back,
   register,
@@ -183,8 +266,13 @@ export function CurlLeaf({
   widths: readonly number[];
   single: boolean;
   shown: boolean;
-  /** A board does not bend. */
-  stiff: boolean;
+  /**
+   * Which side of it is a cover board, if it is one: the front cover opening
+   * (`"front"`) or the back closing (`"back"`). A board does not bend, is a
+   * board's size, and its other side is its inside: the endpaper, with the
+   * cloth turned in round it.
+   */
+  board: "front" | "back" | null;
   front: ReactNode;
   back: ReactNode;
   register: (a: number, parts: CurlParts | null) => void;
@@ -198,6 +286,30 @@ export function CurlLeaf({
     shines: [] as HTMLElement[],
   }));
   const offsets = stripOffsets(widths);
+  const stiff = board !== null;
+  // Unturned, the front side has the spine on its left, the back on its right.
+  const frontSide =
+    board === "front" ? (
+      <>
+        <BoardArt outer="right">{front}</BoardArt>
+        <BoardFinish spine="left" />
+      </>
+    ) : board === "back" ? (
+      <BoardInside outer="right">{front}</BoardInside>
+    ) : (
+      front
+    );
+  const backSide =
+    board === "back" ? (
+      <>
+        <BoardArt outer="left">{back}</BoardArt>
+        <BoardFinish spine="right" />
+      </>
+    ) : board === "front" ? (
+      <BoardInside outer="left">{back}</BoardInside>
+    ) : (
+      back
+    );
 
   useLayoutEffect(() => {
     if (!root.current) return;
@@ -234,18 +346,18 @@ export function CurlLeaf({
         style={{ left: i === 0 ? 0 : "100%", width: `${share}%` }}
       >
         <div
-          className={`${styles.face} ${last ? styles.faceEdgeFront : ""} ${i === 0 ? styles.faceSpineFront : ""}`}
+          className={`${styles.face} ${last ? styles.faceEdgeFront : ""} ${i === 0 && !stiff ? styles.faceSpineFront : ""}`}
           style={{ right: -hair }}
         >
           <div className="absolute top-0 h-full" style={{ width: page, left: frontAt }}>
-            {front}
+            {frontSide}
           </div>
           <div ref={keep(nodes.frontShades, i)} className={styles.shade} style={{ opacity: 0 }} />
           <div ref={keep(nodes.shines, i)} className={styles.shine} style={{ opacity: 0 }} />
         </div>
         <div className={`${styles.face} ${styles.faceBack} ${last ? styles.faceEdgeBack : ""}`} style={{ right: -hair }}>
           <div className="absolute top-0 h-full" style={{ width: page, left: backAt }}>
-            {back}
+            {backSide}
           </div>
           <div ref={keep(nodes.backShades, i)} className={styles.shade} style={{ opacity: 0 }} />
         </div>
@@ -261,7 +373,17 @@ export function CurlLeaf({
       // Copies of pages drawn to bend: never read, never focused.
       inert
       className={`pointer-events-none absolute top-0 h-full [transform-style:preserve-3d] ${single ? "left-0 w-full" : "left-1/2 w-1/2"}`}
-      style={{ visibility: shown ? "visible" : "hidden" }}
+      style={{
+        visibility: shown ? "visible" : "hidden",
+        // A board is the page grown by the squares, hinged at the spine.
+        ...(stiff
+          ? {
+              top: pct(-SQUARE),
+              height: `calc(100% + ${pct(2 * SQUARE)})`,
+              width: single ? `calc(100% + ${pct(SQUARE)})` : `calc(50% + ${pct(SQUARE / 2)})`,
+            }
+          : null),
+      }}
     >
       {strip(0)}
     </div>

@@ -36,6 +36,9 @@ const RESTING = 1e-4;
 /** The parts of a drawn side that a turn moves and lights, frame by frame. */
 export type SideParts = { root?: HTMLElement | null; shade?: HTMLElement | null; cast?: HTMLElement | null };
 
+/** The book under one half (`PageBlock`): the board and pages slid out from under it, and a shut board's edge. */
+type EdgeParts = { stack: HTMLElement | null; board: HTMLElement | null };
+
 /** A bending leaf (`CurlLeaf`): its strips, spine to edge, and the light on each face of each. */
 export type CurlParts = {
   root: HTMLElement;
@@ -57,8 +60,14 @@ const PAGE_MAX_TURN = 168;
 /** How quickly a leaf changes which edge leads when it changes direction, per frame at 60fps. */
 const LEAN_RATE = 0.16;
 /** How far a full page block shows past a page's outer edge and its foot, as a share of the page. */
-const EDGE_OUT = 1.6;
-const EDGE_DOWN = 2.2;
+const EDGE_OUT = 2.6;
+const EDGE_DOWN = 3.2;
+/** A board's thickness as drawn, in pixels (its edge in `book3d.module.css`): the pages sink under a shut board by as much. */
+const BOARD_PX = { x: 2.4, y: 3 } as const;
+/** The share of a turn over which a board's edge goes as it lifts, or comes as it lands. */
+const BOARD_EDGE_FADE = 0.06;
+/** A shut book is held up turned this far, showing its fore-edge and foot, in degrees. */
+const SHUT_POSE = { lean: 16, leanPage: 10, turn: 24, roll: 2.5, shrink: 0.08 } as const;
 /** How far in front of the flat book the leaf in the air hinges: always in front, never through it. */
 const LEAF_LIFT_PX = 3;
 
@@ -128,8 +137,8 @@ export class TurnEngine {
 
   private book: HTMLElement | null = null;
   private ground: HTMLElement | null = null;
-  private edgeLeft: HTMLElement | null = null;
-  private edgeRight: HTMLElement | null = null;
+  private edgeLeft: EdgeParts | null = null;
+  private edgeRight: EdgeParts | null = null;
   private parts = new Map<string, SideParts>();
   private curls = new Map<number, CurlParts>();
   /** Which way the leaf in the air is going: 1 on, -1 back, eased between when it changes. */
@@ -166,6 +175,13 @@ export class TurnEngine {
     part: "book" | "ground" | "edgeLeft" | "edgeRight",
     node: HTMLElement | null,
   ): void {
+    if (part === "edgeLeft" || part === "edgeRight") {
+      // `PageBlock`: the board and pages that slide, and a shut board's edge.
+      this[part] = node
+        ? { stack: node.querySelector<HTMLElement>('[data-part="stack"]'), board: node.querySelector<HTMLElement>('[data-part="board"]') }
+        : null;
+      return;
+    }
     this[part] = node;
   }
 
@@ -313,7 +329,7 @@ export class TurnEngine {
    */
   private paint(at: number): void {
     if (!this.setup) return;
-    const { spreads, single, motion, closed } = this.setup;
+    const { spreads, single, motion } = this.setup;
     const count = spreads.length;
     const next = viewAt(at, count);
     if (viewKey(next) !== viewKey(this.shown)) {
@@ -323,7 +339,13 @@ export class TurnEngine {
       this.setup.onView(next);
       return;
     }
-    const tilt = motion && (closed || this.opening) ? Math.max(0, 1 - at) : 0;
+    // Shut on either cover, the book is held up turned to show its fore-edge
+    // and foot, and it turns to that as its cover closes. A back cover on a
+    // spread lies on the left, its fore-edge on the left: turned the other way.
+    const frontShut = motion ? Math.max(0, 1 - at) : 0;
+    const backShut = motion && !frontShut && count > 2 ? Math.max(0, at - (count - 2)) : 0;
+    const tilt = frontShut + backShut;
+    const yaw = backShut > 0 && !single ? 1 : -1;
     const rest = motion ? (this.setup.restTilt ?? 0) : 0;
     // Which way a leaf is going, for which edge leads its bend.
     const moved = at - this.lastX;
@@ -337,12 +359,12 @@ export class TurnEngine {
     const shiftFrom = centerShift(spreads[a], single);
     const shift = turning ? shiftFrom + (centerShift(spreads[a + 1], single) - shiftFrom) * p : shiftFrom;
     if (this.book) {
-      // Shut, it is held up toward the reader at an angle that shows its
-      // spine and the thickness of its pages; open, it leans back a little.
-      const lean = rest + (single ? 10 : 16) * tilt;
+      // Shut, it is held up toward the reader at an angle that shows the
+      // thickness of its boards and pages; open, it leans back a little.
+      const lean = rest + (single ? SHUT_POSE.leanPage : SHUT_POSE.lean) * tilt;
       this.book.style.transform =
         tilt > 0 || rest
-          ? `translate3d(${shift * 100}%,0,0) rotateX(${lean.toFixed(3)}deg) rotateY(${(-24 * tilt).toFixed(3)}deg) rotateZ(${(2.5 * tilt).toFixed(3)}deg) scale(${(1 - 0.08 * tilt).toFixed(4)})`
+          ? `translate3d(${shift * 100}%,0,0) rotateX(${lean.toFixed(3)}deg) rotateY(${(yaw * SHUT_POSE.turn * tilt).toFixed(3)}deg) rotateZ(${(-yaw * SHUT_POSE.roll * tilt).toFixed(3)}deg) scale(${(1 - SHUT_POSE.shrink * tilt).toFixed(4)})`
           : shift !== 0
             ? `translate3d(${shift * 100}%,0,0)`
             : "";
@@ -354,36 +376,53 @@ export class TurnEngine {
       };
       const fromWidth = visible(spreads[a]);
       const width = turning ? fromWidth + (visible(spreads[a + 1]) - fromWidth) * p : fromWidth;
-      this.ground.style.transform = `translate3d(${shift * 100}%,0,0) scaleX(${(width * (1 - 0.1 * tilt)).toFixed(4)})`;
+      // Under the book wherever it lies: the slide that centres a shut board
+      // brings what shows of the book to the middle, so its shadow stays there.
+      this.ground.style.transform = `scaleX(${(width * (1 - 0.1 * tilt)).toFixed(4)})`;
     }
+    // Something there only before or only after a turn is a board, or what
+    // lies under one: it goes with the board as soon as it lifts, and comes
+    // as it lands, not faded across the whole swing.
+    const comesOrGoes = (from: boolean, to: boolean): number => {
+      if (!turning || from === to) return from ? 1 : 0;
+      return from ? Math.max(0, 1 - p / BOARD_EDGE_FADE) : Math.max(0, (p - 1 + BOARD_EDGE_FADE) / BOARD_EDGE_FADE);
+    };
     // The page block's edges: thicker on the side already read, and only
     // where a side of the book is lying (not beside a closed board).
     const read = count > 1 ? Math.min(Math.max(at / (count - 1), 0), 1) : 0;
-    const lying = (side: "left" | "right"): number => {
-      const has = (spread: Spread | undefined): number => (slotsOf(spread, single)[side] ? 1 : 0);
-      const from = has(spreads[a]);
-      return turning ? from + (has(spreads[a + 1]) - from) * p : from;
+    const lying = (side: "left" | "right"): number =>
+      comesOrGoes(Boolean(slotsOf(spreads[a], single)[side]), Boolean(slotsOf(spreads[a + 1], single)[side]));
+    // A cover board lying shut on a half: the whole book is under it.
+    const isBoard = (spread: Spread | undefined, side: "left" | "right"): boolean => {
+      const kind = slotsOf(spread, single)[side]?.kind;
+      return kind === "front" || kind === "back";
     };
-    // The block under each half, slid out past the page's outer and bottom
-    // edges by how thick that half is (never quite nothing: the board's own
-    // thickness still shows under the last page). Drawn flat on the base, so
-    // a 2D slide, not depth.
-    const slide = (share: number, out: 1 | -1): string => {
-      const k = Math.max(0.12, share);
-      return `translate3d(${(out * k * EDGE_OUT).toFixed(3)}%,${(k * EDGE_DOWN).toFixed(3)}%,0)`;
+    // How thick a half is: what has been read (or not) of the book, or all
+    // of it under a shut board; between the two as a board comes or goes.
+    const thickness = (side: "left" | "right", share: number): number => {
+      const from = isBoard(spreads[a], side) ? 1 : share;
+      return turning ? from + ((isBoard(spreads[a + 1], side) ? 1 : share) - from) * p : from;
     };
-    const leftLying = single ? 0 : lying("left");
-    const rightLying = lying("right");
+    // A shut board's own edge goes with it: gone as it lifts, there once it lands.
+    const boardOn = (side: "left" | "right"): number => comesOrGoes(isBoard(spreads[a], side), isBoard(spreads[a + 1], side));
+    // The board and pages under each half, slid out past the page's outer
+    // and bottom edges by how thick that half is (never quite nothing: the
+    // board's own thickness still shows under the last page), and under a
+    // shut board by its thickness too. Drawn flat on the base: a 2D slide.
+    const place = (edge: EdgeParts | null, side: "left" | "right", share: number, lie: number, out: 1 | -1): void => {
+      if (!edge) return;
+      const k = Math.max(0.12, thickness(side, share));
+      const board = boardOn(side);
+      if (edge.stack) {
+        edge.stack.style.transform = `translate3d(calc(${(out * k * EDGE_OUT).toFixed(3)}% + ${(out * board * BOARD_PX.x).toFixed(2)}px),calc(${(k * EDGE_DOWN).toFixed(3)}% + ${(board * BOARD_PX.y).toFixed(2)}px),0)`;
+        edge.stack.style.opacity = lie.toFixed(3);
+      }
+      if (edge.board) edge.board.style.opacity = board.toFixed(3);
+    };
     // A half with nothing left lying on it (the last leaf turning onto the
     // back cover, the cover onto the first page) fades as the leaf goes.
-    if (this.edgeLeft) {
-      this.edgeLeft.style.transform = slide(read * leftLying, -1);
-      this.edgeLeft.style.opacity = leftLying.toFixed(3);
-    }
-    if (this.edgeRight) {
-      this.edgeRight.style.transform = slide((1 - read) * rightLying, 1);
-      this.edgeRight.style.opacity = rightLying.toFixed(3);
-    }
+    if (!single) place(this.edgeLeft, "left", read, lying("left"), -1);
+    place(this.edgeRight, "right", 1 - read, lying("right"), 1);
 
     this.paintCurls(turning ? a : -1, p);
 
