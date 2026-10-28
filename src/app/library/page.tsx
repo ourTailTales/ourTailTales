@@ -116,11 +116,13 @@ async function Shelf({
       {books.map((book, index) => {
         const name = book.pet_name.trim();
         return (
-          <li key={book.id}>
-            <Link
-              href={`/book/${book.id}`}
+          <li key={book.id} className="flex flex-col">
+            {/* To the book itself, to turn through, change and order. A route
+                that sends on to the editor, so a plain link, never prefetched. */}
+            <a
+              href={`/book/${book.id}/open`}
               // A print lying on the page, tilted a little either way.
-              className={`ott-print group flex h-full flex-col transition-transform hover:-translate-y-1 hover:rotate-0 ${index % 2 ? "rotate-1" : "-rotate-1"}`}
+              className={`ott-print group flex flex-1 flex-col transition-transform hover:-translate-y-1 hover:rotate-0 ${index % 2 ? "rotate-1" : "-rotate-1"}`}
             >
               <CoverImage
                 src={book.cover_preview_path ? coverUrls.get(book.cover_preview_path) : undefined}
@@ -138,6 +140,12 @@ async function Shelf({
                   })}
                 </p>
               </div>
+            </a>
+            <Link
+              href={`/book/${book.id}`}
+              className="mt-3 self-center text-sm font-semibold text-ink-soft underline decoration-line underline-offset-4 hover:text-rose-deep"
+            >
+              Read the PDF copy
             </Link>
           </li>
         );

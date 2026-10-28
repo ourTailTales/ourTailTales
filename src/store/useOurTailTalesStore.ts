@@ -168,10 +168,12 @@ type State = {
    * `first` is the moment the whole flow builds towards: the book revealed,
    * full screen, with the way to buy it right underneath. `extended` is the
    * same book coming back from being made longer, which skips the fanfare and
-   * goes straight back to the buy sheet it was extended from. Not persisted —
-   * a reload opens the book, not a celebration of it.
+   * goes straight back to the buy sheet it was extended from. `revisit` is a
+   * finished book opened again from the library: shown the same way as the
+   * first time, without the petals. Not persisted — a reload opens the book,
+   * not a celebration of it.
    */
-  revealPending: "first" | "extended" | null;
+  revealPending: "first" | "extended" | "revisit" | null;
   /** The reveal has been shown for this book, so a later retry does not repeat it. */
   revealShown: boolean;
   /**
@@ -373,6 +375,8 @@ type Actions = {
    */
   extendBook: (chapters: number) => void;
   dismissReveal: () => void;
+  /** Shows a finished book as it was first revealed, opened from the library. */
+  revisitBook: () => void;
   /** Where the reveal is open at; `editing` when it is being left for the editor from there. */
   rememberRevealSpread: (key: string, editing?: boolean) => void;
 
@@ -967,6 +971,11 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
     }),
 
   dismissReveal: () => set({ revealPending: null, revealShown: true }),
+
+  revisitBook: () =>
+    set((state) =>
+      state.pages.length > 0 ? { revealPending: "revisit", revealSpreadKey: null, revealEditing: false } : {},
+    ),
 
   rememberRevealSpread: (key, editing = false) =>
     set({ revealSpreadKey: key, revealEditing: editing }),

@@ -2,7 +2,7 @@ import { AutoRefresh } from "@/components/checkout/AutoRefresh";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download, ExternalLink, LockKeyhole } from "lucide-react";
+import { Download, ExternalLink, LockKeyhole, Pencil } from "lucide-react";
 
 import { Orn } from "@/components/landing/Orn";
 import { PaperCard, PaperPage } from "@/components/landing/PaperPage";
@@ -55,7 +55,7 @@ export default async function BookPage({
   searchParams,
 }: PageProps<"/book/[id]">) {
   const { id } = await params;
-  const { k, purchased, session_id: sessionId } = await searchParams;
+  const { k, purchased, session_id: sessionId, elsewhere } = await searchParams;
   const secret = typeof k === "string" && k.length > 0 ? k : null;
 
   let draft = await loadDraftPreview(id, secret);
@@ -83,7 +83,7 @@ export default async function BookPage({
     );
   }
 
-  return <SavedBookProject id={id} />;
+  return <SavedBookProject id={id} elsewhere={elsewhere === "1"} />;
 }
 
 /** Releases a paid PDF from the Checkout Session Stripe redirected back with. */
@@ -102,7 +102,11 @@ async function confirmCheckout(draftId: string, sessionId: string): Promise<Gran
   }
 }
 
-async function SavedBookProject({ id }: { id: string }) {
+/**
+ * `elsewhere`: sent here from "Edit this book" by a browser that does not hold
+ * the book's photographs, which only the device it was made on has.
+ */
+async function SavedBookProject({ id, elsewhere }: { id: string; elsewhere: boolean }) {
   const supabase = await createAuthServerClient();
   const user = await signedInUser(supabase);
   if (!user) {
@@ -183,16 +187,32 @@ async function SavedBookProject({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <a
-            href={pdf.url}
-            target="_blank"
-            rel="noreferrer"
-            className="ott-btn"
-          >
-            Open PDF
-            <ExternalLink aria-hidden className="size-4" />
-          </a>
+          <div className="flex flex-wrap gap-3">
+            {elsewhere ? null : (
+              // A route that sends on to the editor: a plain link, never prefetched.
+              <a href={`/book/${encodeURIComponent(book.id)}/open`} className="ott-btn">
+                <Pencil aria-hidden className="size-4" />
+                Edit this book
+              </a>
+            )}
+            <a
+              href={pdf.url}
+              target="_blank"
+              rel="noreferrer"
+              className={elsewhere ? "ott-btn" : "ott-btn-soft"}
+            >
+              Open PDF
+              <ExternalLink aria-hidden className="size-4" />
+            </a>
+          </div>
         </div>
+        {elsewhere ? (
+          <p role="status" className="border-b border-line bg-butter-wash/60 px-5 py-3 text-sm leading-6 text-ink sm:px-7">
+            This book&rsquo;s photos are kept on the device it was made on, so it can only be
+            changed and ordered there. Open ourTailTales on that device, sign in, and pick it
+            from Your books.
+          </p>
+        ) : null}
 
         <div className="bg-blush-wash/60 p-3 sm:p-6">
           <PdfFrame title={title} src={`${pdf.url}#view=FitH`} />
