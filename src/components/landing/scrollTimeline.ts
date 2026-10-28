@@ -37,8 +37,10 @@ export type Timeline = {
   beats: number;
   /** The book's position (`TurnEngine` spreads: 0 shut, 1 open on the title spread, last the back cover). */
   book: readonly Key[];
-  /** How far the camera has come in: 0 far (gathering), 1 close (reading). */
+  /** How far the camera has come in: 0 the far shot under the heading, 1 the reading shot (centred, full size). */
   camera: readonly Key[];
+  /** The lens on top of that: under 1 wider, over 1 closer (the wide opening shot, the push in on the cover). */
+  zoom: readonly Key[];
   /** The camera easing back as the book closes for good: 0 not at all, 1 fully. */
   pullBack: readonly Key[];
   /** How far through its turn round the book is (0 to 1); read it with `spinAt`, which starts it slowly. */
@@ -135,11 +137,25 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
     beats,
     book,
     // In on the cover as it changes, and the rest of the way as it turns round.
+    // Wide as the cover opens; dollying in through the gather until the spread nearly fills the
+    // stage; easing back a little as it shuts; in close on the cover as it changes; and settling
+    // to the reading shot as it turns round.
     camera: [
       [0, 0],
-      [shutAt, 0],
-      [revealAt + pace.reveal * 0.3, 0.6],
-      [revealedAt, 0.8],
+      [gatherAt + pace.gather * 0.25, 0],
+      [gatheredAt, 1],
+      [shutAt, 0.75],
+      [revealAt + pace.reveal * 0.35, 1],
+      [spunAt, 1],
+    ],
+    zoom: [
+      [0, 1],
+      [openAt + pace.open * 0.5, 0.78],
+      [gatherAt + pace.gather * 0.25, 0.78],
+      [gatheredAt, 1],
+      [shutAt, 1],
+      [revealAt + pace.reveal * 0.35, 1.18],
+      [revealedAt, 1.22],
       [spunAt, 1],
     ],
     pullBack: [
@@ -199,11 +215,11 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
       [closedAt - 0.02, 0.45],
       [closedAt + pace.tail * 0.6, 0],
     ],
-    // Gone before the camera pushes in on the cover, so the book never meets it.
+    // Gone before the camera dollies in during the gather, so the book never meets it.
     heading: [
       [0, 1],
-      [shutAt - 0.1, 1],
-      [revealAt + 0.15, 0],
+      [gatherAt + pace.gather * 0.1, 1],
+      [gatherAt + pace.gather * 0.3, 0],
     ],
     reading: [
       [0, 0],

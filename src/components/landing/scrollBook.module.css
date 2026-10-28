@@ -625,3 +625,9 @@
   box-shadow: 0 0 40px 10px rgb(255 200 90 / 0.35);
 }
 
+/* A keepsake passing close to the lens: in front of everything, a little out of focus. */
+.passing {
+  z-index: 2;
+  filter: blur(2.5px);
+}
+

@@ -72,7 +72,7 @@ describe("timelineFor", () => {
       for (let beat = from; beat <= to; beat += 0.01) {
         expect(valueAt(plan.book, beat)).toBe(0);
         expect(spinAt(plan, beat)).toBe(0);
-        expect(valueAt(plan.heading, beat + 0.15)).toBeLessThan(0.01);
+        expect(valueAt(plan.heading, beat)).toBe(0);
       }
       expect(valueAt(plan.upright, (from + to) / 2)).toBe(1);
       expect(valueAt(plan.gatherMove, plan.gather[1] + 0.2)).toBe(1);
@@ -87,8 +87,18 @@ describe("timelineFor", () => {
       expect(valueAt(plan.heading, reading)).toBe(0);
       expect(valueAt(plan.reading, reading)).toBe(1);
       expect(valueAt(plan.camera, reading)).toBe(1);
+      expect(valueAt(plan.zoom, reading)).toBe(1);
     });
   }
+
+  it("has the heading gone before the camera comes in on the book", () => {
+    for (const narrow of [false, true]) {
+      const plan = timelineFor(6, narrow);
+      for (let beat = 0; beat <= plan.beats; beat += 0.01) {
+        if (valueAt(plan.camera, beat) > 0.001) expect(valueAt(plan.heading, beat)).toBe(0);
+      }
+    }
+  });
 
   it("starts its turn round slowly", () => {
     const plan = timelineFor(6, false);
