@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { PawPrint } from "lucide-react";
-import { memo, type CSSProperties } from "react";
+import { createContext, memo, useContext, type CSSProperties } from "react";
 
 import { BoardArt, boardFaceStyle, BoardFinish } from "@/components/book3d/Book3D";
 import type { SideParts } from "@/components/create/turnEngine";
@@ -160,7 +160,15 @@ export function PaperBack() {
 }
 
 /** What is printed on a side. Kept from redrawing as a side lifts and lands. */
+/**
+ * Whether the front cover is drawn as plain cloth, with nothing printed on
+ * it (the scroll book's, which only fills up once it is opened).
+ */
+export const PlainCover = createContext(false);
+
 export const SideArt = memo(function SideArt({ leafKey, single }: { leafKey: string; single: boolean }) {
+  const plainCover = useContext(PlainCover);
+  if (leafKey === "cover" && plainCover) return <PlainCloth />;
   const art = ART[leafKey];
   if (art) {
     return (
@@ -178,21 +186,26 @@ export const SideArt = memo(function SideArt({ leafKey, single }: { leafKey: str
   if (leafKey === "back-cover") return <BackCover />;
   if (leafKey === "blank-inside-front") return <Endpaper />;
   if (leafKey === "peek-yours") return <YourPage />;
+  if (leafKey === "peek-title") return <TitlePage />;
+  if (leafKey === "blank-inside-back") return <Gingham />;
   return <div aria-hidden className="size-full bg-[#fbf8f3]" />;
 });
+
+const GINGHAM: CSSProperties = {
+  backgroundImage:
+    "linear-gradient(90deg, rgb(232 160 168 / 0.22) 50%, transparent 50%), linear-gradient(rgb(232 160 168 / 0.22) 50%, transparent 50%)",
+  backgroundSize: "28px 28px",
+};
+
+const CLOTH: CSSProperties = {
+  backgroundImage:
+    "radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.14), transparent 55%), repeating-linear-gradient(45deg, rgb(255 255 255 / 0.035) 0 2px, transparent 2px 5px)",
+};
 
 /** The inside of the front board: gingham endpaper and a bookplate. */
 function Endpaper() {
   return (
-    <div
-      aria-hidden
-      className="flex size-full items-center justify-center bg-[#fbeee9]"
-      style={{
-        backgroundImage:
-          "linear-gradient(90deg, rgb(232 160 168 / 0.22) 50%, transparent 50%), linear-gradient(rgb(232 160 168 / 0.22) 50%, transparent 50%)",
-        backgroundSize: "28px 28px",
-      }}
-    >
+    <div aria-hidden className="flex size-full items-center justify-center bg-[#fbeee9]" style={GINGHAM}>
       <div className="w-[58%] rotate-[-3deg] rounded-md border-2 border-dashed border-blush bg-card px-[6%] py-[8%] text-center shadow-lift">
         <Orn name="heart" className="mx-auto w-[22%]" />
         <p className="mt-[6%] font-display text-[clamp(0.7rem,2.2vw,1.15rem)] font-bold text-ink">This book belongs to</p>
@@ -227,17 +240,34 @@ function YourPage() {
   );
 }
 
+/** The inside of the back board: the same gingham, with nothing on it. */
+function Gingham() {
+  return <div aria-hidden className="size-full bg-[#fbeee9]" style={GINGHAM} />;
+}
+
+/** A front board of plain rose cloth: nothing printed on it yet (the scroll book's, before it is filled). */
+function PlainCloth() {
+  return <div aria-hidden className="size-full bg-rose" style={CLOTH} />;
+}
+
+/** The title page: their name, as the book's first page. */
+function TitlePage() {
+  return (
+    <div aria-hidden className="relative flex size-full flex-col items-center justify-center bg-[#fdf9f4] p-[10%] text-center">
+      <Orn name="sprig" className="absolute left-[8%] top-[7%] w-[11%] -rotate-[28deg] opacity-80" />
+      <Orn name="forget-me-not" className="absolute bottom-[9%] right-[10%] w-[9%] opacity-80" />
+      <Orn name="heart" className="w-[13%]" />
+      <p className="ott-hand mt-[4%] text-[clamp(2rem,6.5vw,4.2rem)] leading-none text-rose">Biscuit</p>
+      <p className="mt-[5%] font-display text-[clamp(0.7rem,1.9vw,1.15rem)] italic text-ink-soft">a sweet little life, in chapters</p>
+      <p className="mt-[3%] text-[clamp(0.55rem,1.3vw,0.8rem)] tracking-[0.3em] text-ink-faint">2016 &middot; 2024</p>
+    </div>
+  );
+}
+
 /** The back board: rose cloth, the paw, the name. */
 function BackCover() {
   return (
-    <div
-      aria-hidden
-      className="flex size-full flex-col items-center justify-center gap-[3%] bg-rose text-white"
-      style={{
-        backgroundImage:
-          "radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.14), transparent 55%), repeating-linear-gradient(45deg, rgb(255 255 255 / 0.035) 0 2px, transparent 2px 5px)",
-      }}
-    >
+    <div aria-hidden className="flex size-full flex-col items-center justify-center gap-[3%] bg-rose text-white" style={CLOTH}>
       <PawPrint className="size-[16%] -rotate-12 opacity-90" strokeWidth={1.8} />
       <p className="font-display text-[clamp(1rem,3vw,1.8rem)] font-bold">ourTailTales</p>
       <p className="ott-hand text-[clamp(1rem,2.8vw,1.6rem)] opacity-90">Their life, in chapters.</p>

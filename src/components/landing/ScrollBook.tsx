@@ -14,11 +14,11 @@ import {
   type ReactNode,
 } from "react";
 
-import { BookBase, BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
+import { BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
 import { useNarrowScreen } from "@/components/create/FlipBook";
 import { curlStrips, TurnEngine, type SideParts } from "@/components/create/turnEngine";
 import { Orn, type OrnName } from "@/components/landing/Orn";
-import { isBoard, NARROW, notedLeaf, NOTES, PaperBack, Side, SideArt, WIDE } from "@/components/landing/peekPages";
+import { isBoard, NOTES, PaperBack, PlainCover, Side, SideArt } from "@/components/landing/peekPages";
 import css from "@/components/landing/scrollBook.module.css";
 import {
   arc,
@@ -29,6 +29,7 @@ import {
   valueAt,
   type Timeline,
 } from "@/components/landing/scrollTimeline";
+import type { Leaf, Spread } from "@/lib/book/spreads";
 import { curlsOf, stageOf, viewAt, type View } from "@/lib/book/turn";
 
 /**
@@ -38,26 +39,82 @@ import { curlsOf, stageOf, viewAt, type View } from "@/lib/book/turn";
  * scrolls past, the scroll playing the story (`scrollTimeline`) like a film
  * being scrubbed, both ways:
  *
- * 1. The book lies open under the heading as the section comes into view.
- *    Photos, washi tape, stickers and a luggage tag fly in on arcs, each
- *    sinking into the pages in a ring of light, while golden light and
+ * 1. The book comes into view shut, a board of plain rose cloth, and its
+ *    cover swings open in a burst of golden light.
+ * 2. Photos, washi tape, stickers and a luggage tag fly in on arcs, each
+ *    sinking into the pages in a ring of light, while the light and
  *    sparkles pour up out of it.
- * 2. The cover swings shut on the light, which flares and goes out.
- * 3. The camera moves in, the book filling the stage, and it opens again.
+ * 3. It turns once round, clockwise, as the camera moves in, settling into
+ *    the pose it is read in and opening on its first page.
  * 4. A page per stretch of scroll, each with its note in the margin. The
  *    last is the empty page waiting for their pet, with the button on it.
  * 5. The back cover closes, the camera eases back, and the page scrolls on.
  *
- * It is the same book as the reveal's (`Book3D`, moved by `TurnEngine`), put
- * where the scroll says by `TurnEngine.scrub`. One frame loop does it all,
- * writing transforms and opacities straight onto the elements: React draws
- * again only when a leaf lifts or lands, as for a turn by hand. The loop runs
- * only while the section is on screen, and the flying things and sparkles
- * are not even drawn until it is close, so the hero above loads as before.
+ * Open, it is never flat: like a book held in two hands, its halves are open
+ * at 135 degrees, and it is turned so the pages face off to the left and
+ * look up a little. Each half is one flat plane tilted up from the spine
+ * (`HALF_TILT`); the two meet only along the spine, so they never cut through
+ * each other, and a leaf in the air turns from one half's angle to the
+ * other's (`sweep`), hinged just in front of them, as in `Book3D`.
+ *
+ * It is the same book as the reveal's (`Book3D`'s pieces, moved by
+ * `TurnEngine`), put where the scroll says by `TurnEngine.scrub`. One frame
+ * loop does it all, writing transforms and opacities straight onto the
+ * elements: React draws again only when a leaf lifts or lands, as for a turn
+ * by hand. The loop runs only while the section is on screen, and the
+ * flying things and sparkles are not even drawn until it is close, so the
+ * hero above loads as before.
  *
  * Anyone who asked for less motion never sees this: `BookPeek` shows them the
  * book still, turned by its buttons (`PeekBook`).
  */
+
+/* ------------------------------------ the book ------------------------------------ */
+
+const leaf = (key: string): Leaf => ({ key, kind: "blank", page: null });
+const solo = (one: Leaf): Spread => ({ key: one.key, leaves: [one] });
+const facing = (left: Leaf, right: Leaf): Spread => ({ key: `${left.key}|${right.key}`, leaves: [left, right] });
+
+/**
+ * The scroll book's spreads: a plain cloth cover (nothing on it), the title
+ * spread the keepsakes fly into, the sample pages, the empty page waiting for
+ * theirs, and the back. Two pages to a spread on every screen: held at an
+ * angle, one page alone would not read as a book open in the air.
+ */
+const SPREADS: readonly Spread[] = [
+  // Drawn as plain cloth (`PlainCover`).
+  solo({ key: "cover", kind: "front", page: null }),
+  facing(leaf("blank-inside-front"), leaf("peek-title")),
+  facing(leaf("peek-opener"), leaf("peek-photos")),
+  facing(leaf("peek-mornings"), leaf("peek-favorites")),
+  facing(leaf("peek-yours"), leaf("blank-inside-back")),
+  solo({ key: "back-cover", kind: "back", page: null }),
+];
+
+/** The note in the margin for each spread. */
+const SPREAD_NOTES: readonly string[] = [
+  "a cloth hardcover, made to keep",
+  "their name on the very first page",
+  NOTES["peek-opener"]!,
+  NOTES["peek-mornings"]!,
+  NOTES["peek-yours"]!,
+  NOTES["back-cover"]!,
+];
+
+/** How far each half of the open book is tilted up from flat, in degrees: open at 180 - 2 * 22.5 = 135. */
+const HALF_TILT = 22.5;
+/** So a leaf turns from lying on one half to lying on the other. */
+const SWEEP = 180 - 2 * HALF_TILT;
+/**
+ * How the book is held, in degrees: tipped back (`pitch`, the pages looking
+ * up) and turned (`yaw`, negative: the pages facing off to the left), as it
+ * gathers and as it is read. Between the two it turns once round, clockwise.
+ */
+const POSE = {
+  gather: { pitch: 20, yaw: -12 },
+  read: { pitch: 15, yaw: -20 },
+} as const;
+
 
 /* ------------------------------- the flying things ------------------------------- */
 
@@ -147,7 +204,7 @@ const SPARKS_NARROW = sparksFor(12);
  * book at its closest, and smaller still if that is what it takes to sit in
  * the room left under the heading (measured, so no screen has them overlap).
  */
-const FAR_SCALE = { wide: 0.56, narrow: 0.72, least: 0.36 } as const;
+const FAR_SCALE = { wide: 0.56, narrow: 0.8, least: 0.36 } as const;
 /** How much smaller, and how far up, the book eases as it closes for good. */
 const PULL = { scale: 0.34, up: 0.03 } as const;
 /** How quickly the shown story catches up with the scroll: a time constant, in ms. Touch scrolling is smooth already. */
@@ -191,17 +248,19 @@ type Metrics = {
 };
 
 export function ScrollBook() {
-  const single = useNarrowScreen();
-  const spreads = single ? NARROW : WIDE;
+  const narrow = useNarrowScreen();
+  // Always two pages to a spread (see `SPREADS`).
+  const single = false;
+  const spreads = SPREADS;
   const count = spreads.length;
-  const plan = useMemo(() => timelineFor(count, single), [count, single]);
-  const flyers = useMemo(() => FLYERS.filter((flyer) => !single || flyer.phone), [single]);
-  const sparks = single ? SPARKS_NARROW : SPARKS_WIDE;
-  const screens = plan.beats * (single ? BEAT_SCREENS.narrow : BEAT_SCREENS.wide) - LEAD_SCREENS + 1;
+  const plan = useMemo(() => timelineFor(count, narrow), [count, narrow]);
+  const flyers = useMemo(() => FLYERS.filter((flyer) => !narrow || flyer.phone), [narrow]);
+  const sparks = narrow ? SPARKS_NARROW : SPARKS_WIDE;
+  const screens = plan.beats * (narrow ? BEAT_SCREENS.narrow : BEAT_SCREENS.wide) - LEAD_SCREENS + 1;
 
   /* The book, as `PeekBook` draws it, but moved only by the scroll. */
-  const [engine] = useState(() => new TurnEngine(1, count, false));
-  const [view, setView] = useState<View>(() => viewAt(1, count));
+  const [engine] = useState(() => new TurnEngine(0, count, false));
+  const [view, setView] = useState<View>(() => viewAt(0, count));
   const ahead = useDeferredValue(view);
   const placed = useMemo(() => {
     const needed = stageOf(spreads, view, single, false);
@@ -230,7 +289,10 @@ export function ScrollBook() {
       motion: true,
       invite: false,
       closed: false,
-      restTilt: 9,
+      // Held and posed by this book (`POSE`), not tilted by the engine.
+      restTilt: 0,
+      shutTilt: false,
+      sweep: SWEEP,
       onTurn: () => {},
       onOpen: () => {},
       onView: setView,
@@ -239,14 +301,8 @@ export function ScrollBook() {
     });
   }, [engine, spreads, single]);
 
-  // The phone turned (a page at a time, or a spread): the book is a different shape.
-  const [drawnFor, setDrawnFor] = useState(spreads);
-  if (drawnFor !== spreads) {
-    setDrawnFor(spreads);
-    setView(viewAt(1, spreads.length));
-  }
   useLayoutEffect(() => {
-    engine.reset(1);
+    engine.reset(0);
   }, [engine, spreads]);
   useLayoutEffect(() => {
     engine.drawn(view, placed);
@@ -257,6 +313,7 @@ export function ScrollBook() {
   const sectionRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<HTMLDivElement>(null);
+  const poseRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
   const haloRef = useRef<HTMLDivElement>(null);
   const raysRef = useRef<HTMLDivElement>(null);
@@ -277,7 +334,6 @@ export function ScrollBook() {
   /** Close enough to start drawing the flying things and sparkles. */
   const [near, setNear] = useState(false);
 
-  const notes = useMemo(() => spreads.map((spread) => notedLeaf(spread, single)), [spreads, single]);
 
   /* The frame loop. */
   useEffect(() => {
@@ -305,7 +361,7 @@ export function ScrollBook() {
       const headingBottom = heading ? heading.offsetTop + heading.offsetHeight : 0;
       const gap = stageH * 0.035 + 8;
       const room = Math.max(1, stageH - headingBottom - gap - stageH * 0.07);
-      const farScale = Math.max(FAR_SCALE.least, Math.min(single ? FAR_SCALE.narrow : FAR_SCALE.wide, room / (bookH * 1.08)));
+      const farScale = Math.max(FAR_SCALE.least, Math.min(narrow ? FAR_SCALE.narrow : FAR_SCALE.wide, room / (bookH * 1.08)));
       const farDown = headingBottom + gap + room / 2 - (camera.offsetTop + bookH / 2);
       metrics.current = {
         farScale,
@@ -336,6 +392,16 @@ export function ScrollBook() {
       const scale = (m.farScale + (1 - m.farScale) * near) * (1 - PULL.scale * pull);
       const down = m.farDown * (1 - near) - PULL.up * pull * m.stageH;
       put(camera, "transform", `translate3d(0,${down.toFixed(2)}px,0) scale(${scale.toFixed(4)})`);
+
+      // How it is held: from its gathering pose into its reading pose, turning once round clockwise on the way.
+      const spin = valueAt(plan.spin, at);
+      const pitch = POSE.gather.pitch + (POSE.read.pitch - POSE.gather.pitch) * spin;
+      const yaw = POSE.gather.yaw + (POSE.read.yaw - POSE.gather.yaw) * spin;
+      put(
+        poseRef.current,
+        "transform",
+        `rotateZ(${(360 * spin).toFixed(2)}deg) rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`,
+      );
 
       // The light.
       const glow = valueAt(plan.glow, at);
@@ -399,8 +465,9 @@ export function ScrollBook() {
         const t = flightAt(at, plan.gather, start, AIR);
         const ax = flyer.from[0] * m.stageW;
         const ay = flyer.from[1] * m.stageH;
-        const bx = m.bookX + flyer.to[0] * m.bookW * m.farScale;
-        const by = m.bookY + m.farDown + flyer.to[1] * m.bookH * m.farScale;
+        // The pages are turned away a little (`POSE`), so they land a little in from the edges.
+        const bx = m.bookX + flyer.to[0] * 0.82 * m.bookW * m.farScale;
+        const by = m.bookY + m.farDown + flyer.to[1] * 0.85 * m.bookH * m.farScale;
         // The arc's control point: above the middle of the way, so it rises and drops in.
         const cx = (ax + bx) / 2 + (bx - ax) * 0.1;
         const cy = Math.min(ay, by) - flyer.lift * m.stageH;
@@ -532,7 +599,7 @@ export function ScrollBook() {
       if (frame) cancelAnimationFrame(frame);
     };
     // `near`: the flying things and sparkles were just drawn; start again so they are put in place at once.
-  }, [engine, plan, single, flyers, near]);
+  }, [engine, plan, narrow, flyers, near]);
 
   /** The buttons: scroll to the rest on the spread before or after the one showing. */
   const go = (delta: 1 | -1): void => {
@@ -552,7 +619,7 @@ export function ScrollBook() {
     <section
       ref={sectionRef}
       aria-labelledby="peek-heading"
-      className={`${css.section} ${single ? css.single : ""}`}
+      className={`${css.section} ${narrow ? css.single : ""}`}
       style={{ "--screens": screens.toFixed(3) } as CSSProperties}
     >
       <div ref={stageRef} className={css.stage}>
@@ -568,7 +635,7 @@ export function ScrollBook() {
         </div>
 
         <div className={css.column}>
-          <div ref={cameraRef} className={`${css.camera} ${single ? css.cameraSingle : ""} ${css.moving}`}>
+          <div ref={cameraRef} className={`${css.camera} ${narrow ? css.cameraNarrow : ""} ${css.moving}`}>
             <div ref={haloRef} aria-hidden className={`${css.halo} ${css.moving}`} style={{ opacity: 0, visibility: "hidden" }} />
             <div
               role="group"
@@ -576,31 +643,57 @@ export function ScrollBook() {
               aria-label="Biscuit’s book. Scroll to turn its pages, or use the buttons under it."
               className="absolute inset-0 select-none"
             >
-              <BookStage motion single={single} className="h-full w-full" attachGround={attachGround}>
-                <div ref={attachBook} className="absolute inset-0 [transform-style:preserve-3d]">
-                  {/* The book lying open, flat; only the leaf in the air is 3D. */}
-                  <BookBase>
-                    {single ? null : <PageBlock side="left" single={single} attach={attachEdgeLeft} />}
-                    <PageBlock side="right" single={single} attach={attachEdgeRight} />
-                    {placed.map((entry) => (
-                      <Side key={entry.leaf.key} placed={entry} still={view.kind === "idle"} register={register} single={single} />
-                    ))}
-                  </BookBase>
-                  {curls.map((curl) => (
-                    <CurlLeaf
-                      key={`curl-${curl.a}`}
-                      a={curl.a}
-                      widths={widths}
-                      single={single}
-                      shown={curl.shown}
-                      board={isBoard(curl.front) ? "front" : isBoard(curl.back) ? "back" : null}
-                      front={curl.front ? <SideArt leafKey={curl.front.key} single={single} /> : null}
-                      back={curl.back ? <SideArt leafKey={curl.back.key} single={single} /> : <PaperBack />}
-                      register={engine.registerCurl}
-                    />
-                  ))}
+              <PlainCover.Provider value>
+              <BookStage
+                motion
+                single={false}
+                perspective={narrow ? "1300px" : "2400px"}
+                className="h-full w-full"
+                attachGround={attachGround}
+              >
+                <div ref={poseRef} className={`absolute inset-0 [transform-style:preserve-3d] ${css.moving}`}>
+                  <div ref={attachBook} className="absolute inset-0 [transform-style:preserve-3d]">
+                    {/* Each half one flat plane, tilted up from the spine; the two meet only along it. */}
+                    <div className={`${css.half} ${css.halfLeft}`} style={{ transform: `rotateY(${HALF_TILT}deg)` }}>
+                      <div className={css.halfInner}>
+                      <PageBlock side="left" single={single} attach={attachEdgeLeft} />
+                      {placed
+                        .filter((entry) => entry.half === "left")
+                        .map((entry) => (
+                          <Side key={entry.leaf.key} placed={entry} still={view.kind === "idle"} register={register} single={single} />
+                        ))}
+                      </div>
+                    </div>
+                    <div className={`${css.half} ${css.halfRight}`} style={{ transform: `rotateY(${-HALF_TILT}deg)` }}>
+                      <div className={css.halfInner}>
+                      <PageBlock side="right" single={single} attach={attachEdgeRight} />
+                      {placed
+                        .filter((entry) => entry.half !== "left")
+                        .map((entry) => (
+                          <Side key={entry.leaf.key} placed={entry} still={view.kind === "idle"} register={register} single={single} />
+                        ))}
+                      </div>
+                    </div>
+                    {/* The leaf in the air, hinged in the right half's tilt and turning to the left's. */}
+                    <div className={css.leaves} style={{ transform: `rotateY(${-HALF_TILT}deg)` }}>
+                      {curls.map((curl) => (
+                        <CurlLeaf
+                          key={`curl-${curl.a}`}
+                          a={curl.a}
+                          widths={widths}
+                          single={single}
+                          shown={curl.shown}
+                          board={isBoard(curl.front) ? "front" : isBoard(curl.back) ? "back" : null}
+                          front={curl.front ? <SideArt leafKey={curl.front.key} single={single} /> : null}
+                          back={curl.back ? <SideArt leafKey={curl.back.key} single={single} /> : <PaperBack />}
+                          register={engine.registerCurl}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </BookStage>
+              </PlainCover.Provider>
             </div>
             <div ref={washRef} aria-hidden className={`${css.wash} ${css.fading}`} style={{ opacity: 0, visibility: "hidden" }} />
             <div ref={raysRef} aria-hidden className={`${css.rays} ${css.moving}`} style={{ opacity: 0, visibility: "hidden" }} />
@@ -620,21 +713,21 @@ export function ScrollBook() {
 
           <div ref={underRef} className={`${css.under} ${css.moving}`} style={{ opacity: 0 }}>
             <div aria-hidden className={`${css.notes} ott-hand text-[1.3rem] leading-tight text-rose sm:text-[1.6rem]`}>
-              {notes.map((key, s) => (
+              {SPREAD_NOTES.map((note, s) => (
                 <p
-                  key={`${key}-${s}`}
+                  key={spreads[s]!.key}
                   ref={(node) => {
                     noteRefs.current[s] = node;
                   }}
                   className={`${css.note} ${css.moving}`}
                 >
                   <Orn name="forget-me-not" className="size-5 shrink-0" />
-                  {NOTES[key] ?? ""}
+                  {note}
                 </p>
               ))}
             </div>
             <div className="mt-3 flex w-full max-w-xs items-center justify-between gap-3">
-              <button type="button" onClick={() => go(-1)} aria-label={`Previous ${single ? "page" : "spread"}`} className="ott-btn-soft size-11 shrink-0 p-0">
+              <button type="button" onClick={() => go(-1)} aria-label="Previous spread" className="ott-btn-soft size-11 shrink-0 p-0">
                 <ChevronLeft aria-hidden className="size-5" />
               </button>
               <span aria-hidden className="flex items-center gap-2">
@@ -648,7 +741,7 @@ export function ScrollBook() {
                   />
                 ))}
               </span>
-              <button type="button" onClick={() => go(1)} aria-label={`Next ${single ? "page" : "spread"}`} className="ott-btn-soft size-11 shrink-0 p-0">
+              <button type="button" onClick={() => go(1)} aria-label="Next spread" className="ott-btn-soft size-11 shrink-0 p-0">
                 <ChevronRight aria-hidden className="size-5" />
               </button>
             </div>
