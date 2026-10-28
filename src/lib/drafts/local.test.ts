@@ -393,6 +393,23 @@ describe("pickBookRecord", () => {
   });
 });
 
+describe("localBookEmail", () => {
+  it("names the address a book is filed under, from its id alone", async () => {
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    const state = book(tab, { petName: "Rex", email: "owner@example.com", photoIds: ["a1"] });
+    await tab.local.persistLocalDraft(state);
+    const id = tab.local.getLocalDraftId()!;
+
+    const again = await openTab();
+    expect(await again.local.localBookEmail(id)).toBe("owner@example.com");
+    expect(await again.local.localBookEmail("not-on-this-device")).toBeUndefined();
+    // And opened under that address, the book asked for is the one found.
+    expect((await again.local.restoreLocalDraft("owner@example.com", id))?.meta.petName).toBe("Rex");
+    expect(await again.local.restoreLocalDraft(null, id)).toBeNull();
+  });
+});
+
 describe("the owner's page edits", () => {
   it("are saved with the book and come back exactly, through the browser's store and through JSON", async () => {
     const tab = await openTab();

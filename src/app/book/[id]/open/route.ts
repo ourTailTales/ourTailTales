@@ -32,10 +32,14 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/book/[id]/op
     const book = data as { local_draft_id: string | null; preview_pdf_path: string | null } | null;
     if (!book?.local_draft_id) return NextResponse.redirect(savedCopy);
 
-    // Saved before library copies existed: no draft to ask, and such books
-    // were made under the account's own address.
+    // The address the draft was made for. A draft with none on record (and a
+    // book saved before library copies existed, which has no draft to ask)
+    // was made under the account's own address: the editor fills that in for
+    // a signed-in owner. Without an address the editor looks for a book made
+    // anonymously, finds nothing, and opens an empty start page.
     const library = book.preview_pdf_path ? parseLibraryPdfPath(book.preview_pdf_path) : null;
-    const email = library ? await draftLeadEmail(library.draftId) : (user.email ?? null);
+    const leadEmail = library ? await draftLeadEmail(library.draftId) : null;
+    const email = leadEmail ?? user.email ?? null;
 
     const editor = new URL("/create", request.url);
     if (email) editor.searchParams.set("email", email);

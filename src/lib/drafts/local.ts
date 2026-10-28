@@ -913,6 +913,34 @@ export async function findOtherLocalBook(
 }
 
 /**
+ * The address a book on this device is filed under, found by its id alone.
+ *
+ * For a book opened from the account's library, whose link may carry an
+ * address the book was not saved under (it was changed along the way, or the
+ * server never recorded one). `undefined` when this device does not hold the
+ * book at all; `null` when it was made without an address.
+ */
+export async function localBookEmail(localDraftId: string): Promise<string | null | undefined> {
+  if (typeof indexedDB === "undefined") return undefined;
+  return serialize(() =>
+    withDatabase(async (database) => {
+      const records = (await requestPromise(
+        database.transaction(STORE, "readonly").objectStore(STORE).getAll(),
+      )) as StoredDraft[];
+      const found = records.find(
+        (record) =>
+          record.version === VERSION &&
+          record.key !== LEGACY_ACTIVE_KEY &&
+          record.localDraftId === localDraftId,
+      );
+      if (!found) return undefined;
+      const emailKey = emailKeyOfRecord(found);
+      return emailKey === ANONYMOUS_KEY ? null : emailOfAddressKey(emailKey);
+    }),
+  );
+}
+
+/**
  * One-time upgrade: before drafts were split per email, everyone shared the
  * single `LEGACY_ACTIVE_KEY` record. Move it into its rightful bucket (the
  * email it was saved under, or the anonymous one) so nobody's in-progress
