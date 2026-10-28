@@ -31,6 +31,7 @@ import {
   bookOwnership,
   findOtherLocalBook,
   getLocalDraftId,
+  localBookEmail,
   onBookOwnershipChange,
   persistLocalDraft,
   type OtherLocalBook,
@@ -362,7 +363,22 @@ export function Funnel({
     if (embedded || viewParam !== "book" || !bookParam) return;
     const state = useOurTailTalesStore.getState();
     if (state.localDraftId !== bookParam || state.pages.length === 0) {
-      router.replace(`/book/${encodeURIComponent(bookParam)}?elsewhere=1`);
+      // Not found under the address in the link. If this device holds it
+      // under another one, it is opened under that; otherwise the saved
+      // copy's page says where it is. Full navigations both: a client-side
+      // one can be overtaken by the address being brought into line with the
+      // signed-in email (above), which left the visitor on an empty start
+      // page instead.
+      const asked = emailParam?.trim().toLowerCase() ?? null;
+      void localBookEmail(bookParam)
+        .catch(() => undefined)
+        .then((filedUnder) => {
+          if (filedUnder !== undefined && filedUnder !== asked) {
+            window.location.replace(pathFor(pathname, filedUnder, bookParam) + "&view=book");
+          } else {
+            window.location.replace(`/book/${encodeURIComponent(bookParam)}?elsewhere=1`);
+          }
+        });
       return;
     }
     state.revisitBook();
