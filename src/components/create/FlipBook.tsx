@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -19,7 +19,7 @@ import { BookBase, BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Bo
 import { CoverCanvas, PageCanvas } from "@/components/book-viewer/PageCanvas";
 import { curlStrips, TurnEngine, type SideParts, type TurnVia } from "@/components/create/turnEngine";
 import styles from "@/components/create/warm.module.css";
-import { editLabel, leafLocked, spreadLabel, type Leaf, type Spread } from "@/lib/book/spreads";
+import { leafLocked, spreadLabel, type Leaf, type Spread } from "@/lib/book/spreads";
 import { curlsOf, slotsOf, stageOf, viewAt, type Half, type Placed, type View } from "@/lib/book/turn";
 import type { BookMeta, Chapter } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
@@ -79,13 +79,13 @@ export function useNarrowScreen(): boolean {
  * thins on one side and thickens on the other as the book is read, and
  * turning onto the back cover sets off a little sparkle.
  *
- * Each printed side lying open carries a pencil that opens the editor on that
- * page (`onEdit`); a side in the air never does. The counter under the book is
- * announced as it changes, straight away, while the leaf is still turning.
+ * The counter under the book is announced as it changes, straight away, while
+ * the leaf is still turning. The way into the editor is under the book, not on
+ * its pages: nothing is drawn over the pages being shown off.
  *
  * Without an account the pages past the free preview are locked exactly as
  * the editor locks them (`leafLocked`): drawn blurred and without their
- * photographs, with no pencil, and the editor's wall (`wall`) laid over them
+ * photographs, and the editor's wall (`wall`) laid over them
  * once the book is lying still. A tap on the blurred page outside the wall
  * asks for the account too. The book still turns, and the bar under it still
  * orders, on a locked page.
@@ -99,7 +99,6 @@ export function FlipBook({
   single,
   reducedMotion,
   onTurn,
-  onEdit,
   unlocked,
   wall,
   onUnlock,
@@ -116,7 +115,6 @@ export function FlipBook({
   single: boolean;
   reducedMotion: boolean;
   onTurn: (delta: 1 | -1, via: TurnVia) => void;
-  onEdit: (leaf: Leaf) => void;
   /** Whether there is an account, and so no page is locked. */
   unlocked: boolean;
   /** The wall laid over a locked page (`LockedWall`), and the account it asks for. */
@@ -314,7 +312,6 @@ export function FlipBook({
                   placed={entry}
                   still={resting}
                   register={register}
-                  onEdit={onEdit}
                   unlocked={unlocked}
                   meta={meta}
                   chapters={chapters}
@@ -415,10 +412,6 @@ export function FlipBook({
           </button>
         ) : null}
       </div>
-      <p className={`mt-2 inline-flex items-center gap-1.5 text-sm text-(--ott-ink-soft) ${closed ? "invisible" : ""}`}>
-        <Pencil aria-hidden className="size-3.5" />
-        Tap the pencil on a page to change it
-      </p>
     </div>
   );
 }
@@ -453,7 +446,6 @@ function Side({
   placed,
   still,
   register,
-  onEdit,
   unlocked,
   meta,
   chapters,
@@ -464,7 +456,6 @@ function Side({
   /** The book is open and lying still, not shut and not mid-turn. */
   still: boolean;
   register: (key: string, part: keyof SideParts, node: HTMLElement | null) => void;
-  onEdit: (leaf: Leaf) => void;
   unlocked: boolean;
   meta: BookMeta;
   chapters: Chapter[];
@@ -478,7 +469,6 @@ function Side({
   // The leaf in the air is drawn bending (`CurlLeaf`); its flat sides wait under it, hidden.
   const shown = role === "static" || role === "under";
   const reading = role === "static" && still;
-  const editable = reading && !locked && leaf.kind !== "blank" && !(leaf.kind === "page" && leaf.page.kind === "imprint");
   // The spine is on the inside edge: the right of a left page, the left of a right one.
   const spineRight = half === "left";
   const corners = board
@@ -533,24 +523,6 @@ function Side({
           className={spineRight ? styles.castLeftPage : styles.castRightPage}
         />
       </div>
-      {editable ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            // A pencil, not a tap on that half of the book.
-            event.stopPropagation();
-            onEdit(leaf);
-          }}
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-          aria-label={editLabel(leaf)}
-          className={`absolute top-2 z-10 inline-flex size-10 items-center justify-center rounded-full bg-white/95 text-(--ott-rose-deep) shadow-[0_4px_12px_-4px_rgb(90_40_55/0.5)] ring-1 ring-(--ott-line) transition-colors hover:bg-(--ott-blush-wash) ${
-            half === "left" ? "left-2" : "right-2"
-          }`}
-        >
-          <Pencil aria-hidden className="size-4" />
-        </button>
-      ) : null}
     </div>
   );
 }

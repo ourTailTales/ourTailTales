@@ -48,6 +48,8 @@ export type FunnelEvent =
   // from one of them (and coming back to buy).
   | "reveal_flip"
   | "reveal_edit_opened"
+  | "reveal_order_opened"
+  | "library_book_opened"
   | "reveal_edit_returned"
   // The full buy sheet opened from the reveal: at the last spread, or asked for.
   | "reveal_options_opened"

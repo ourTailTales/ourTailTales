@@ -314,6 +314,7 @@ export function Funnel({
           captureLead(emailParam, "link");
         }
         setLoadedFor(emailKey);
+        openFromLibrary.current();
       });
     return () => {
       current = false;
@@ -339,6 +340,40 @@ export function Funnel({
       scroll: false,
     });
   }, [embedded, emailParam, bookParam, givenEmail, localReady, pathname, router]);
+
+  /**
+   * A book opened from the library (`?view=book`): shown as it was first
+   * revealed, with the editor and the order button under it, rather than
+   * dropped straight into the editor.
+   *
+   * The library lists every book the account has saved, from any device, but
+   * the photographs live only in the browser that made the book. When this
+   * one does not hold it, the restore above has found nothing (or another of
+   * its books), and the saved copy's own page is the way to read it here.
+   * The `view` is taken off the address either way, so a reload opens the
+   * editor as it always has.
+   */
+  //
+  // Run the moment the restore above finishes (and straight away when the
+  // book was already in memory), not from an effect watching `localReady`.
+  const viewParam = searchParams.get("view");
+  const openFromLibrary = useRef(() => {});
+  openFromLibrary.current = () => {
+    if (embedded || viewParam !== "book" || !bookParam) return;
+    const state = useOurTailTalesStore.getState();
+    if (state.localDraftId !== bookParam || state.pages.length === 0) {
+      router.replace(`/book/${encodeURIComponent(bookParam)}?elsewhere=1`);
+      return;
+    }
+    state.revisitBook();
+    track("library_book_opened", { pages: state.pages.length + 2 });
+    router.replace(pathFor(pathname, emailParam, bookParam), { scroll: false });
+  };
+  const viewAsked = viewParam === "book";
+  useEffect(() => {
+    // Already in memory, so the restore above did not run.
+    if (viewAsked && hydratedFor === emailKey) openFromLibrary.current();
+  }, [viewAsked, emailKey]);
 
   // Autosave: anything the customer types or picks — pet name, cover style,
   // chapter text, photo order, a custom cover upload — lands in
