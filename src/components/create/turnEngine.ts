@@ -86,6 +86,14 @@ export type EngineSetup = {
   onInvite: () => void;
   /** How far an open book leans back from the reader, in degrees: it floats rather than lies flat. */
   restTilt?: number;
+  /**
+   * How far a leaf turns over, spine to spine, in degrees: 180 for a book
+   * lying open flat (the default), less for one held open at an angle, whose
+   * halves its holder tilts up (the landing page's scroll book, at 135).
+   */
+  sweep?: number;
+  /** Whether a shut book is turned to show its fore-edge (the default); off when its holder poses it. */
+  shutTilt?: boolean;
 };
 
 /** A leaf easing from `start` to `goal` (positions in spreads). */
@@ -365,7 +373,7 @@ export class TurnEngine {
     // spread lies on the left, its fore-edge on the left: turned the other way.
     const frontShut = motion ? Math.max(0, 1 - at) : 0;
     const backShut = motion && !frontShut && count > 2 ? Math.max(0, at - (count - 2)) : 0;
-    const tilt = frontShut + backShut;
+    const tilt = this.setup.shutTilt === false ? 0 : frontShut + backShut;
     const yaw = backShut > 0 && !single ? 1 : -1;
     const rest = motion ? (this.setup.restTilt ?? 0) : 0;
     // Which way a leaf is going, for which edge leads its bend.
@@ -479,7 +487,7 @@ export class TurnEngine {
     const widths = curlStrips(single);
     for (const [at, curl] of this.curls) {
       const live = at === a;
-      const turn = single ? PAGE_MAX_TURN : 180;
+      const turn = single ? PAGE_MAX_TURN : (this.setup.sweep ?? 180);
       const angles = !live
         ? widths.map(() => 0)
         : curl.stiff

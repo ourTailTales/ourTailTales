@@ -6,14 +6,17 @@
  * Positions along the scroll are in "beats". The whole story is
  * `timeline.beats` long, and `ScrollBook` maps the scroll onto it.
  *
- * 1. Gather: the book lies open, small, under the heading. Photos and bits
- *    of scrapbook fly in on arcs and sink into its pages; golden light and
- *    sparkles pour out of it.
- * 2. Close: the cover swings shut on it, the light flaring as it closes.
- * 3. Push: the camera moves in, the book coming up and forward to fill the
- *    stage, and the cover swings open again.
+ * 1. Open: the book comes into view shut, a plain cloth board, small under
+ *    the heading, and its cover swings open in a burst of golden light.
+ * 2. Gather: photos and bits of scrapbook fly in on arcs and sink into its
+ *    pages while the light and sparkles pour out of it.
+ * 3. Spin: the book turns once round, clockwise, as the camera moves in and
+ *    it settles into the pose it is read in, opening on its first page.
  * 4. Read: a page per stretch of scroll, with a rest on each spread.
  * 5. End: the back cover closes, the camera eases back, and the stage lets go.
+ *
+ * The book's spreads (`book` values) are: 0 shut, 1 the title spread the
+ * things fly into, 2 the first page, on to the last spread, then the back.
  */
 
 /** A value at a beat. Between two keys the value eases from one to the other. */
@@ -21,15 +24,17 @@ export type Key = readonly [beat: number, value: number];
 
 export type Timeline = {
   beats: number;
-  /** The book's position (`TurnEngine` spreads: 0 shut, 1 open on the first spread, last the back cover). */
+  /** The book's position (`TurnEngine` spreads: 0 shut, 1 open on the title spread, last the back cover). */
   book: readonly Key[];
   /** How far the camera has come in: 0 far (gathering), 1 close (reading). */
   camera: readonly Key[];
   /** The camera easing back as the book closes for good: 0 not at all, 1 fully. */
   pullBack: readonly Key[];
+  /** How far through its turn round the book is (0 to 1), and from its gathering pose into its reading pose. */
+  spin: readonly Key[];
   /** The golden light pouring out of the open book. */
   glow: readonly Key[];
-  /** A flash as a cover closes on the light. */
+  /** A flash: as the cover first opens, and softer as the back closes. */
   flare: readonly Key[];
   /** The heading above the gathering book: 1 shown, 0 gone. */
   heading: readonly Key[];
@@ -37,55 +42,59 @@ export type Timeline = {
   reading: readonly Key[];
   /** Where the flying things are: from `gather[0]` to `gather[1]`. */
   gather: readonly [number, number];
-  /** The beat at the middle of each spread's rest, by spread: where the buttons scroll to. */
+  /** The beat at which each spread rests, by spread: where the buttons scroll to. */
   rests: readonly number[];
 };
 
-/** How long each part takes, in beats. A phone has a page per spread, so more turns, each shorter. */
+/** How long each part takes, in beats. A phone's are a little shorter. */
 const PACE = {
-  wide: { gather: 1.9, close: 0.65, push: 0.8, openAt: 0.6, open: 0.7, firstRest: 0.4, turn: 0.6, rest: 0.4, last: 0.65, tail: 0.5 },
-  narrow: { gather: 1.5, close: 0.55, push: 0.7, openAt: 0.55, open: 0.6, firstRest: 0.3, turn: 0.5, rest: 0.3, last: 0.55, tail: 0.4 },
+  wide: { open: 0.7, gather: 1.65, spin: 1.2, page: 0.7, firstRest: 0.4, turn: 0.6, rest: 0.4, last: 0.65, tail: 0.5 },
+  narrow: { open: 0.6, gather: 1.35, spin: 1.0, page: 0.6, firstRest: 0.3, turn: 0.5, rest: 0.3, last: 0.55, tail: 0.4 },
 } as const;
 
 /** The scroll each beat takes, as a share of the screen's height. */
-export const BEAT_SCREENS = { wide: 0.56, narrow: 0.46 } as const;
+export const BEAT_SCREENS = { wide: 0.56, narrow: 0.48 } as const;
 /**
  * How much of the story plays as the stage scrolls up into place, before it
- * pins, as a share of the screen's height: the flying starts as it comes into view.
+ * pins, as a share of the screen's height: the cover opens as it comes into view.
  */
 export const LEAD_SCREENS = 0.6;
 
 /**
- * The story for a book of `count` spreads (positions 0 to `count - 1`), on a
- * phone (`single`, one page at a time) or wider.
+ * The story for a book of `count` spreads (positions 0 to `count - 1`: the
+ * front cover, the title spread, the pages, the back cover), on a narrow
+ * screen or wider.
  */
-export function timelineFor(count: number, single: boolean): Timeline {
-  const pace = single ? PACE.narrow : PACE.wide;
-  const last = Math.max(count - 1, 1);
-  // The last turn (onto the back cover) is the close; the ones before it are reading.
-  const readTurns = Math.max(last - 2, 0);
+export function timelineFor(count: number, narrow: boolean): Timeline {
+  const pace = narrow ? PACE.narrow : PACE.wide;
+  const last = Math.max(count - 1, 3);
 
-  const closeAt = pace.gather;
-  const shutAt = closeAt + pace.close;
-  const pushAt = shutAt - 0.1;
-  const pushedAt = pushAt + pace.push;
-  const openAt = pushAt + pace.openAt;
+  // Shut until the stage is nearly in place (the lead is about a beat), then it opens.
+  const openAt = 0.7;
   const openedAt = openAt + pace.open;
+  const gatherAt = openedAt - 0.05;
+  const gatheredAt = gatherAt + pace.gather;
+  const spinAt = gatheredAt - 0.05;
+  const spunAt = spinAt + pace.spin;
+  // The first page opens as the turn round settles.
+  const pageAt = spunAt - pace.page * 0.85;
+  const pagedAt = pageAt + pace.page;
 
   const book: Key[] = [
-    [0, 1],
-    [closeAt, 1],
-    [shutAt, 0],
+    [0, 0],
     [openAt, 0],
     [openedAt, 1],
+    [pageAt, 1],
+    [pagedAt, 2],
   ];
-  const rests: number[] = [shutAt + (openAt - shutAt) / 2];
-  let at = openedAt;
+  const rests: number[] = [0, gatherAt + pace.gather * 0.5];
+  let at = pagedAt;
   rests.push(at + pace.firstRest / 2);
   at += pace.firstRest;
-  for (let i = 0; i < readTurns; i += 1) {
+  // Every turn after the first page, up to the last spread, is reading; the one after it is the close.
+  for (let s = 2; s < last - 1; s += 1) {
+    book.push([at, s], [at + pace.turn, s + 1]);
     at += pace.turn;
-    book.push([at - pace.turn, 1 + i], [at, 2 + i]);
     rests.push(at + pace.rest / 2);
     at += pace.rest;
   }
@@ -101,26 +110,33 @@ export function timelineFor(count: number, single: boolean): Timeline {
     book,
     camera: [
       [0, 0],
-      [pushAt, 0],
-      [pushedAt, 1],
+      [spinAt, 0],
+      [spunAt - 0.05, 1],
     ],
     pullBack: [
       [0, 0],
       [endAt, 0],
       [closedAt + pace.tail * 0.3, 1],
     ],
+    spin: [
+      [0, 0],
+      [spinAt, 0],
+      [spunAt, 1],
+    ],
     glow: [
       [0, 0],
-      [pace.gather * 0.18, 0.35],
-      [pace.gather * 0.85, 1],
-      [closeAt + pace.close * 0.55, 0.9],
-      [shutAt + 0.15, 0],
+      [openAt + pace.open * 0.3, 0],
+      [openedAt, 0.75],
+      [gatherAt + pace.gather * 0.4, 1],
+      [spinAt, 0.85],
+      // Out early in the turn round: the light is for the gathering.
+      [spinAt + pace.spin * 0.4, 0],
     ],
     flare: [
       [0, 0],
-      [shutAt - pace.close * 0.25, 0],
-      [shutAt - 0.02, 1],
-      [shutAt + 0.3, 0],
+      [openAt + pace.open * 0.2, 0],
+      [openAt + pace.open * 0.6, 0.8],
+      [openedAt + 0.3, 0],
       // A softer one as the back cover lands.
       [closedAt - pace.last * 0.25, 0],
       [closedAt - 0.02, 0.45],
@@ -128,15 +144,15 @@ export function timelineFor(count: number, single: boolean): Timeline {
     ],
     heading: [
       [0, 1],
-      [closeAt + pace.close * 0.4, 1],
-      [pushAt + pace.push * 0.45, 0],
+      [spinAt + 0.05, 1],
+      [spinAt + pace.spin * 0.45, 0],
     ],
     reading: [
       [0, 0],
-      [pushAt + pace.push * 0.5, 0],
-      [openAt + pace.open * 0.4, 1],
+      [pageAt, 0],
+      [pagedAt, 1],
     ],
-    gather: [0, pace.gather * 0.92],
+    gather: [gatherAt, gatheredAt - pace.gather * 0.06],
     rests,
   };
 }

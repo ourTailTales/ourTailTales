@@ -57,9 +57,47 @@
   aspect-ratio: 2 / 1;
   transform-origin: 50% 50%;
 }
-.cameraSingle {
-  width: min(27rem, 86vw, 100svh - 19.5rem);
-  aspect-ratio: 1;
+/* A phone: still a spread, nearly as wide as the screen (its near edge, turned toward us, looks wider). */
+.cameraNarrow {
+  width: min(92vw, (100svh - 18rem) * 2);
+}
+
+/*
+ * One half of the open book: one flat plane, tilted about the spine. Each
+ * covers only its own half of the book, never the other's: two planes laid
+ * over each other, even where one is only empty, are sorted against each
+ * other as wholes, and one can hide the other entirely.
+ */
+.half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  transform-style: flat;
+}
+.halfLeft {
+  left: 0;
+  transform-origin: 100% 50%;
+}
+.halfRight {
+  left: 50%;
+  transform-origin: 0 50%;
+}
+/* What lies on a half, placed as on the whole book (`Side`, `PageBlock`): the half is a window onto it. */
+.halfInner {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 200%;
+}
+.halfRight > .halfInner {
+  left: -100%;
+}
+/* The leaves in the air: 3D, hinged in the right half's tilt. */
+.leaves {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
 }
 
 /* Golden light round the book, behind it. */

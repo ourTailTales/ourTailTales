@@ -47,9 +47,12 @@ export function BookStage({
   attachGround,
   children,
   under,
+  perspective,
 }: {
   motion: boolean;
   single: boolean;
+  /** The perspective, if not the usual one for a page or a spread. */
+  perspective?: string;
   className?: string;
   style?: CSSProperties;
   attachGround: (node: HTMLElement | null) => void;
@@ -106,7 +109,7 @@ export function BookStage({
   }, [motion]);
 
   return (
-    <div className={`relative ${styles.stage} ${className}`} style={{ ...style, perspective: motion ? (single ? "1600px" : "2600px") : undefined }}>
+    <div className={`relative ${styles.stage} ${className}`} style={{ ...style, perspective: motion ? (perspective ?? (single ? "1600px" : "2600px")) : undefined }}>
       {/* The book's shadow below it, breathing as it floats. */}
       <div aria-hidden className="pointer-events-none absolute inset-x-[6%] top-[100%] h-[16%] -translate-y-[35%]">
         <div ref={attachGround} className="h-full w-full">

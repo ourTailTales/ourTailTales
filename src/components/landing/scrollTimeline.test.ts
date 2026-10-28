@@ -28,55 +28,52 @@ describe("valueAt", () => {
 });
 
 describe("timelineFor", () => {
-  for (const [count, single] of [
-    [5, false],
-    [7, true],
-  ] as const) {
-    const plan = timelineFor(count, single);
-    const label = single ? "a phone's seven pages" : "a laptop's five spreads";
+  for (const narrow of [false, true]) {
+    const count = 6;
+    const plan = timelineFor(count, narrow);
+    const label = narrow ? "on a phone" : "on a laptop";
 
-    it(`starts ${label} open, shuts it, opens it, and ends on the back cover`, () => {
-      expect(valueAt(plan.book, 0)).toBe(1);
-      const shut = plan.book.find(([, x]) => x === 0);
-      expect(shut).toBeDefined();
+    it(`starts the book shut and ends it on the back cover, ${label}`, () => {
+      expect(valueAt(plan.book, 0)).toBe(0);
       expect(valueAt(plan.book, plan.beats)).toBe(count - 1);
     });
 
-    it(`only ever moves ${label} forward after it reopens`, () => {
-      const reopened = plan.book.findIndex(([, x], i) => i > 2 && x === 1);
+    it(`only ever moves the book forward, ${label}`, () => {
       let before = -Infinity;
-      for (let beat = plan.book[reopened]![0]; beat <= plan.beats; beat += 0.01) {
+      for (let beat = 0; beat <= plan.beats; beat += 0.01) {
         const x = valueAt(plan.book, beat);
         expect(x).toBeGreaterThanOrEqual(before - 1e-9);
         before = x;
       }
     });
 
-    it(`rests ${label} on every spread, whole, for the buttons to scroll to`, () => {
+    it(`rests on every spread, whole, for the buttons to scroll to, ${label}`, () => {
       expect(plan.rests).toHaveLength(count);
       plan.rests.forEach((beat, s) => {
         expect(valueAt(plan.book, beat)).toBe(s);
       });
     });
 
-    it(`puts out the light before ${label} is read`, () => {
-      const reading = plan.rests[1]!;
+    it(`gathers into the open title spread, then turns round before the first page, ${label}`, () => {
+      const [from, to] = plan.gather;
+      expect(valueAt(plan.book, from + 0.2)).toBeGreaterThan(0.9);
+      expect(valueAt(plan.book, to)).toBe(1);
+      expect(valueAt(plan.spin, to)).toBe(0);
+      expect(valueAt(plan.spin, plan.rests[2]!)).toBe(1);
+    });
+
+    it(`puts out the light before the pages are read, ${label}`, () => {
+      const reading = plan.rests[2]!;
       expect(valueAt(plan.glow, reading)).toBe(0);
       expect(valueAt(plan.flare, reading)).toBe(0);
       expect(valueAt(plan.heading, reading)).toBe(0);
       expect(valueAt(plan.reading, reading)).toBe(1);
-    });
-
-    it(`has everything for ${label} landed before the cover closes`, () => {
-      const closing = plan.book[1]![0];
-      expect(plan.gather[1]).toBeLessThanOrEqual(closing);
+      expect(valueAt(plan.camera, reading)).toBe(1);
     });
   }
 
-  it("is shorter on a phone, page for page", () => {
-    const wide = timelineFor(5, false);
-    const narrow = timelineFor(7, true);
-    expect(narrow.beats / 7).toBeLessThan(wide.beats / 5);
+  it("is shorter on a phone", () => {
+    expect(timelineFor(6, true).beats).toBeLessThan(timelineFor(6, false).beats);
   });
 });
 
