@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
+import { BoardFinish, BookStage, CurlLeaf, PageBlock, SQUARE } from "@/components/book3d/Book3D";
 import { useNarrowScreen } from "@/components/create/FlipBook";
 import { curlStrips, TurnEngine, type SideParts } from "@/components/create/turnEngine";
 import { Orn, type OrnName } from "@/components/landing/Orn";
@@ -106,14 +106,22 @@ const HALF_TILT = 22.5;
 /** So a leaf turns from lying on one half to lying on the other. */
 const SWEEP = 180 - 2 * HALF_TILT;
 /**
- * How the book is held, in degrees: tipped back (`pitch`, the pages looking
- * up) and turned (`yaw`, negative: the pages facing off to the left), as it
- * gathers and as it is read. Between the two it turns once round, clockwise.
+ * How the book is held, in degrees: tipped well back (`pitch`, like a book
+ * lying on a table seen from in front of it: the pages look up, the open
+ * halves read as a V, and a board swinging open stands up above the book)
+ * and turned (`yaw`, negative: the pages facing off to the left), as it
+ * gathers and as it is read. Shut, it stands nearly upright (`upright`) to
+ * turn once round its upright axis between the two.
  */
 const POSE = {
-  gather: { pitch: 20, yaw: -12 },
-  read: { pitch: 15, yaw: -20 },
+  gather: { pitch: 34, yaw: -12 },
+  read: { pitch: 34, yaw: -16 },
+  upright: { pitch: 7 },
 } as const;
+/** How thick the shut book is, as a share of a page's width. */
+const THICKNESS = 0.085;
+/** A swinging board's own thickness, in pixels: less than twice the gap between a leaf and the half it lies on. */
+const BOARD_RIM_PX = 3;
 
 
 /* ------------------------------- the flying things ------------------------------- */
@@ -273,7 +281,14 @@ export function ScrollBook() {
   const curls = useMemo(() => curlsOf(spreads, view, ahead, single), [spreads, view, ahead, single]);
   const widths = curlStrips(single);
 
-  const attachBook = useCallback((node: HTMLElement | null) => engine.attach("book", node), [engine]);
+  const bookRef = useRef<HTMLElement | null>(null);
+  const attachBook = useCallback(
+    (node: HTMLElement | null) => {
+      bookRef.current = node;
+      engine.attach("book", node);
+    },
+    [engine],
+  );
   const attachGround = useCallback((node: HTMLElement | null) => engine.attach("ground", node), [engine]);
   const attachEdgeLeft = useCallback((node: HTMLElement | null) => engine.attach("edgeLeft", node), [engine]);
   const attachEdgeRight = useCallback((node: HTMLElement | null) => engine.attach("edgeRight", node), [engine]);
@@ -314,6 +329,9 @@ export function ScrollBook() {
   const stageRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<HTMLDivElement>(null);
   const poseRef = useRef<HTMLDivElement>(null);
+  const solidRef = useRef<HTMLDivElement>(null);
+  const shadeLeftRef = useRef<HTMLDivElement>(null);
+  const shadeRightRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
   const haloRef = useRef<HTMLDivElement>(null);
   const raysRef = useRef<HTMLDivElement>(null);
@@ -363,6 +381,16 @@ export function ScrollBook() {
       const room = Math.max(1, stageH - headingBottom - gap - stageH * 0.07);
       const farScale = Math.max(FAR_SCALE.least, Math.min(narrow ? FAR_SCALE.narrow : FAR_SCALE.wide, room / (bookH * 1.08)));
       const farDown = headingBottom + gap + room / 2 - (camera.offsetTop + bookH / 2);
+      // The shut book's thickness, and the middle of it, which is what it turns round: it lies
+      // on the right half (slid to the middle of the stage), tilted up `HALF_TILT` from the spine.
+      const page = bookW / 2;
+      const thick = THICKNESS * page;
+      solidRef.current?.style.setProperty("--t", `${thick.toFixed(2)}px`);
+      const tilt = (HALF_TILT * Math.PI) / 180;
+      const along = (page * (1 + SQUARE)) / 2;
+      const middleX = bookW / 4 + along * Math.cos(tilt) + (thick / 2) * Math.sin(tilt);
+      const middleZ = along * Math.sin(tilt) - (thick / 2) * Math.cos(tilt);
+      if (poseRef.current) poseRef.current.style.transformOrigin = `${middleX.toFixed(1)}px 50% ${middleZ.toFixed(1)}px`;
       metrics.current = {
         farScale,
         farDown,
@@ -383,8 +411,18 @@ export function ScrollBook() {
     };
 
     const render = (at: number, m: Metrics): void => {
-      // The book.
-      engine.scrub(valueAt(plan.book, at));
+      // The book: shut, it is the solid (`ClosedBook`); open, the engine's.
+      const x = valueAt(plan.book, at);
+      engine.scrub(x);
+      const shut = x <= 0;
+      put(solidRef.current, "visibility", shut ? "visible" : "hidden");
+      put(bookRef.current, "visibility", shut ? "hidden" : "visible");
+      // Each half's shading only where something lies on it: not on the left until the front
+      // board lands there, not on the right once the back board has lifted off it.
+      const leftLies = x < 1 ? smooth(0.94, 1, x) : 1;
+      const rightLies = x <= count - 2 ? 1 : 1 - smooth(count - 2, count - 1.94, x);
+      put(shadeLeftRef.current, "opacity", leftLies.toFixed(3));
+      put(shadeRightRef.current, "opacity", rightLies.toFixed(3));
 
       // The camera.
       const near = valueAt(plan.camera, at);
@@ -393,15 +431,14 @@ export function ScrollBook() {
       const down = m.farDown * (1 - near) - PULL.up * pull * m.stageH;
       put(camera, "transform", `translate3d(0,${down.toFixed(2)}px,0) scale(${scale.toFixed(4)})`);
 
-      // How it is held: from its gathering pose into its reading pose, turning once round clockwise on the way.
+      // How it is held: from its gathering pose into its reading pose, standing up on the way to
+      // turn once round its upright axis, shut: front, spine, back, fore-edge, front.
       const spin = valueAt(plan.spin, at);
-      const pitch = POSE.gather.pitch + (POSE.read.pitch - POSE.gather.pitch) * spin;
-      const yaw = POSE.gather.yaw + (POSE.read.yaw - POSE.gather.yaw) * spin;
-      put(
-        poseRef.current,
-        "transform",
-        `rotateZ(${(360 * spin).toFixed(2)}deg) rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`,
-      );
+      const upright = valueAt(plan.upright, at);
+      const lying = POSE.gather.pitch + (POSE.read.pitch - POSE.gather.pitch) * spin;
+      const pitch = lying + (POSE.upright.pitch - lying) * upright;
+      const yaw = POSE.gather.yaw + (POSE.read.yaw - POSE.gather.yaw) * spin + 360 * spin;
+      put(poseRef.current, "transform", `rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`);
 
       // The light.
       const glow = valueAt(plan.glow, at);
@@ -433,7 +470,6 @@ export function ScrollBook() {
       const reading = valueAt(plan.reading, at);
       put(underRef.current, "opacity", reading.toFixed(3));
       put(underRef.current, "transform", `translate3d(0,${((1 - reading) * 14).toFixed(2)}px,0)`);
-      const x = valueAt(plan.book, at);
       noteRefs.current.forEach((node, s) => {
         const weight = clamp01(1 - Math.abs(x - s) * 2.4);
         put(node, "opacity", weight.toFixed(3));
@@ -453,7 +489,13 @@ export function ScrollBook() {
       const layer = flyLayerRef.current;
       const flying = at < plan.gather[1] + 0.3;
       put(layer, "visibility", flying ? "visible" : "hidden");
-      if (!flying) return;
+      if (!flying) {
+        // Each piece says `visible` for itself, which a hidden layer does not override: hide them all.
+        for (const list of [flyRefs.current, trailRefs.current, flashRefs.current]) {
+          for (const node of list) put(node, "visibility", "hidden");
+        }
+        return;
+      }
       const total = flyers.length;
       const span = plan.gather[1] - plan.gather[0];
       flyers.forEach((flyer, i) => {
@@ -599,7 +641,7 @@ export function ScrollBook() {
       if (frame) cancelAnimationFrame(frame);
     };
     // `near`: the flying things and sparkles were just drawn; start again so they are put in place at once.
-  }, [engine, plan, narrow, flyers, near]);
+  }, [engine, plan, narrow, flyers, near, count]);
 
   /** The buttons: scroll to the rest on the spread before or after the one showing. */
   const go = (delta: 1 | -1): void => {
@@ -647,11 +689,11 @@ export function ScrollBook() {
               <BookStage
                 motion
                 single={false}
-                perspective={narrow ? "1300px" : "2400px"}
+                perspective={narrow ? "820px" : "1500px"}
                 className="h-full w-full"
                 attachGround={attachGround}
               >
-                <div ref={poseRef} className={`absolute inset-0 [transform-style:preserve-3d] ${css.moving}`}>
+                <div ref={poseRef} className={`absolute inset-0 [transform-style:preserve-3d] ${css.posed}`}>
                   <div ref={attachBook} className="absolute inset-0 [transform-style:preserve-3d]">
                     {/* Each half one flat plane, tilted up from the spine; the two meet only along it. */}
                     <div className={`${css.half} ${css.halfLeft}`} style={{ transform: `rotateY(${HALF_TILT}deg)` }}>
@@ -662,6 +704,8 @@ export function ScrollBook() {
                         .map((entry) => (
                           <Side key={entry.leaf.key} placed={entry} still={view.kind === "idle"} register={register} single={single} />
                         ))}
+                      {/* Facing away from the light: in a little shadow, deepest in the gutter. */}
+                      <div ref={shadeLeftRef} aria-hidden className={css.shadeLeftHalf} style={{ opacity: 0 }} />
                       </div>
                     </div>
                     <div className={`${css.half} ${css.halfRight}`} style={{ transform: `rotateY(${-HALF_TILT}deg)` }}>
@@ -672,6 +716,8 @@ export function ScrollBook() {
                         .map((entry) => (
                           <Side key={entry.leaf.key} placed={entry} still={view.kind === "idle"} register={register} single={single} />
                         ))}
+                      {/* Facing the light, but still falling into the gutter. */}
+                      <div ref={shadeRightRef} aria-hidden className={css.shadeRightHalf} />
                       </div>
                     </div>
                     {/* The leaf in the air, hinged in the right half's tilt and turning to the left's. */}
@@ -687,10 +733,12 @@ export function ScrollBook() {
                           front={curl.front ? <SideArt leafKey={curl.front.key} single={single} /> : null}
                           back={curl.back ? <SideArt leafKey={curl.back.key} single={single} /> : <PaperBack />}
                           register={engine.registerCurl}
+                          rim={BOARD_RIM_PX}
                         />
                       ))}
                     </div>
                   </div>
+                  <ClosedBook ref={solidRef} />
                 </div>
               </BookStage>
               </PlainCover.Provider>
@@ -823,3 +871,34 @@ function FlyerLook({ look }: { look: Look }): ReactNode {
       );
   }
 }
+
+/**
+ * The book shut, as a solid: the front board, the back board, the spine and
+ * the three edges of the page block, each its own face at the surface of the
+ * box, meeting the others only at their edges and hidden from behind. It
+ * lies where the engine's shut book lies (on the right half, slid to the
+ * middle, tilted up from the spine) and is shown instead of it whenever the
+ * book is shut, so it can turn round and show every side. Its thickness is
+ * `--t`, set when the stage is measured.
+ */
+function ClosedBook({ ref }: { ref: React.Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} aria-hidden className={css.solid} style={{ visibility: "hidden" }}>
+      <div className={css.solidFrame} style={{ transform: `rotateY(${-HALF_TILT}deg)` }}>
+        <div className={`${css.solidFace} ${css.solidFront}`}>
+          <SideArt leafKey="cover" single={false} />
+          <BoardFinish spine="left" />
+        </div>
+        <div className={`${css.solidFace} ${css.solidBack}`}>
+          <SideArt leafKey="back-cover" single={false} />
+          <BoardFinish spine="left" />
+        </div>
+        <div className={`${css.solidFace} ${css.solidSpine}`} />
+        <div className={`${css.solidFace} ${css.solidFore}`} />
+        <div className={`${css.solidFace} ${css.solidTop}`} />
+        <div className={`${css.solidFace} ${css.solidBottom}`} />
+      </div>
+    </div>
+  );
+}
+

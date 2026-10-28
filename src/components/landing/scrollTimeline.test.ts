@@ -38,9 +38,19 @@ describe("timelineFor", () => {
       expect(valueAt(plan.book, plan.beats)).toBe(count - 1);
     });
 
-    it(`only ever moves the book forward, ${label}`, () => {
-      let before = -Infinity;
+    it(`opens, gathers, closes, turns round shut, then only ever moves forward, ${label}`, () => {
+      const [from, to] = plan.gather;
+      expect(valueAt(plan.book, from + 0.2)).toBeGreaterThan(0.9);
+      expect(valueAt(plan.book, to)).toBe(1);
+      expect(valueAt(plan.spin, to)).toBe(0);
+      // Shut the whole time it is turning round, until it settles.
       for (let beat = 0; beat <= plan.beats; beat += 0.01) {
+        const spin = valueAt(plan.spin, beat);
+        if (spin > 0.001 && spin < 0.85) expect(valueAt(plan.book, beat)).toBe(0);
+      }
+      const reopened = plan.book.findIndex(([, x], i) => i > 4 && x === 1);
+      let before = -Infinity;
+      for (let beat = plan.book[reopened]![0]; beat <= plan.beats; beat += 0.01) {
         const x = valueAt(plan.book, beat);
         expect(x).toBeGreaterThanOrEqual(before - 1e-9);
         before = x;
@@ -54,16 +64,10 @@ describe("timelineFor", () => {
       });
     });
 
-    it(`gathers into the open title spread, then turns round before the first page, ${label}`, () => {
-      const [from, to] = plan.gather;
-      expect(valueAt(plan.book, from + 0.2)).toBeGreaterThan(0.9);
-      expect(valueAt(plan.book, to)).toBe(1);
-      expect(valueAt(plan.spin, to)).toBe(0);
-      expect(valueAt(plan.spin, plan.rests[2]!)).toBe(1);
-    });
-
-    it(`puts out the light before the pages are read, ${label}`, () => {
-      const reading = plan.rests[2]!;
+    it(`has the book lying back, the light out and the camera in once it is read, ${label}`, () => {
+      const reading = plan.rests[1]!;
+      expect(valueAt(plan.spin, reading)).toBe(1);
+      expect(valueAt(plan.upright, reading)).toBe(0);
       expect(valueAt(plan.glow, reading)).toBe(0);
       expect(valueAt(plan.flare, reading)).toBe(0);
       expect(valueAt(plan.heading, reading)).toBe(0);

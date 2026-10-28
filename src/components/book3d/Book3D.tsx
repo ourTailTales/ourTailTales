@@ -264,6 +264,7 @@ export function CurlLeaf({
   front,
   back,
   register,
+  rim,
 }: {
   a: number;
   widths: readonly number[];
@@ -279,6 +280,12 @@ export function CurlLeaf({
   front: ReactNode;
   back: ReactNode;
   register: (a: number, parts: CurlParts | null) => void;
+  /**
+   * A board's thickness, in pixels, drawn as the cloth edge along its free
+   * side as it swings (off unless asked for). Centred on the board, so it
+   * stays clear of the pages it lies a few pixels in front of at either end.
+   */
+  rim?: number;
 }) {
   const root = useRef<HTMLDivElement>(null);
   // The elements the engine writes to, gathered as they mount.
@@ -364,6 +371,9 @@ export function CurlLeaf({
           </div>
           <div ref={keep(nodes.backShades, i)} className={styles.shade} style={{ opacity: 0 }} />
         </div>
+        {last && stiff && rim ? (
+          <div className={styles.boardRim} style={{ width: rim, transform: `translateZ(${(rim / 2).toFixed(2)}px) rotateY(90deg)` }} />
+        ) : null}
         {strip(i + 1)}
       </div>
     );
