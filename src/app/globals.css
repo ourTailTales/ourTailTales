@@ -146,7 +146,12 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  /* Clipped, not hidden: with `html` not `visible` too, `hidden` would make
+     the body a scroll box of its own (one that never scrolls), and anything
+     `position: sticky` in the page (the landing book's pinned stage) would
+     stick to it instead of the window, which is to say never. */
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 ::selection {

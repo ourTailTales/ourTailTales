@@ -222,6 +222,27 @@ export class TurnEngine {
     this.drive();
   }
 
+  /**
+   * Puts the book straight at position `at`, for a book moved by something
+   * outside it (the landing page's scroll). No easing, nothing of its own
+   * follows: whoever calls this calls it every frame it wants the book to
+   * move. Only used there; `FlipBook` never calls it.
+   */
+  scrub(at: number): void {
+    if (!this.setup) return;
+    const count = this.setup.spreads.length;
+    const x = Math.min(Math.max(at, 0), Math.max(count - 1, 0));
+    this.stopFrame();
+    this.segment = null;
+    this.peek = null;
+    this.opening = false;
+    if (x === this.x && x === this.target) return;
+    this.x = x;
+    this.target = x;
+    this.restedAt = x;
+    this.paint(x);
+  }
+
   /** The corner of the next page lifts once, if nobody has touched the book. */
   invite(): void {
     const count = this.setup.spreads.length;
