@@ -585,3 +585,43 @@
 .posed {
   will-change: transform;
 }
+
+/* ----- The cover becoming the printed one (`ClosedBook`): a wipe, and the light that does it. ----- */
+
+/* The printed cover, uncovered from the spine to the fore-edge: the clip slides in, its content slides back, both on the compositor. */
+.revealClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.revealInner {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.revealInner > * {
+  position: absolute;
+  inset: 0;
+}
+/* The wave of golden light riding the edge of the wipe, hiding it. */
+.revealBand {
+  position: absolute;
+  top: -12%;
+  bottom: -12%;
+  left: 0;
+  width: 42%;
+  pointer-events: none;
+  will-change: transform, opacity;
+  background: linear-gradient(
+    to right,
+    rgb(246 178 64 / 0),
+    rgb(246 178 64 / 0.45) 24%,
+    rgb(255 210 110 / 0.9) 40%,
+    rgb(255 246 214 / 1) 50%,
+    rgb(255 206 100 / 0.85) 60%,
+    rgb(246 178 64 / 0.4) 76%,
+    rgb(246 178 64 / 0)
+  );
+  box-shadow: 0 0 40px 10px rgb(255 200 90 / 0.35);
+}
+
