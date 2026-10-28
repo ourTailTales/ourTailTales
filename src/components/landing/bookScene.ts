@@ -127,6 +127,8 @@ const LEAF_FACES: readonly (readonly [FaceName, FaceName])[] = [
 const EDGE_TILE = 0.012;
 /** How far off the page a keepsake lies once landed. */
 const ON_PAGE = 0.0025;
+/** How wide a page was drawn when the keepsakes were sized, in px: on a wide screen they keep that share of a page. */
+const WIDE_PAGE_PX = 440;
 
 /** WebGL2 is there to draw with (three.js needs it). */
 export function canDraw(): boolean {
@@ -635,13 +637,15 @@ export function createBookScene(
     // The keepsakes.
     scene.updateMatrixWorld();
     const camZ = camera.position.z;
+    // A keepsake's size: on a phone in screen pixels, on a wide screen a share of the page (however big the book is drawn).
+    const perPage = narrow ? unitPx : WIDE_PAGE_PX;
     flying.forEach((fly, i) => {
       const flight = f.flights[i];
       const ringOn = flight ? flight.ring : 0;
       fly.ring.visible = ringOn > 0.001;
       if (fly.ring.visible) {
         fly.ringMat.opacity = ringOn * 0.95;
-        const r = (150 / unitPx) * (narrow ? 0.66 : 1) * (flight?.grow ?? 1);
+        const r = (150 / perPage) * (narrow ? 0.66 : 1) * (flight?.grow ?? 1);
         fly.ring.scale.set(r, r, 1);
       }
       if (!flight || flight.t <= 0 || flight.t >= 1) {
@@ -680,7 +684,7 @@ export function createBookScene(
       const sink = smooth(0.55, 1, t);
       fly.mesh.quaternion.copy(qFree).slerp(qLand, sink);
       const grow = 1 + 0.1 * Math.sin(Math.PI * t);
-      fly.mesh.scale.set((fly.size[0] / unitPx) * grow, (fly.size[1] / unitPx) * grow, 1);
+      fly.mesh.scale.set((fly.size[0] / perPage) * grow, (fly.size[1] / perPage) * grow, 1);
       fly.mat.opacity = Math.min(1, t / 0.08) * (1 - smooth(0.8, 0.995, t));
       fly.mesh.visible = true;
     });

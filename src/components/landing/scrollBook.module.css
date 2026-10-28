@@ -49,11 +49,17 @@
   padding: 1.5rem 1rem 1rem;
 }
 
-/* The book's box at its closest: where the camera measures the shot from (the book itself is drawn in `.canvas`). */
+/*
+ * The book's box at its closest: where the camera measures the shot from (the
+ * book itself is drawn in `.canvas`). On a wide screen it fills most of it
+ * (open and turned toward us it reads a little wider than its box, and its
+ * near page rises a little above it), leaving room for the note and the
+ * buttons under it.
+ */
 .camera {
   position: relative;
   flex: none;
-  width: min(880px, 76vw, (100svh - 19rem) * 2);
+  width: min(1560px, 68vw, (100svh - 19rem) * 2);
   aspect-ratio: 2 / 1;
 }
 /* A phone: still a spread, nearly as wide as the screen (its near edge, turned toward us, looks wider). */
@@ -85,6 +91,46 @@
 }
 .lightFront {
   z-index: 2;
+}
+
+/*
+ * The scrapbook behind the book (`Backdrop`): two layers over the whole
+ * stage, behind everything else, each moved and faded as a whole. Faint, so
+ * it never competes with the pages: the far layer fainter still.
+ */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+.deco {
+  position: absolute;
+  display: block;
+  opacity: 0.4;
+}
+.backdropFar .deco {
+  opacity: 0.28;
+}
+/* The snaps a little faded, so the pages' own photos are the bright ones. */
+.deco img {
+  filter: saturate(0.7);
+}
+/* Faint and far off, a sticker needs no die-cut edge: one soft shadow, cheap to draw. */
+.deco .sticker {
+  filter: drop-shadow(0 4px 6px rgb(59 42 49 / 0.14));
+}
+/* A swatch of the endpapers' gingham, as if cut out and pasted in. */
+.gingham {
+  display: block;
+  border-radius: 4px;
+  background-color: #fbeee9;
+  background-image:
+    linear-gradient(90deg, rgb(232 160 168 / 0.3) 50%, transparent 50%),
+    linear-gradient(rgb(232 160 168 / 0.3) 50%, transparent 50%);
+  background-size: 22px 22px;
+  box-shadow: 0 8px 18px -10px rgb(59 42 49 / 0.35);
 }
 
 /* Golden light round the book, behind it. */

@@ -128,17 +128,18 @@ describe("the book open", () => {
   });
 
   it("bends each leaf between the halves, never through either of them", () => {
+    // The furthest any segment of any leaf strays past either half, over the whole story (one
+    // assertion, not one per segment: there are a great many).
+    let worst = 0;
     for (const lean of [1, -1, 0.3]) {
       for (const x of positions()) {
         const pose = bookPose(x, COUNT, lean);
         for (const leaf of pose.leaves) {
-          for (const a of leaf.angles) {
-            expect(a).toBeGreaterThanOrEqual(pose.right - 1e-9);
-            expect(a).toBeLessThanOrEqual(pose.left + 1e-9);
-          }
+          for (const a of leaf.angles) worst = Math.max(worst, pose.right - a, a - pose.left);
         }
       }
     }
+    expect(worst).toBeLessThanOrEqual(1e-9);
   });
 
   it("shows only the top leaf lying on each half, and the one in the air", () => {
