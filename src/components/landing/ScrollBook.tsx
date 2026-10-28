@@ -116,17 +116,13 @@ const SWEEP = 180 - 2 * HALF_TILT;
  */
 const POSE = {
   /** As the keepsakes fly in the camera moves: from low and to one side, round and up to look down into the pages. */
-  gather: { from: { pitch: 26, yaw: -30 }, to: { pitch: 50, yaw: 10 } },
+  gather: { from: { pitch: 15, yaw: -50, roll: -3 }, to: { pitch: 60, yaw: 35, roll: 2.5 } },
   read: { pitch: 34, yaw: -16 },
   /** Shut and standing, its cover square to the camera (the shut book lies on the right half, tilted `HALF_TILT`). */
   upright: { pitch: 6, yaw: 22.5 },
 } as const;
-/**
- * The camera's dolly as the keepsakes land: it starts this much further off
- * than the far shot and comes in to it, so at its closest it still fits under
- * the heading.
- */
-const DOLLY_FROM = 0.84;
+/** As it turns round, the camera rises to look down on it a little and comes round with it (degrees, at the middle of the turn). */
+const SPIN_CAMERA = { rise: 14, round: 16, roll: 2 } as const;
 /** A camera that is alive but never shakes: a slow drift, scrubbed by the scroll (degrees, pixels), gone by the time a page is read. */
 const DRIFT = { yaw: 2.2, pitch: 1.4, x: 10, y: 6 } as const;
 /** How thick the shut book is, as a share of a page's width. */
@@ -178,6 +174,30 @@ const FLYERS: readonly Flyer[] = [
   { look: { kind: "sticker", orn: "forget-me-not", size: 52 }, from: [0.8, -0.24], to: [0.06, 0.32], lift: 0.2, spin: [70, 0], tumble: 40, phone: false },
   { look: { kind: "sticker", orn: "bow", size: 92 }, from: [0.02, -0.82], to: [0.02, -0.38], lift: 0.04, spin: [-30, 0], tumble: 75, phone: true },
   { look: { kind: "sticker", orn: "sparkle", size: 56 }, from: [-0.48, 0.74], to: [-0.03, 0.06], lift: 0.18, spin: [120, 20], tumble: -45, phone: true },
+];
+
+/**
+ * Keepsakes passing close in front of the lens, not landing: big, a little
+ * out of focus, crossing the frame, for depth as the camera moves.
+ */
+type PassingFlyer = {
+  look: Look;
+  from: readonly [number, number];
+  to: readonly [number, number];
+  /** When it passes, as shares of the gather, and for how long. */
+  start: number;
+  length: number;
+  /** How much bigger than the ones landing, and how far its path bows up (share of the stage's height). */
+  size: number;
+  lift: number;
+  spin: readonly [number, number];
+  phone: boolean;
+};
+
+const PASSING: readonly PassingFlyer[] = [
+  { look: { kind: "photo", src: "/marketing/photos/puppy-flowers.webp", tape: "var(--color-blush)", pattern: "dots" }, from: [-0.8, 0.62], to: [0.9, -0.15], start: 0.12, length: 0.3, size: 2.3, lift: 0.12, spin: [-22, 14], phone: true },
+  { look: { kind: "sticker", orn: "peony", size: 84 }, from: [0.85, 0.5], to: [-0.9, 0.1], start: 0.4, length: 0.28, size: 2.7, lift: 0.08, spin: [40, -30], phone: false },
+  { look: { kind: "tape", color: "var(--color-sage)", pattern: "gingham" }, from: [-0.85, -0.4], to: [0.9, 0.4], start: 0.62, length: 0.3, size: 2.2, lift: -0.06, spin: [-35, 20], phone: true },
 ];
 
 /** When each flies, as shares of the gather: its start, staggered, and how long it is in the air. */
@@ -266,6 +286,8 @@ type Metrics = {
   /** The camera far off: the book's scale, and how far down it is moved (px) to sit under the heading. */
   farScale: number;
   farDown: number;
+  /** How far below the book's place the middle of the stage is (px): where it sits close up while the words under it are away. */
+  toMiddle: number;
 };
 
 export function ScrollBook() {
@@ -276,6 +298,7 @@ export function ScrollBook() {
   const count = spreads.length;
   const plan = useMemo(() => timelineFor(count, narrow), [count, narrow]);
   const flyers = useMemo(() => FLYERS.filter((flyer) => !narrow || flyer.phone), [narrow]);
+  const passing = useMemo(() => PASSING.filter((flyer) => !narrow || flyer.phone), [narrow]);
   const sparks = narrow ? SPARKS_NARROW : SPARKS_WIDE;
   const screens = plan.beats * (narrow ? BEAT_SCREENS.narrow : BEAT_SCREENS.wide) - LEAD_SCREENS + 1;
 
@@ -372,6 +395,7 @@ export function ScrollBook() {
   const flyRefs = useRef<(HTMLElement | null)[]>([]);
   const trailRefs = useRef<(HTMLElement | null)[]>([]);
   const flashRefs = useRef<(HTMLElement | null)[]>([]);
+  const passRefs = useRef<(HTMLElement | null)[]>([]);
   const flyLayerRef = useRef<HTMLDivElement>(null);
   const metrics = useRef<Metrics | null>(null);
   /** The beat the scroll is at, and the beat shown (catching up with it). */
@@ -420,6 +444,7 @@ export function ScrollBook() {
       const middleZ = along * Math.sin(tilt) - (thick / 2) * Math.cos(tilt);
       if (poseRef.current) poseRef.current.style.transformOrigin = `${middleX.toFixed(1)}px 50% ${middleZ.toFixed(1)}px`;
       metrics.current = {
+        toMiddle: stageH / 2 - (camera.offsetTop + bookH / 2),
         farScale,
         farDown,
         start: top - LEAD_SCREENS * stageH,
@@ -479,10 +504,11 @@ export function ScrollBook() {
       const pull = valueAt(plan.pullBack, at);
       const reading = valueAt(plan.reading, at);
       const alive = 1 - reading;
-      const far = m.farScale * (DOLLY_FROM + (1 - DOLLY_FROM) * move);
-      const scale = (far + (1 - far) * near) * (1 - PULL.scale * pull);
+      const zoom = valueAt(plan.zoom, at);
+      const scale = (m.farScale + (1 - m.farScale) * near) * zoom * (1 - PULL.scale * pull);
       const drift = (k: number, rate: number, phase: number): number => k * alive * Math.sin(at * rate + phase);
-      const down = m.farDown * (1 - near) - PULL.up * pull * m.stageH + drift(DRIFT.y, 1.3, 0.6);
+      // Close up with nothing under it yet (no note, no buttons), the book sits in the middle of the stage.
+      const down = m.farDown * (1 - near) + m.toMiddle * near * alive - PULL.up * pull * m.stageH + drift(DRIFT.y, 1.3, 0.6);
       put(
         camera,
         "transform",
@@ -499,9 +525,19 @@ export function ScrollBook() {
       const orbitYaw = POSE.gather.from.yaw + (POSE.gather.to.yaw - POSE.gather.from.yaw) * move;
       const lyingPitch = orbitPitch + (POSE.read.pitch - orbitPitch) * spin;
       const lyingYaw = orbitYaw + (POSE.read.yaw - orbitYaw) * spin;
-      const pitch = lyingPitch + (POSE.upright.pitch - lyingPitch) * upright + drift(DRIFT.pitch, 1.1, 1.9);
-      const yaw = lyingYaw + (POSE.upright.yaw - lyingYaw) * upright - 360 * spin + drift(DRIFT.yaw, 0.75, 0.3);
-      put(poseRef.current, "transform", `rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`);
+      // Turning round, the camera rises and comes round with it, and leans a touch.
+      const turning = Math.sin(Math.PI * spin);
+      const pitch =
+        lyingPitch + (POSE.upright.pitch - lyingPitch) * upright + SPIN_CAMERA.rise * turning + drift(DRIFT.pitch, 1.1, 1.9);
+      const yaw =
+        lyingYaw + (POSE.upright.yaw - lyingYaw) * upright - 360 * spin + SPIN_CAMERA.round * turning + drift(DRIFT.yaw, 0.75, 0.3);
+      const gatherRoll = POSE.gather.from.roll + (POSE.gather.to.roll - POSE.gather.from.roll) * move;
+      const roll = gatherRoll * (1 - spin) * (1 - upright) + SPIN_CAMERA.roll * Math.sin(2 * Math.PI * spin);
+      put(
+        poseRef.current,
+        "transform",
+        `rotateZ(${roll.toFixed(2)}deg) rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`,
+      );
 
       // The light.
       const glow = valueAt(plan.glow, at);
@@ -555,7 +591,7 @@ export function ScrollBook() {
       put(layer, "visibility", flying ? "visible" : "hidden");
       if (!flying) {
         // Each piece says `visible` for itself, which a hidden layer does not override: hide them all.
-        for (const list of [flyRefs.current, trailRefs.current, flashRefs.current]) {
+        for (const list of [flyRefs.current, trailRefs.current, flashRefs.current, passRefs.current]) {
           for (const node of list) put(node, "visibility", "hidden");
         }
         return;
@@ -631,6 +667,29 @@ export function ScrollBook() {
           }
         }
       });
+
+      // Keepsakes passing close to the lens: across the frame on a shallow bow, big and soft.
+      passing.forEach((flyer, i) => {
+        const node = passRefs.current[i];
+        if (!node) return;
+        const t = flightAt(at, plan.gather, flyer.start, flyer.length);
+        if (t <= 0 || t >= 1) {
+          put(node, "visibility", "hidden");
+          return;
+        }
+        const e = t * t * (3 - 2 * t);
+        const px = (flyer.from[0] + (flyer.to[0] - flyer.from[0]) * e) * m.stageW;
+        const py = (flyer.from[1] + (flyer.to[1] - flyer.from[1]) * e) * m.stageH - Math.sin(Math.PI * e) * flyer.lift * m.stageH;
+        const fade = smooth(0, 0.12, t) * (1 - smooth(0.85, 1, t));
+        const turn = flyer.spin[0] + (flyer.spin[1] - flyer.spin[0]) * e;
+        put(node, "visibility", "visible");
+        put(node, "opacity", (fade * 0.92).toFixed(3));
+        put(
+          node,
+          "transform",
+          `translate3d(${px.toFixed(1)}px,${py.toFixed(1)}px,0) translate(-50%,-50%) rotate(${turn.toFixed(2)}deg) scale(${flyer.size.toFixed(3)})`,
+        );
+      });
     };
 
     const tick = (now: number): void => {
@@ -705,7 +764,7 @@ export function ScrollBook() {
       if (frame) cancelAnimationFrame(frame);
     };
     // `near`: the flying things and sparkles were just drawn; start again so they are put in place at once.
-  }, [engine, plan, narrow, flyers, near, count]);
+  }, [engine, plan, narrow, flyers, passing, near, count]);
 
   /** The buttons: scroll to the rest on the spread before or after the one showing. */
   const go = (delta: 1 | -1): void => {
@@ -886,6 +945,18 @@ export function ScrollBook() {
                   flashRefs.current[i] = node;
                 }}
               />
+            ))}
+            {passing.map((flyer, i) => (
+              <span
+                key={`pass-${i}`}
+                ref={(node) => {
+                  passRefs.current[i] = node;
+                }}
+                className={`${css.flyer} ${css.passing} ${css.moving}`}
+                style={{ visibility: "hidden" }}
+              >
+                <FlyerLook look={flyer.look} />
+              </span>
             ))}
           </div>
         ) : null}
