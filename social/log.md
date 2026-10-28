@@ -5,6 +5,7 @@ Newest first. Every run reads this before it starts and appends to it before it 
 ## Slots
 | date | slot | reel | pillar | format | footage used | status |
 |---|---|---|---|---|---|---|
+| 2026-10-28 | 9 am ET | 2026-10-28-am | product proof / this-or-that | "Same chapter, 15 different books" (theme flip + numbered grid) | public/marketing/book/themes/*-opener.webp (all 15) | delivered |
 | 2026-10-27 | 6 pm ET | 2026-10-27-pm | playful / trend remix | "Loading your dog's biography..." (GRWM-loading remix, progress bar) | Mixkit 25225, 48739, 50676, 45864, 50688, 16619; mockup-2 | delivered |
 | 2026-10-27 | 9 am ET | 2026-10-27-am | playful / trend remix | "Cats review their own biography" (deadpan quote cuts, twist, reveal) | Mixkit 49058, 45347, 4102, 45405, 1546; banner-2 (Milo) | delivered |
 | 2026-10-26 | 9 am ET | 2026-10-26-c | story / trend remix | 5-chapter montage, native text, book reveal | Mixkit 1548, 45843, 45868, 1494, 1479, 1478; mockup-2 | delivered (replaces a) |
@@ -17,6 +18,11 @@ Newest first. Every run reads this before it starts and appends to it before it 
   the quality bar in PLAYBOOK.md (motion in frame 0, native text, fast cuts, product as
   payoff, named trending sound). Reel c is the reference for the new style. Treat b as
   weak too: if it's posted, follow it up with a motion-led part 2.
+
+- 2026-10-28: the brand moved to a rose (#B83F62) and floral scrapbook look aimed at women who
+  love pretty, flowery things (docs/BRAND_GUIDELINES.md, 27 Oct), and main now ships our
+  own product assets: the app demo film (public/marketing/reel.mp4) and one chapter in all 15
+  book themes. Engine palette and playbook updated; prefer these over stock from now on.
 
 ## Comment titles owed
 Reel 2026-10-26-b asks people to comment their pet's name. When the user pastes
@@ -56,6 +62,10 @@ sad) and log the best ones as material for a "part 2" reel.
 - Gifting season starts now: lean into "gift for a dog mom" angles through December.
 
 ## Ideas backlog
+- Answer the "comment the number" replies from 2026-10-28-am with a part 2: the top-voted
+  theme, full page flip.
+- Cut-down of the app demo film (public/marketing/reel.mp4): "POV: 43 camera-roll photos
+  become a book in 30 seconds", with a native-text hook over the photo-drop moment.
 - Dogs review their own biography (the follow-up to the cat version, opposite energy:
   everything is "BEST BOOK EVER").
 - Pet name → book title, part 2 (from real comments).

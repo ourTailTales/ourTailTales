@@ -31,19 +31,34 @@ FPS = 30
 # right edge carries the like/comment/share column. Text stays inside this box.
 SAFE = {"top": 230, "bottom": H - 400, "left": 90, "right": W - 150}
 
+# docs/BRAND_GUIDELINES.md (rose & floral scrapbook palette, Oct 2026). The legacy
+# names map onto their replacements the same way the site's CSS tokens do.
 BRAND = {
-    "periwinkle": "#5B68C8",
-    "periwinkle-deep": "#4A56B0",
-    "periwinkle-wash": "#EEF1FB",
-    "memory-blue": "#C9D8FA",
-    "lavender": "#E2D7F5",
-    "sage": "#C9DED7",
-    "petal": "#EDB8AA",
-    "ink": "#252A3A",
-    "ink-soft": "#5A6070",
-    "cream": "#FAF7F2",
-    "cloud": "#F7F8FC",
+    "rose": "#B83F62",
+    "rose-deep": "#9C3352",
+    "blush-wash": "#FBEAE6",
+    "peony": "#D77A8A",
+    "blush": "#F4C7C3",
+    "peach": "#F6CDB0",
+    "coral": "#E0806C",
+    "sage": "#B4C8A6",
+    "leaf": "#7E9F78",
+    "lilac": "#B9A3DA",
+    "butter": "#F2D27E",
+    "sky": "#9CB9E3",
+    "ink": "#3B2A31",
+    "ink-soft": "#6A4C57",
+    "cream": "#FCF7F2",
+    "card": "#FFFDF9",
+    "cloud": "#FFF8F4",
     "white": "#FFFFFF",
+    # legacy
+    "periwinkle": "#B83F62",
+    "periwinkle-deep": "#9C3352",
+    "periwinkle-wash": "#FBEAE6",
+    "memory-blue": "#DCE6F5",
+    "lavender": "#E9E0F5",
+    "petal": "#F4C7C3",
 }
 
 FONTS = {

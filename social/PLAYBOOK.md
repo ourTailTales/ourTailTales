@@ -6,9 +6,15 @@ finished reel per run, so a reel is ready before each posting window (about 9 am
 6 pm ET).
 
 ## Rules that never bend
-- **Brand first.** Read `docs/BRAND_GUIDELINES.md`. Literary, gentle, personal, hopeful.
+- **Brand first.** Read `docs/BRAND_GUIDELINES.md` every run; it changes. Since 27 Oct:
+  warm, pretty, personal, playful with a soft heart; a rose (`#B83F62`) and floral
+  scrapbook look; the audience is mostly women who love cute, flowery, pretty things.
   No rainbow bridge, angel wings, halos, sad stock, funeral styling, AI as the hero,
-  paw-print overload. A trend that needs any of those gets adapted or skipped.
+  paw-print wallpaper. A trend that needs any of those gets adapted or skipped.
+- **Use our own product footage.** `public/marketing/reel.mp4` (the app demo film, 9:16),
+  `public/marketing/book/themes/<theme>-{opener,photos}.webp` (one chapter in all 15
+  book themes) and `public/marketing/book/*.webp` are ours; the dog photos inside them
+  are CC0 stand-ins and "Biscuit" is fictional (`public/marketing/CREDITS.md`).
 - **Model, don't copy.** Take a high performer's structure (hook, pacing, format, text
   rhythm), never its footage, voice or exact wording. Every frame is ours.
 - **No copyrighted music baked in.** The baked version uses a CC BY / CC0 track from
@@ -95,8 +101,9 @@ pet as ours or a customer's.
   ]
 }
 ```
-Colors are brand tokens (`periwinkle`, `memory-blue`, `lavender`, `sage`, `petal`,
-`ink`, `ink-soft`, `cream`, `white`) or `#RRGGBB[AA]`. Fonts: `merienda` (headlines),
+Colors are brand tokens (`rose`, `rose-deep`, `blush-wash`, `peony`, `blush`, `peach`,
+`coral`, `sage`, `leaf`, `lilac`, `butter`, `sky`, `ink`, `ink-soft`, `cream`, `card`,
+`white`; the old `periwinkle`/`memory-blue`/`lavender`/`petal` names map onto them) or `#RRGGBB[AA]`. Fonts: `merienda` (headlines),
 `merienda-regular`, `caveat` (handwriting), `cormorant-italic` (literary lines),
 `inter` / `inter-semibold` (small UI text), `inter-black` / `inter-extrabold` (native reel captions). Positions are fractions of the frame.
 

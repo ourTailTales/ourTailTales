@@ -1,0 +1,930 @@
+{
+  "id": "2026-10-28-am",
+  "concept": "Same chapter, 15 different books: rapid theme flip, numbered grid, 'comment the number' (product proof + this-or-that)",
+  "music": {
+    "track": "wholesome",
+    "start": 0
+  },
+  "xfade": 0,
+  "cover_t": 0.9,
+  "scenes": [
+    {
+      "dur": 1.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/garden-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "words",
+          "in": 0,
+          "leading": 1.05,
+          "stagger": 0.08
+        },
+        {
+          "type": "text",
+          "text": "No. 1  \u00b7  Garden Party",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/forgetmenot-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 2  \u00b7  Forget-Me-Not",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/meadow-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 3  \u00b7  Wildflower Meadow",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/seaside-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 4  \u00b7  Seaside Summer",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/winter-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 5  \u00b7  Cozy Winter",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/dreams-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 6  \u00b7  Sweet Dreams",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/treats-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 7  \u00b7  Sweet Treats",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/lake-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 8  \u00b7  Lake Days",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/tropical-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 9  \u00b7  Tropical Getaway",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/woodland-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 10  \u00b7  Cozy Woodland",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/cafe-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 11  \u00b7  Caf\u00e9 in the City",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/desert-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 12  \u00b7  Desert Bloom",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/roadtrip-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 13  \u00b7  Road Trip",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/classic-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": -1.6,
+          "spin": 2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 14  \u00b7  Clean Classic",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 0.5,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "scrap",
+          "color": "blush-wash",
+          "w": 980,
+          "h": 980,
+          "x": 0.5,
+          "y": 0.46,
+          "tilt": 3
+        },
+        {
+          "type": "print",
+          "src": "public/marketing/book/themes/bold-opener.webp",
+          "w": 820,
+          "border": 20,
+          "tilt": 1.4,
+          "spin": -2.0,
+          "x": 0.5,
+          "y": 0.465,
+          "in": 0,
+          "enter": 0.16,
+          "scale": [
+            1.0,
+            1.02
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Same chapter.\n15 different books.",
+          "font": "inter-black",
+          "size": 74,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "No. 15  \u00b7  Clean Bold",
+          "font": "inter-extrabold",
+          "size": 46,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            36,
+            20
+          ],
+          "radius": 40,
+          "y": 0.735
+        }
+      ]
+    },
+    {
+      "dur": 3.2,
+      "bg": "cream",
+      "layers": [
+        {
+          "type": "print",
+          "src": "social/reels/2026-10-28-am/grid.webp",
+          "w": 860,
+          "border": 0,
+          "tilt": 0,
+          "spin": 0,
+          "x": 0.5,
+          "y": 0.47,
+          "in": 0,
+          "enter": 0.25,
+          "scale": [
+            1.0,
+            1.015
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Which one is your dog's?",
+          "font": "inter-black",
+          "size": 70,
+          "color": "ink",
+          "y": 0.115,
+          "maxw": 900,
+          "anim": "none",
+          "in": 0,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "Comment the number",
+          "font": "inter-black",
+          "size": 50,
+          "color": "rose",
+          "y": 0.185,
+          "maxw": 900,
+          "anim": "rise",
+          "in": 0.4,
+          "leading": 1.05
+        },
+        {
+          "type": "text",
+          "text": "Free preview in minutes  \u00b7  link in bio",
+          "font": "inter-extrabold",
+          "size": 40,
+          "color": "white",
+          "box": "rose",
+          "pad": [
+            34,
+            18
+          ],
+          "radius": 40,
+          "y": 0.735,
+          "anim": "rise",
+          "in": 0.8
+        }
+      ]
+    }
+  ]
+}
