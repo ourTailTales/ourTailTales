@@ -62,6 +62,12 @@ const POSE = {
   /** As the keepsakes fly in the camera moves: from low and to one side, round and up to look down into the pages. */
   gather: { from: { pitch: 15, yaw: -50, roll: -3 }, to: { pitch: 60, yaw: 35, roll: 2.5 } },
   read: { pitch: 34, yaw: -16 },
+  /**
+   * While its pages turn: tipped a little toward the reader and turned a
+   * little less, so more of each page faces the camera, still open in its V
+   * and still in depth (`plan.pages` eases it in and back out).
+   */
+  pages: { pitch: 21, yaw: -10 },
   /** Shut and standing, its cover square to the camera (the shut book lies on the right half, tilted 22.5). */
   upright: { pitch: 6, yaw: 22.5 },
 } as const;
@@ -125,6 +131,107 @@ const PASSING: readonly PassingFlyer[] = [
   { look: { kind: "tape", color: "var(--color-sage)", pattern: "gingham" }, from: [-0.85, -0.4], to: [0.9, 0.4], start: 0.62, length: 0.3, size: 2.2, lift: -0.06, spin: [-35, 20], phone: true },
 ];
 
+/* ---------------------------------- the backdrop ---------------------------------- */
+
+/**
+ * The scrapbook round the book once it has its printed cover: snaps of the
+ * sample pet, flowers, paws, a gingham swatch and washi tape, scattered
+ * round the edges of the stage, faint, behind the book. Two layers, the far
+ * one fainter and slower, for depth as the camera moves. Nothing of it is
+ * there as the book first opens.
+ */
+type Deco = {
+  what: Look | { kind: "paw"; size: number } | { kind: "gingham"; w: number; h: number };
+  /** Where its middle is, in percent of the stage. */
+  x: number;
+  y: number;
+  rotate: number;
+  /** Its size, as a share of the keepsakes' (photos, tape), or 1. */
+  scale?: number;
+  far?: boolean;
+};
+
+const SAGE = "var(--color-sage)";
+const BLUSH = "var(--color-blush)";
+const BUTTER = "var(--color-butter)";
+const LILAC = "var(--color-lilac)";
+const snap = (src: string, tape: string, pattern: "gingham" | "dots" | "stripes"): Look => ({ kind: "photo", src, tape, pattern });
+const flower = (orn: OrnName, size: number): Look => ({ kind: "sticker", orn, size });
+
+const DECO_WIDE: readonly Deco[] = [
+  { what: flower("peony", 130), x: 5, y: 15, rotate: -14, far: true },
+  { what: { kind: "gingham", w: 150, h: 112 }, x: 95, y: 13, rotate: 7, far: true },
+  { what: { kind: "paw", size: 52 }, x: 12, y: 79, rotate: -18, far: true },
+  { what: flower("forget-me-not", 56), x: 92, y: 57, rotate: 0, far: true },
+  { what: flower("sprig", 58), x: 2.5, y: 50, rotate: 16, far: true },
+  { what: flower("heart", 46), x: 96.5, y: 87, rotate: 12, far: true },
+  { what: flower("daisy", 50), x: 30, y: 5, rotate: 0, far: true },
+  { what: { kind: "paw", size: 40 }, x: 68, y: 5, rotate: 22, far: true },
+  { what: snap("/marketing/photos/cover-smile.webp", SAGE, "gingham"), x: 6.5, y: 33, rotate: -9, scale: 0.95 },
+  { what: snap("/marketing/photos/trail-ferns.webp", BUTTER, "stripes"), x: 93.5, y: 35, rotate: 7, scale: 0.85 },
+  { what: snap("/marketing/photos/beach-doodle.webp", LILAC, "gingham"), x: 91, y: 78, rotate: -6, scale: 0.8 },
+  { what: snap("/marketing/photos/puppy-flowers.webp", BLUSH, "dots"), x: 5, y: 64, rotate: 6, scale: 0.78 },
+  { what: { kind: "tape", color: SAGE, pattern: "gingham" }, x: 14, y: 93, rotate: -14 },
+  { what: { kind: "tape", color: BLUSH, pattern: "dots" }, x: 83, y: 3, rotate: 9 },
+  { what: flower("butterfly", 70), x: 80, y: 13, rotate: 10 },
+  { what: { kind: "paw", size: 38 }, x: 86, y: 95, rotate: 25 },
+  { what: flower("sparkle", 36), x: 19, y: 9, rotate: 0 },
+];
+
+const DECO_NARROW: readonly Deco[] = [
+  { what: flower("peony", 64), x: 89, y: 6, rotate: -10, far: true },
+  { what: { kind: "paw", size: 26 }, x: 60, y: 9, rotate: 15, far: true },
+  { what: flower("forget-me-not", 30), x: 36, y: 4, rotate: 0, far: true },
+  { what: flower("heart", 26), x: 7, y: 96, rotate: -12, far: true },
+  { what: { kind: "gingham", w: 74, h: 54 }, x: 93, y: 94, rotate: 8, far: true },
+  { what: { kind: "paw", size: 24 }, x: 4, y: 70, rotate: -20, far: true },
+  { what: snap("/marketing/photos/cover-smile.webp", SAGE, "gingham"), x: 13, y: 9, rotate: -8, scale: 0.5 },
+  { what: flower("butterfly", 40), x: 74, y: 13, rotate: 10 },
+  { what: { kind: "tape", color: BLUSH, pattern: "dots" }, x: 30, y: 97, rotate: -8, scale: 0.6 },
+  { what: flower("sparkle", 22), x: 96, y: 71, rotate: 0 },
+];
+
+/** How far each layer drifts as the camera moves round and the pages turn (px), the far one less. */
+const BACKDROP_DRIFT = { far: { round: 18, x: 10, y: 14 }, near: { round: 44, x: 22, y: 34 } } as const;
+
+function Backdrop({ narrow, far, near }: { narrow: boolean; far: React.Ref<HTMLDivElement>; near: React.Ref<HTMLDivElement> }) {
+  const items = narrow ? DECO_NARROW : DECO_WIDE;
+  const layer = (isFar: boolean, ref: React.Ref<HTMLDivElement>) => (
+    <div ref={ref} aria-hidden className={`${css.backdrop} ${isFar ? css.backdropFar : ""} ${css.moving}`} style={{ opacity: 0.001 }}>
+      {items
+        .filter((item) => Boolean(item.far) === isFar)
+        .map((item, i) => (
+          <span
+            key={i}
+            className={css.deco}
+            style={
+              {
+                left: `${item.x}%`,
+                top: `${item.y}%`,
+                "--k": item.scale ?? 1,
+                transform: `translate(-50%,-50%) rotate(${item.rotate}deg)`,
+              } as CSSProperties
+            }
+          >
+            <DecoLook what={item.what} />
+          </span>
+        ))}
+    </div>
+  );
+  return (
+    <>
+      {layer(true, far)}
+      {layer(false, near)}
+    </>
+  );
+}
+
+function DecoLook({ what }: { what: Deco["what"] }): ReactNode {
+  if (what.kind === "paw") return <PawPrint className="text-rose" style={{ width: what.size, height: what.size }} strokeWidth={1.8} />;
+  if (what.kind === "gingham") return <span className={css.gingham} style={{ width: what.w, height: what.h }} />;
+  return <FlyerLook look={what} />;
+}
+
 /** When each flies, as shares of the gather: its start, staggered, and how long it is in the air. */
 const AIR = 0.38;
 function windowOf(i: number, total: number): number {
@@ -143,8 +250,8 @@ const FAR_SCALE = { wide: 0.56, narrow: 0.8, least: 0.36 } as const;
 const PULL = { scale: 0.34, up: 0.03 } as const;
 /** How quickly the shown story catches up with the scroll: a time constant, in ms. Touch scrolling is smooth already. */
 const CATCH_UP_MS = { fine: 120, touch: 60 } as const;
-/** The perspective the book is seen in, in px (as a CSS `perspective`). */
-const PERSPECTIVE = { wide: 1500, narrow: 820 } as const;
+/** The perspective the book is seen in, in px (as a CSS `perspective`), for a book `wideBook` px wide on a wide screen. */
+const PERSPECTIVE = { wide: 1500, narrow: 820, wideBook: 880 } as const;
 
 /** One element's last-written styles, so a frame writes only what changed. */
 const written = new WeakMap<HTMLElement, Record<string, string>>();
@@ -198,6 +305,8 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<HTMLDivElement>(null);
   const backLightRef = useRef<HTMLDivElement>(null);
+  const decoFarRef = useRef<HTMLDivElement>(null);
+  const decoNearRef = useRef<HTMLDivElement>(null);
   const frontLightRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
   const haloRef = useRef<HTMLDivElement>(null);
@@ -206,6 +315,7 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
   const flareRef = useRef<HTMLDivElement>(null);
   const underRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLAnchorElement>(null);
+  const smallPrintRef = useRef<HTMLParagraphElement>(null);
   const noteRefs = useRef<(HTMLElement | null)[]>([]);
   const dotRefs = useRef<(HTMLElement | null)[]>([]);
   const passRefs = useRef<(HTMLElement | null)[]>([]);
@@ -302,7 +412,8 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
         boxX: camera.offsetLeft + bookW / 2,
         boxY: camera.offsetTop + bookH / 2,
         bookW,
-        perspective: narrow ? PERSPECTIVE.narrow : PERSPECTIVE.wide,
+        // A bigger book is seen from further off, so it keeps the same depth (not a wider-angle lens).
+        perspective: narrow ? PERSPECTIVE.narrow : PERSPECTIVE.wide * Math.max(1, bookW / PERSPECTIVE.wideBook),
       });
     };
 
@@ -340,13 +451,38 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
       const upright = valueAt(plan.upright, at);
       const orbitPitch = POSE.gather.from.pitch + (POSE.gather.to.pitch - POSE.gather.from.pitch) * move;
       const orbitYaw = POSE.gather.from.yaw + (POSE.gather.to.yaw - POSE.gather.from.yaw) * move;
-      const lyingPitch = orbitPitch + (POSE.read.pitch - orbitPitch) * spin;
-      const lyingYaw = orbitYaw + (POSE.read.yaw - orbitYaw) * spin;
+      // Read, it tips toward the reader while its pages turn, and back as it closes.
+      const leafing = valueAt(plan.pages, at);
+      const readPitch = POSE.read.pitch + (POSE.pages.pitch - POSE.read.pitch) * leafing;
+      const readYaw = POSE.read.yaw + (POSE.pages.yaw - POSE.read.yaw) * leafing;
+      const lyingPitch = orbitPitch + (readPitch - orbitPitch) * spin;
+      const lyingYaw = orbitYaw + (readYaw - orbitYaw) * spin;
       const turning = Math.sin(Math.PI * spin);
       const pitch = lyingPitch + (POSE.upright.pitch - lyingPitch) * upright + SPIN_CAMERA.rise * turning + drift(DRIFT.pitch, 1.1, 1.9);
       const yaw = lyingYaw + (POSE.upright.yaw - lyingYaw) * upright - 360 * spin + SPIN_CAMERA.round * turning + drift(DRIFT.yaw, 0.75, 0.3);
       const gatherRoll = POSE.gather.from.roll + (POSE.gather.to.roll - POSE.gather.from.roll) * move;
       const roll = gatherRoll * (1 - spin) * (1 - upright) + SPIN_CAMERA.roll * Math.sin(2 * Math.PI * spin);
+
+      // The scrapbook behind it: in from the printed cover, drifting as the camera comes round
+      // and the pages turn (the far layer less), gone as the stage lets go.
+      const backdrop = valueAt(plan.backdrop, at);
+      const decoShown = backdrop > 0.001;
+      const revealAt = plan.reveal[1]?.[0] ?? 0;
+      const since = clamp01((at - revealAt) / Math.max(0.001, plan.beats - revealAt));
+      const leaves = clamp01((x - 1) / Math.max(1, count - 3));
+      for (const [node, drift] of [
+        [decoFarRef.current, BACKDROP_DRIFT.far],
+        [decoNearRef.current, BACKDROP_DRIFT.near],
+      ] as const) {
+        // Never hidden outright, only all but transparent: so it is drawn ahead, while the book
+        // opens, and costs nothing new on the frame it starts to show.
+        put(node, "opacity", Math.max(0.001, backdrop).toFixed(3));
+        if (!decoShown) continue;
+        const dx = -drift.round * spin - drift.x * leaves;
+        const dy = -drift.y * since;
+        // Moved only, never scaled: a layer scaled frame by frame is drawn again each time.
+        put(node, "transform", `translate3d(${dx.toFixed(2)}px,${dy.toFixed(2)}px,0)`);
+      }
 
       // The light round the book.
       const glow = valueAt(plan.glow, at);
@@ -382,6 +518,7 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
       const yours = clamp01(1 - Math.abs(x - (count - 2)) * 2.4);
       put(ctaRef.current, "opacity", yours.toFixed(3));
       put(ctaRef.current, "visibility", yours > 0.05 ? "visible" : "hidden");
+      put(smallPrintRef.current, "opacity", (1 - yours).toFixed(3));
       const rest = Math.round(x);
       if (rest !== restAt) {
         restAt = rest;
@@ -542,6 +679,9 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
           </p>
         </div>
 
+        {/* Far behind the book, once it has its printed cover: the scrapbook round it. */}
+        {near ? <Backdrop narrow={narrow} far={decoFarRef} near={decoNearRef} /> : null}
+
         {/* Behind the book: its halo. */}
         <div ref={backLightRef} aria-hidden className={`${css.lightLayer} ${css.moving}`}>
           <div ref={haloRef} className={`${css.halo} ${css.moving}`} style={{ opacity: 0, visibility: "hidden" }} />
@@ -600,13 +740,21 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
                 <ChevronRight aria-hidden className="size-5" />
               </button>
             </div>
-            <Link ref={ctaRef} href="/create" className="ott-btn ott-btn-sm ott-cta mt-3" style={{ opacity: 0, visibility: "hidden" }}>
-              <PawPrint aria-hidden className="size-4 shrink-0 -rotate-12" />
-              Start their book
-            </Link>
-            <p className="mt-3 text-center text-xs leading-5 text-ink-faint">
-              Sample pages from our Garden Party design, shown with stand-in photos.
-            </p>
+            {/* The empty page's button takes the small print's place while it is open, so neither takes room from the book. */}
+            <div className="relative mt-3 flex w-full justify-center">
+              <p ref={smallPrintRef} className="text-center text-xs leading-5 text-ink-faint">
+                Sample pages from our Garden Party design, shown with stand-in photos.
+              </p>
+              <Link
+                ref={ctaRef}
+                href="/create"
+                className="ott-btn ott-btn-sm ott-cta absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap"
+                style={{ opacity: 0, visibility: "hidden" }}
+              >
+                <PawPrint aria-hidden className="size-4 shrink-0 -rotate-12" />
+                Start their book
+              </Link>
+            </div>
           </div>
         </div>
 

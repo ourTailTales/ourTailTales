@@ -108,6 +108,33 @@ describe("timelineFor", () => {
     expect(spinAt(plan, from + span * 0.5)).toBeCloseTo(0.5);
   });
 
+  it("tips the book toward the reader only once it has settled open, and back before it closes", () => {
+    for (const narrow of [false, true]) {
+      const plan = timelineFor(6, narrow);
+      for (let beat = 0; beat <= plan.beats; beat += 0.01) {
+        const pages = valueAt(plan.pages, beat);
+        const x = valueAt(plan.book, beat);
+        // Never while it turns round, never as the back cover closes.
+        if (spinAt(plan, beat) < 0.999) expect(pages).toBe(0);
+        if (x > 4.6) expect(pages).toBeLessThan(0.05);
+      }
+      // All the way in on the first spread's rest, and on every spread after it but the last.
+      for (const rest of plan.rests.slice(2, -2)) expect(valueAt(plan.pages, rest)).toBe(1);
+    }
+  });
+
+  it("brings the decoration in only once the cover is printed, and has it gone as the stage lets go", () => {
+    for (const narrow of [false, true]) {
+      const plan = timelineFor(6, narrow);
+      for (let beat = 0; beat <= plan.beats; beat += 0.01) {
+        const backdrop = valueAt(plan.backdrop, beat);
+        if (valueAt(plan.reveal, beat) < 0.3) expect(backdrop).toBe(0);
+      }
+      expect(valueAt(plan.backdrop, plan.beats)).toBe(0);
+      expect(valueAt(plan.backdrop, plan.rests[3]!)).toBe(1);
+    }
+  });
+
   it("is shorter on a phone", () => {
     expect(timelineFor(6, true).beats).toBeLessThan(timelineFor(6, false).beats);
   });

@@ -59,6 +59,14 @@ export type Timeline = {
   heading: readonly Key[];
   /** The margin notes, the buttons under the book: 1 shown. */
   reading: readonly Key[];
+  /**
+   * How far the book has tipped toward the reader while its pages turn (0 the
+   * pose it settles into from its turn round, 1 tipped so more of the pages
+   * face the camera): in once it has settled, back out before it closes.
+   */
+  pages: readonly Key[];
+  /** The decoration behind the book: none as it opens and gathers, in from its printed cover, gone as the stage lets go. */
+  backdrop: readonly Key[];
   /** Where the flying things are: from `gather[0]` to `gather[1]`. */
   gather: readonly [number, number];
   /** The beat at which each spread rests, by spread: where the buttons scroll to. */
@@ -225,6 +233,20 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
       [0, 0],
       [reopenAt, 0],
       [reopenedAt, 1],
+    ],
+    pages: [
+      [0, 0],
+      [reopenedAt - 0.1, 0],
+      [reopenedAt + pace.firstRest, 1],
+      [endAt, 1],
+      [endAt + pace.last * 0.6, 0],
+    ],
+    backdrop: [
+      [0, 0],
+      [revealAt + pace.reveal * 0.45, 0],
+      [spinAt + pace.spin * 0.35, 1],
+      [closedAt, 1],
+      [closedAt + pace.tail * 0.8, 0],
     ],
     gather: [gatherAt, gatheredAt - pace.gather * 0.06],
     rests,
