@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { arc, flightAt, timelineFor, valueAt, type Key } from "@/components/landing/scrollTimeline";
+import { arc, flightAt, spinAt, timelineFor, valueAt, type Key } from "@/components/landing/scrollTimeline";
 
 describe("valueAt", () => {
   const keys: Key[] = [
@@ -42,11 +42,13 @@ describe("timelineFor", () => {
       const [from, to] = plan.gather;
       expect(valueAt(plan.book, from + 0.2)).toBeGreaterThan(0.9);
       expect(valueAt(plan.book, to)).toBe(1);
-      expect(valueAt(plan.spin, to)).toBe(0);
-      // Shut the whole time it is turning round, until it settles.
+      expect(spinAt(plan, to)).toBe(0);
+      // Shut while it turns from its front past its back; the cover swings open as the spine
+      // comes round, and is open as it settles.
       for (let beat = 0; beat <= plan.beats; beat += 0.01) {
-        const spin = valueAt(plan.spin, beat);
-        if (spin > 0.001 && spin < 0.85) expect(valueAt(plan.book, beat)).toBe(0);
+        const spin = spinAt(plan, beat);
+        if (spin > 0.001 && spin < 0.45) expect(valueAt(plan.book, beat)).toBe(0);
+        if (spin > 0.6 && spin < 0.999) expect(valueAt(plan.book, beat)).toBeGreaterThan(0);
       }
       const reopened = plan.book.findIndex(([, x], i) => i > 4 && x === 1);
       let before = -Infinity;
@@ -64,9 +66,21 @@ describe("timelineFor", () => {
       });
     });
 
+    it(`reveals the printed cover, shut and standing, before it turns round, ${label}`, () => {
+      const from = plan.reveal[1]![0];
+      const to = plan.reveal[2]![0];
+      for (let beat = from; beat <= to; beat += 0.01) {
+        expect(valueAt(plan.book, beat)).toBe(0);
+        expect(spinAt(plan, beat)).toBe(0);
+        expect(valueAt(plan.heading, beat + 0.15)).toBeLessThan(0.01);
+      }
+      expect(valueAt(plan.upright, (from + to) / 2)).toBe(1);
+      expect(valueAt(plan.gatherMove, plan.gather[1] + 0.2)).toBe(1);
+    });
+
     it(`has the book lying back, the light out and the camera in once it is read, ${label}`, () => {
       const reading = plan.rests[1]!;
-      expect(valueAt(plan.spin, reading)).toBe(1);
+      expect(spinAt(plan, reading)).toBe(1);
       expect(valueAt(plan.upright, reading)).toBe(0);
       expect(valueAt(plan.glow, reading)).toBe(0);
       expect(valueAt(plan.flare, reading)).toBe(0);
@@ -75,6 +89,14 @@ describe("timelineFor", () => {
       expect(valueAt(plan.camera, reading)).toBe(1);
     });
   }
+
+  it("starts its turn round slowly", () => {
+    const plan = timelineFor(6, false);
+    const from = plan.spin[1]![0];
+    const span = plan.spin[2]![0] - from;
+    expect(spinAt(plan, from + span * 0.15)).toBeLessThan(0.01);
+    expect(spinAt(plan, from + span * 0.5)).toBeCloseTo(0.5);
+  });
 
   it("is shorter on a phone", () => {
     expect(timelineFor(6, true).beats).toBeLessThan(timelineFor(6, false).beats);

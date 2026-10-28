@@ -25,6 +25,7 @@ import {
   BEAT_SCREENS,
   flightAt,
   LEAD_SCREENS,
+  spinAt,
   timelineFor,
   valueAt,
   type Timeline,
@@ -114,14 +115,26 @@ const SWEEP = 180 - 2 * HALF_TILT;
  * turn once round its upright axis between the two.
  */
 const POSE = {
-  gather: { pitch: 34, yaw: -12 },
+  /** As the keepsakes fly in the camera moves: from low and to one side, round and up to look down into the pages. */
+  gather: { from: { pitch: 26, yaw: -30 }, to: { pitch: 50, yaw: 10 } },
   read: { pitch: 34, yaw: -16 },
-  upright: { pitch: 7 },
+  /** Shut and standing, its cover square to the camera (the shut book lies on the right half, tilted `HALF_TILT`). */
+  upright: { pitch: 6, yaw: 22.5 },
 } as const;
+/**
+ * The camera's dolly as the keepsakes land: it starts this much further off
+ * than the far shot and comes in to it, so at its closest it still fits under
+ * the heading.
+ */
+const DOLLY_FROM = 0.84;
+/** A camera that is alive but never shakes: a slow drift, scrubbed by the scroll (degrees, pixels), gone by the time a page is read. */
+const DRIFT = { yaw: 2.2, pitch: 1.4, x: 10, y: 6 } as const;
 /** How thick the shut book is, as a share of a page's width. */
 const THICKNESS = 0.085;
 /** A swinging board's own thickness, in pixels: less than twice the gap between a leaf and the half it lies on. */
 const BOARD_RIM_PX = 3;
+/** The wave of light across the cover as it becomes the printed one: its width, as a share of the cover. */
+const REVEAL_BAND = 0.42;
 
 
 /* ------------------------------- the flying things ------------------------------- */
@@ -238,7 +251,7 @@ const smooth = (a: number, b: number, t: number): number => {
   return k * k * (3 - 2 * k);
 };
 /** A flight: away fast, slowing to settle into the page. */
-const flightEase = (t: number): number => 1 - Math.pow(1 - t, 2.3);
+const flightEase = (t: number): number => 0.4 * t * t * (3 - 2 * t) + 0.6 * (1 - Math.pow(1 - t, 2.3));
 
 type Metrics = {
   start: number;
@@ -291,7 +304,13 @@ export function ScrollBook() {
   );
   const attachGround = useCallback((node: HTMLElement | null) => engine.attach("ground", node), [engine]);
   const attachEdgeLeft = useCallback((node: HTMLElement | null) => engine.attach("edgeLeft", node), [engine]);
-  const attachEdgeRight = useCallback((node: HTMLElement | null) => engine.attach("edgeRight", node), [engine]);
+  const attachEdgeRight = useCallback(
+    (node: HTMLElement | null) => {
+      edgeRightRef.current = node;
+      engine.attach("edgeRight", node);
+    },
+    [engine],
+  );
   const register = useCallback(
     (key: string, part: keyof SideParts, node: HTMLElement | null) => engine.register(key, part, node),
     [engine],
@@ -330,6 +349,15 @@ export function ScrollBook() {
   const cameraRef = useRef<HTMLDivElement>(null);
   const poseRef = useRef<HTMLDivElement>(null);
   const solidRef = useRef<HTMLDivElement>(null);
+  const solidFrontRef = useRef<HTMLDivElement>(null);
+  const solidBodyRefs = useRef<(HTMLElement | null)[]>([]);
+  const revealClipRef = useRef<HTMLDivElement>(null);
+  const revealInnerRef = useRef<HTMLDivElement>(null);
+  const revealBandRef = useRef<HTMLDivElement>(null);
+  const edgeRightRef = useRef<HTMLElement | null>(null);
+  /** Whether the cover has become the printed one: what the open book's front board shows. */
+  const [printed, setPrinted] = useState(false);
+  const printedRef = useRef(false);
   const shadeLeftRef = useRef<HTMLDivElement>(null);
   const shadeRightRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
@@ -414,9 +442,28 @@ export function ScrollBook() {
       // The book: shut, it is the solid (`ClosedBook`); open, the engine's.
       const x = valueAt(plan.book, at);
       engine.scrub(x);
+      // As the front board lifts the engine's book takes over, but the solid's spine, back and
+      // edges stay (its own front board goes), so the book keeps its real thickness as it opens,
+      // fading as the open book's drawn thickness takes over.
       const shut = x <= 0;
-      put(solidRef.current, "visibility", shut ? "visible" : "hidden");
+      put(solidRef.current, "visibility", x < 1 ? "visible" : "hidden");
       put(bookRef.current, "visibility", shut ? "hidden" : "visible");
+      put(solidFrontRef.current, "visibility", shut ? "visible" : "hidden");
+      const body = (1 - smooth(0.45, 0.95, x)).toFixed(3);
+      for (const face of solidBodyRefs.current) put(face, "opacity", body);
+      put(edgeRightRef.current, "visibility", x > 0 && x < 0.5 ? "hidden" : "visible");
+
+      // The cover becoming the printed one: a wave of light sweeping across it.
+      const reveal = valueAt(plan.reveal, at);
+      put(revealClipRef.current, "transform", `translate3d(${((reveal - 1) * 100).toFixed(2)}%,0,0)`);
+      put(revealInnerRef.current, "transform", `translate3d(${((1 - reveal) * 100).toFixed(2)}%,0,0)`);
+      put(revealBandRef.current, "transform", `translate3d(${(reveal * (100 / REVEAL_BAND) - 50).toFixed(2)}%,0,0) skewX(-14deg)`);
+      put(revealBandRef.current, "opacity", Math.sin(Math.PI * reveal).toFixed(3));
+      const isPrinted = reveal >= 0.5;
+      if (isPrinted !== printedRef.current) {
+        printedRef.current = isPrinted;
+        setPrinted(isPrinted);
+      }
       // Each half's shading only where something lies on it: not on the left until the front
       // board lands there, not on the right once the back board has lifted off it.
       const leftLies = x < 1 ? smooth(0.94, 1, x) : 1;
@@ -424,20 +471,36 @@ export function ScrollBook() {
       put(shadeLeftRef.current, "opacity", leftLies.toFixed(3));
       put(shadeRightRef.current, "opacity", rightLies.toFixed(3));
 
-      // The camera.
+      // The camera: a slow dolly in as the keepsakes land, in on the cover as it changes, the
+      // rest of the way as it turns round, back out as it closes for good; and a drift that
+      // keeps the shot alive until there is a page to read.
+      const move = valueAt(plan.gatherMove, at);
       const near = valueAt(plan.camera, at);
       const pull = valueAt(plan.pullBack, at);
-      const scale = (m.farScale + (1 - m.farScale) * near) * (1 - PULL.scale * pull);
-      const down = m.farDown * (1 - near) - PULL.up * pull * m.stageH;
-      put(camera, "transform", `translate3d(0,${down.toFixed(2)}px,0) scale(${scale.toFixed(4)})`);
+      const reading = valueAt(plan.reading, at);
+      const alive = 1 - reading;
+      const far = m.farScale * (DOLLY_FROM + (1 - DOLLY_FROM) * move);
+      const scale = (far + (1 - far) * near) * (1 - PULL.scale * pull);
+      const drift = (k: number, rate: number, phase: number): number => k * alive * Math.sin(at * rate + phase);
+      const down = m.farDown * (1 - near) - PULL.up * pull * m.stageH + drift(DRIFT.y, 1.3, 0.6);
+      put(
+        camera,
+        "transform",
+        `translate3d(${drift(DRIFT.x, 0.9, 0).toFixed(2)}px,${down.toFixed(2)}px,0) scale(${scale.toFixed(4)})`,
+      );
 
-      // How it is held: from its gathering pose into its reading pose, standing up on the way to
-      // turn once round its upright axis, shut: front, spine, back, fore-edge, front.
-      const spin = valueAt(plan.spin, at);
+      // How it is held. Gathering, the camera orbits round it and cranes up to look down into
+      // its pages; shut, it stands to face the camera, then turns once round its upright axis
+      // (front, fore-edge, back, spine, front), slowly at first, opening as the spine comes
+      // round, and lies back into its reading pose.
+      const spin = spinAt(plan, at);
       const upright = valueAt(plan.upright, at);
-      const lying = POSE.gather.pitch + (POSE.read.pitch - POSE.gather.pitch) * spin;
-      const pitch = lying + (POSE.upright.pitch - lying) * upright;
-      const yaw = POSE.gather.yaw + (POSE.read.yaw - POSE.gather.yaw) * spin + 360 * spin;
+      const orbitPitch = POSE.gather.from.pitch + (POSE.gather.to.pitch - POSE.gather.from.pitch) * move;
+      const orbitYaw = POSE.gather.from.yaw + (POSE.gather.to.yaw - POSE.gather.from.yaw) * move;
+      const lyingPitch = orbitPitch + (POSE.read.pitch - orbitPitch) * spin;
+      const lyingYaw = orbitYaw + (POSE.read.yaw - orbitYaw) * spin;
+      const pitch = lyingPitch + (POSE.upright.pitch - lyingPitch) * upright + drift(DRIFT.pitch, 1.1, 1.9);
+      const yaw = lyingYaw + (POSE.upright.yaw - lyingYaw) * upright - 360 * spin + drift(DRIFT.yaw, 0.75, 0.3);
       put(poseRef.current, "transform", `rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`);
 
       // The light.
@@ -446,9 +509,11 @@ export function ScrollBook() {
       const lit = glow > 0.001 || flare > 0.001;
       put(haloRef.current, "opacity", (Math.min(1, glow * 0.9 + flare * 0.6)).toFixed(3));
       put(haloRef.current, "transform", `scale(${(0.8 + 0.22 * glow + 0.15 * flare).toFixed(4)})`);
-      put(raysRef.current, "opacity", (glow * 0.85).toFixed(3));
+      // The beams and the light on the pages are the open book's; standing shut, only its halo.
+      const open = 1 - valueAt(plan.upright, at);
+      put(raysRef.current, "opacity", (glow * 0.85 * open).toFixed(3));
       put(raysRef.current, "transform", `scaleY(${(0.55 + 0.45 * glow).toFixed(4)})`);
-      put(washRef.current, "opacity", (glow * 0.75).toFixed(3));
+      put(washRef.current, "opacity", (glow * 0.75 * open).toFixed(3));
       put(flareRef.current, "opacity", flare.toFixed(3));
       put(flareRef.current, "transform", `scale(${(0.5 + 0.7 * flare).toFixed(4)})`);
       for (const node of [haloRef.current, raysRef.current, washRef.current, flareRef.current]) {
@@ -467,7 +532,6 @@ export function ScrollBook() {
       put(headingRef.current, "opacity", heading.toFixed(3));
       put(headingRef.current, "transform", `translate3d(0,${(-(1 - heading) * 36).toFixed(2)}px,0)`);
       put(headingRef.current, "visibility", heading > 0.001 ? "visible" : "hidden");
-      const reading = valueAt(plan.reading, at);
       put(underRef.current, "opacity", reading.toFixed(3));
       put(underRef.current, "transform", `translate3d(0,${((1 - reading) * 14).toFixed(2)}px,0)`);
       noteRefs.current.forEach((node, s) => {
@@ -508,8 +572,8 @@ export function ScrollBook() {
         const ax = flyer.from[0] * m.stageW;
         const ay = flyer.from[1] * m.stageH;
         // The pages are turned away a little (`POSE`), so they land a little in from the edges.
-        const bx = m.bookX + flyer.to[0] * 0.82 * m.bookW * m.farScale;
-        const by = m.bookY + m.farDown + flyer.to[1] * 0.85 * m.bookH * m.farScale;
+        const bx = m.bookX + flyer.to[0] * 0.82 * m.bookW * scale;
+        const by = m.bookY + down + flyer.to[1] * 0.7 * m.bookH * scale;
         // The arc's control point: above the middle of the way, so it rises and drops in.
         const cx = (ax + bx) / 2 + (bx - ax) * 0.1;
         const cy = Math.min(ay, by) - flyer.lift * m.stageH;
@@ -541,16 +605,16 @@ export function ScrollBook() {
         const vy = py - arc(ay, cy, by, back);
         const speed = Math.hypot(vx, vy);
         const sink = smooth(0.62, 1, t);
-        const scale = (1 + 0.1 * Math.sin(Math.PI * t)) * (1 - sink * (1 - m.farScale * 0.55));
+        const size = (1 + 0.1 * Math.sin(Math.PI * t)) * (1 - sink * (1 - scale * 0.55));
         const fade = clamp01(t / 0.08) * (1 - smooth(0.8, 0.995, t));
-        const spin = flyer.spin[0] + (flyer.spin[1] - flyer.spin[0]) * e;
+        const turn = flyer.spin[0] + (flyer.spin[1] - flyer.spin[0]) * e;
         const tumble = flyer.tumble * (1 - e) * (1 - e);
         put(node, "visibility", "visible");
         put(node, "opacity", fade.toFixed(3));
         put(
           node,
           "transform",
-          `translate3d(${px.toFixed(1)}px,${py.toFixed(1)}px,0) translate(-50%,-50%) perspective(700px) rotateX(${(tumble * 0.4).toFixed(2)}deg) rotateY(${tumble.toFixed(2)}deg) rotate(${spin.toFixed(2)}deg) scale(${scale.toFixed(4)})`,
+          `translate3d(${px.toFixed(1)}px,${py.toFixed(1)}px,0) translate(-50%,-50%) perspective(700px) rotateX(${(tumble * 0.4).toFixed(2)}deg) rotateY(${tumble.toFixed(2)}deg) rotate(${turn.toFixed(2)}deg) scale(${size.toFixed(4)})`,
         );
         if (trail) {
           const stretch = clamp01(speed / (m.stageW * 0.03));
@@ -685,7 +749,7 @@ export function ScrollBook() {
               aria-label="Biscuit’s book. Scroll to turn its pages, or use the buttons under it."
               className="absolute inset-0 select-none"
             >
-              <PlainCover.Provider value>
+              <PlainCover.Provider value={!printed}>
               <BookStage
                 motion
                 single={false}
@@ -738,7 +802,14 @@ export function ScrollBook() {
                       ))}
                     </div>
                   </div>
-                  <ClosedBook ref={solidRef} />
+                  <ClosedBook
+                    root={solidRef}
+                    front={solidFrontRef}
+                    body={solidBodyRefs}
+                    revealClip={revealClipRef}
+                    revealInner={revealInnerRef}
+                    revealBand={revealBandRef}
+                  />
                 </div>
               </BookStage>
               </PlainCover.Provider>
@@ -881,22 +952,50 @@ function FlyerLook({ look }: { look: Look }): ReactNode {
  * book is shut, so it can turn round and show every side. Its thickness is
  * `--t`, set when the stage is measured.
  */
-function ClosedBook({ ref }: { ref: React.Ref<HTMLDivElement> }) {
+function ClosedBook({
+  root,
+  front,
+  body,
+  revealClip,
+  revealInner,
+  revealBand,
+}: {
+  root: React.Ref<HTMLDivElement>;
+  front: React.Ref<HTMLDivElement>;
+  body: React.RefObject<(HTMLElement | null)[]>;
+  revealClip: React.Ref<HTMLDivElement>;
+  revealInner: React.Ref<HTMLDivElement>;
+  revealBand: React.Ref<HTMLDivElement>;
+}) {
+  const keep = (i: number) => (node: HTMLElement | null) => {
+    body.current[i] = node;
+  };
   return (
-    <div ref={ref} aria-hidden className={css.solid} style={{ visibility: "hidden" }}>
+    <div ref={root} aria-hidden className={css.solid} style={{ visibility: "hidden" }}>
       <div className={css.solidFrame} style={{ transform: `rotateY(${-HALF_TILT}deg)` }}>
-        <div className={`${css.solidFace} ${css.solidFront}`}>
-          <SideArt leafKey="cover" single={false} />
+        <div ref={front} className={`${css.solidFace} ${css.solidFront}`}>
+          {/* Plain cloth, and over it the printed cover, uncovered by a wave of light. */}
+          <PlainCover.Provider value>
+            <SideArt leafKey="cover" single={false} />
+          </PlainCover.Provider>
+          <div ref={revealClip} className={css.revealClip} style={{ transform: "translate3d(-100%,0,0)" }}>
+            <div ref={revealInner} className={css.revealInner} style={{ transform: "translate3d(100%,0,0)" }}>
+              <PlainCover.Provider value={false}>
+                <SideArt leafKey="cover" single={false} />
+              </PlainCover.Provider>
+            </div>
+          </div>
+          <div ref={revealBand} className={css.revealBand} style={{ opacity: 0 }} />
           <BoardFinish spine="left" />
         </div>
-        <div className={`${css.solidFace} ${css.solidBack}`}>
+        <div ref={keep(0)} className={`${css.solidFace} ${css.solidBack}`}>
           <SideArt leafKey="back-cover" single={false} />
           <BoardFinish spine="left" />
         </div>
-        <div className={`${css.solidFace} ${css.solidSpine}`} />
-        <div className={`${css.solidFace} ${css.solidFore}`} />
-        <div className={`${css.solidFace} ${css.solidTop}`} />
-        <div className={`${css.solidFace} ${css.solidBottom}`} />
+        <div ref={keep(1)} className={`${css.solidFace} ${css.solidSpine}`} />
+        <div ref={keep(2)} className={`${css.solidFace} ${css.solidFore}`} />
+        <div ref={keep(3)} className={`${css.solidFace} ${css.solidTop}`} />
+        <div ref={keep(4)} className={`${css.solidFace} ${css.solidBottom}`} />
       </div>
     </div>
   );

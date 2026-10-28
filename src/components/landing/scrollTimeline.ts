@@ -11,19 +11,27 @@
  * 2. Gather: photos and bits of scrapbook fly in on arcs and sink into its
  *    pages while the light and sparkles pour out of it.
  * 3. Close: the cover swings shut on the light, which flares and goes out.
+ *    The book stands up to face the camera, which pushes in, and a wave of
+ *    golden light sweeps across the plain cloth, leaving Biscuit's printed
+ *    cover behind it (`reveal`).
  * 4. Spin: shut, the book stands up and turns once round its upright axis,
- *    front, spine, back, fore-edge and front again, as the camera moves in.
- * 5. Read: it lies back into its reading pose and opens on its first page;
- *    then a page per stretch of scroll, with a rest on each spread.
- * 6. End: the back cover closes, the camera eases back, and the stage lets go.
+ *    front, fore-edge, back, spine and front again, as the camera moves in,
+ *    starting slowly. As the spine comes round its cover is already
+ *    swinging open, and it lies back into its reading pose open on its
+ *    first page: one movement. Then a page per stretch of scroll, with a
+ *    rest on each spread.
+ * 5. End: the back cover closes, the camera eases back, and the stage lets go.
  *
  * The book's spreads (`book` values) are: 0 shut, 1 the title spread (what
  * the keepsakes fly into, and the first page read), on to the last spread,
  * then the back cover.
  */
 
-/** A value at a beat. Between two keys the value eases from one to the other. */
-export type Key = readonly [beat: number, value: number];
+/**
+ * A value at a beat. Between two keys the value eases from one to the other,
+ * by the later key's own ease if it has one.
+ */
+export type Key = readonly [beat: number, value: number, ease?: (t: number) => number];
 
 export type Timeline = {
   beats: number;
@@ -33,10 +41,14 @@ export type Timeline = {
   camera: readonly Key[];
   /** The camera easing back as the book closes for good: 0 not at all, 1 fully. */
   pullBack: readonly Key[];
-  /** How far through its turn round the book is, shut (0 to 1). */
+  /** How far through its turn round the book is (0 to 1); read it with `spinAt`, which starts it slowly. */
   spin: readonly Key[];
   /** How far the book has stood up out of its lying pose to turn round (0 lying back, 1 upright). */
   upright: readonly Key[];
+  /** How far the wave of light has swept across the shut cover, leaving the printed one behind (0 to 1). */
+  reveal: readonly Key[];
+  /** The camera's move round the book as the keepsakes fly in: orbit, dolly in, crane up (0 to 1). */
+  gatherMove: readonly Key[];
   /** The golden light pouring out of the open book. */
   glow: readonly Key[];
   /** A flash: as the cover first opens, as it shuts on the light, and softer as the back closes. */
@@ -53,8 +65,8 @@ export type Timeline = {
 
 /** How long each part takes, in beats. A phone's are a little shorter. */
 const PACE = {
-  wide: { open: 0.7, gather: 1.6, close: 0.6, spin: 1.5, reopen: 0.7, firstRest: 0.4, turn: 0.6, rest: 0.4, last: 0.65, tail: 0.5 },
-  narrow: { open: 0.6, gather: 1.3, close: 0.5, spin: 1.25, reopen: 0.6, firstRest: 0.3, turn: 0.5, rest: 0.3, last: 0.55, tail: 0.4 },
+  wide: { open: 1.1, gather: 1.8, close: 0.6, reveal: 1.0, spin: 2.1, firstRest: 0.4, turn: 0.6, rest: 0.4, last: 0.65, tail: 0.5 },
+  narrow: { open: 0.95, gather: 1.5, close: 0.5, reveal: 0.85, spin: 1.8, firstRest: 0.3, turn: 0.5, rest: 0.3, last: 0.55, tail: 0.4 },
 } as const;
 
 /** The scroll each beat takes, as a share of the screen's height. */
@@ -75,17 +87,21 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
   const last = Math.max(count - 1, 3);
 
   // Shut until the stage is nearly in place (the lead is about a beat), then it opens.
-  const openAt = 0.7;
+  const openAt = 0.8;
   const openedAt = openAt + pace.open;
   const gatherAt = openedAt - 0.05;
   const gatheredAt = gatherAt + pace.gather;
   const closeAt = gatheredAt - 0.05;
   const shutAt = closeAt + pace.close;
-  const spinAt = shutAt + 0.05;
+  // Shut, it stands up to face the camera and its cover becomes the printed one.
+  const revealAt = shutAt + 0.15;
+  const revealedAt = revealAt + pace.reveal;
+  const spinAt = revealedAt + 0.05;
   const spunAt = spinAt + pace.spin;
-  // It lies back down as the turn round ends, and opens as it settles.
-  const reopenAt = spunAt - pace.spin * 0.12;
-  const reopenedAt = reopenAt + pace.reopen;
+  // The cover starts to swing open as the back has come round, on its way to the spine, and
+  // is open on the first page just as the book settles.
+  const reopenAt = spinAt + pace.spin * SPINE_COMES_ROUND;
+  const reopenedAt = spunAt + 0.1;
 
   const book: Key[] = [
     [0, 0],
@@ -94,7 +110,8 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
     [closeAt, 1],
     [shutAt, 0],
     [reopenAt, 0],
-    [reopenedAt, 1],
+    // Under way at once, so the cover is visibly opening as the book comes round to face us.
+    [reopenedAt, 1, swingOpen],
   ];
   const rests: number[] = [0];
   let at = reopenedAt;
@@ -117,9 +134,12 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
   return {
     beats,
     book,
+    // In on the cover as it changes, and the rest of the way as it turns round.
     camera: [
       [0, 0],
-      [spinAt, 0],
+      [shutAt, 0],
+      [revealAt + pace.reveal * 0.3, 0.6],
+      [revealedAt, 0.8],
       [spunAt, 1],
     ],
     pullBack: [
@@ -134,10 +154,20 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
     ],
     upright: [
       [0, 0],
-      [spinAt - 0.05, 0],
-      [spinAt + pace.spin * 0.25, 1],
+      [shutAt - pace.close * 0.3, 0],
+      [revealAt + 0.1, 1],
       [spunAt - pace.spin * 0.25, 1],
       [spunAt, 0],
+    ],
+    reveal: [
+      [0, 0],
+      [revealAt, 0],
+      [revealedAt, 1],
+    ],
+    gatherMove: [
+      [0, 0],
+      [openAt + pace.open * 0.5, 0],
+      [gatheredAt, 1],
     ],
     glow: [
       [0, 0],
@@ -146,6 +176,10 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
       [gatherAt + pace.gather * 0.4, 1],
       [closeAt, 0.95],
       [shutAt, 0],
+      // A warm light behind the cover as it changes.
+      [revealAt, 0],
+      [revealAt + pace.reveal * 0.5, 0.45],
+      [revealedAt + 0.2, 0],
     ],
     flare: [
       [0, 0],
@@ -156,15 +190,20 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
       [shutAt - pace.close * 0.3, 0],
       [shutAt - 0.02, 1],
       [shutAt + 0.3, 0],
+      // A glow as the printed cover is left behind.
+      [revealedAt - pace.reveal * 0.35, 0],
+      [revealedAt, 0.4],
+      [revealedAt + 0.35, 0],
       // A softer one as the back cover lands.
       [closedAt - pace.last * 0.25, 0],
       [closedAt - 0.02, 0.45],
       [closedAt + pace.tail * 0.6, 0],
     ],
+    // Gone before the camera pushes in on the cover, so the book never meets it.
     heading: [
       [0, 1],
-      [spinAt, 1],
-      [spinAt + pace.spin * 0.35, 0],
+      [shutAt - 0.1, 1],
+      [revealAt + 0.15, 0],
     ],
     reading: [
       [0, 0],
@@ -181,17 +220,35 @@ export function easeInOut(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+/** A board swinging open: moving straight away, slowing as it comes to rest. */
+export function swingOpen(t: number): number {
+  return 0.5 * t * t * (3 - 2 * t) + 0.5 * (1 - Math.pow(1 - t, 2.4));
+}
+
+/** Slower out and slower in: a turn that gathers itself before it goes. */
+export function easeInOutQuart(t: number): number {
+  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+}
+
+/** Where in the scroll (as a share of the spin's span) the cover starts to open: as the back has come round (`easeInOutQuart` at 0.5), on its way to the spine. */
+const SPINE_COMES_ROUND = 0.5;
+
+/** How far round the book is at `beat` (0 to 1): slow to start, fast through the middle, slow to settle. */
+export function spinAt(plan: Timeline, beat: number): number {
+  return valueAt(plan.spin, beat, easeInOutQuart);
+}
+
 /** The value at `beat`, eased between the keys either side of it, held past the ends. */
 export function valueAt(keys: readonly Key[], beat: number, ease: (t: number) => number = easeInOut): number {
   if (keys.length === 0) return 0;
   const first = keys[0]!;
   if (beat <= first[0]) return first[1];
   for (let i = 1; i < keys.length; i += 1) {
-    const [b1, v1] = keys[i]!;
+    const [b1, v1, own] = keys[i]!;
     if (beat <= b1) {
       const [b0, v0] = keys[i - 1]!;
       if (b1 <= b0) return v1;
-      return v0 + (v1 - v0) * ease((beat - b0) / (b1 - b0));
+      return v0 + (v1 - v0) * (own ?? ease)((beat - b0) / (b1 - b0));
     }
   }
   return keys[keys.length - 1]![1];
