@@ -53,13 +53,13 @@
 .camera {
   position: relative;
   flex: none;
-  width: min(1040px, 88vw, (100svh - 16rem) * 2);
+  width: min(880px, 76vw, (100svh - 19rem) * 2);
   aspect-ratio: 2 / 1;
   transform-origin: 50% 50%;
 }
 /* A phone: still a spread, nearly as wide as the screen (its near edge, turned toward us, looks wider). */
 .cameraNarrow {
-  width: min(92vw, (100svh - 18rem) * 2);
+  width: min(84vw, (100svh - 18rem) * 2);
 }
 
 /*
@@ -437,4 +437,151 @@
   .spark {
     animation: none;
   }
+}
+
+/* ----- The open halves' light: the V reads by its shading as much as its shape. ----- */
+
+.shadeLeftHalf,
+.shadeRightHalf {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: none;
+}
+.shadeLeftHalf {
+  left: 0;
+  background:
+    linear-gradient(to left, rgb(50 20 35 / 0.3), rgb(50 20 35 / 0.12) 14%, rgb(50 20 35 / 0) 38%),
+    linear-gradient(to left, rgb(50 20 35 / 0.1), rgb(50 20 35 / 0.06));
+}
+.shadeRightHalf {
+  left: 50%;
+  background:
+    linear-gradient(to right, rgb(50 20 35 / 0.24), rgb(50 20 35 / 0.06) 12%, rgb(50 20 35 / 0) 30%),
+    linear-gradient(to right, rgb(255 251 244 / 0), rgb(255 251 244 / 0.1));
+}
+
+/* ----- The shut book as a solid (`ClosedBook`). ----- */
+
+.solid {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  /* Where the engine slides a shut book: its right half to the middle. */
+  transform: translate3d(-25%, 0, 0);
+  pointer-events: none;
+  --t: 12px;
+  --sq: 1.2%;
+}
+/* The right half, tilted up from the spine as the open book's is. */
+.solidFrame {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  left: 50%;
+  width: 50%;
+  transform-origin: 0 50%;
+  transform-style: preserve-3d;
+}
+.solidFace {
+  position: absolute;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+/* The boards: the page grown by the squares at the head, the foot and the fore-edge. */
+.solidFront,
+.solidBack {
+  left: 0;
+  top: calc(-1 * var(--sq));
+  width: calc(100% + var(--sq));
+  height: calc(100% + 2 * var(--sq));
+  border-radius: 3px 10px 10px 3px;
+}
+.solidBack {
+  transform: translateZ(calc(-1 * var(--t))) rotateY(180deg);
+}
+.solidFront > *:first-child,
+.solidBack > *:first-child {
+  position: absolute;
+  inset: 0;
+}
+/* The spine: cloth rounding from board to board, lit where it turns to the light. */
+.solidSpine {
+  left: calc(-1 * var(--t));
+  top: calc(-1 * var(--sq));
+  width: var(--t);
+  height: calc(100% + 2 * var(--sq));
+  transform-origin: 100% 50%;
+  transform: rotateY(-90deg);
+  border-radius: 2px;
+  background:
+    linear-gradient(to bottom, rgb(255 255 255 / 0.18) 0 1.2%, transparent 1.2% 98.8%, rgb(255 255 255 / 0.18) 98.8%),
+    linear-gradient(
+      to right,
+      color-mix(in oklab, var(--color-rose) 62%, rgb(50 6 25)),
+      color-mix(in oklab, var(--color-rose) 92%, white) 38%,
+      var(--color-rose) 62%,
+      color-mix(in oklab, var(--color-rose) 66%, rgb(50 6 25))
+    );
+}
+/*
+ * The page block's edges: the cloth of a board at each end, the leaves
+ * between (fine lines), sat back a little from the boards. Across each face,
+ * front board first.
+ */
+.solidFore,
+.solidTop,
+.solidBottom {
+  --board: color-mix(in oklab, var(--color-rose) 80%, rgb(70 10 35));
+  --leaves: repeating-linear-gradient(var(--across), #fcf8f2 0 1.5px, #e4d9cb 1.5px 2.5px);
+}
+.solidFore {
+  --across: to right;
+  left: calc(100% + var(--sq));
+  top: calc(-1 * var(--sq));
+  width: var(--t);
+  height: calc(100% + 2 * var(--sq));
+  transform-origin: 0 50%;
+  transform: rotateY(90deg);
+  background:
+    linear-gradient(to right, var(--board) 0 14%, transparent 14% 86%, var(--board) 86%),
+    linear-gradient(to bottom, var(--board) 0 1.6%, transparent 1.6% 98.4%, var(--board) 98.4%),
+    linear-gradient(to right, rgb(60 30 40 / 0.18), rgb(60 30 40 / 0) 30% 70%, rgb(60 30 40 / 0.18)),
+    repeating-linear-gradient(to bottom, #fcf8f2 0 1.5px, #e8ded1 1.5px 2.5px);
+}
+.solidTop {
+  left: 0;
+  top: calc(-1 * var(--sq) - var(--t));
+  width: calc(100% + var(--sq));
+  height: var(--t);
+  transform-origin: 50% 100%;
+  transform: rotateX(90deg);
+  background:
+    linear-gradient(to bottom, var(--board) 0 14%, transparent 14% 86%, var(--board) 86%),
+    linear-gradient(to right, var(--board) 0 1.6%, transparent 1.6% 98.6%, var(--board) 98.6%),
+    repeating-linear-gradient(to right, #fdf9f3 0 1.5px, #ebe2d6 1.5px 2.5px);
+}
+.solidBottom {
+  left: 0;
+  top: calc(100% + var(--sq));
+  width: calc(100% + var(--sq));
+  height: var(--t);
+  transform-origin: 50% 0;
+  transform: rotateX(-90deg);
+  background:
+    linear-gradient(to bottom, var(--board) 0 14%, transparent 14% 86%, var(--board) 86%),
+    linear-gradient(to right, var(--board) 0 1.6%, transparent 1.6% 98.6%, var(--board) 98.6%),
+    linear-gradient(rgb(60 30 40 / 0.12), rgb(60 30 40 / 0.12)),
+    repeating-linear-gradient(to right, #fdf9f3 0 1.5px, #e2d7c9 1.5px 2.5px);
+}
+
+/*
+ * The book's pose: a layer for its transform, and nothing else. Not
+ * `.moving`: `will-change: opacity` groups what is inside it, which flattens
+ * it into one plane and loses every bit of the book's 3D.
+ */
+.posed {
+  will-change: transform;
 }
