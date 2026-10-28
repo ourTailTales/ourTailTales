@@ -19,10 +19,24 @@ function subscribe(onChange: () => void): () => void {
  * who asked, and it is below the fold, so nothing they can see moves.
  */
 export function BookPeekChooser({ still }: { still: ReactNode }) {
+  // Without WebGL2 the 3D book cannot be drawn: the still one instead.
   const reduce = useSyncExternalStore(
     subscribe,
-    () => window.matchMedia(REDUCE).matches,
+    () => window.matchMedia(REDUCE).matches || !canDraw3D(),
     () => false,
   );
-  return reduce ? still : <ScrollBook />;
+  return reduce ? still : <ScrollBook fallback={still} />;
+}
+
+let webgl: boolean | null = null;
+/** Whether this browser can draw the 3D book (WebGL2), asked once. */
+function canDraw3D(): boolean {
+  if (webgl === null) {
+    try {
+      webgl = Boolean(document.createElement("canvas").getContext("webgl2"));
+    } catch {
+      webgl = false;
+    }
+  }
+  return webgl;
 }
