@@ -2,6 +2,11 @@ import type { VercelConfig } from "@vercel/config/v1";
 
 export const config: VercelConfig = {
   framework: "nextjs",
+  // Next to the database. Supabase lives in Singapore, and a page that reads
+  // it five times from the default Washington region paid the Pacific five
+  // times over (two to three seconds for the library). From here the
+  // visitor crosses once and every query after that is local.
+  regions: ["sin1"],
   crons: [
     // The Hobby plan allows two cron jobs at one run per day, so
     // `api/cron/daily` runs every job in sequence rather than each needing a

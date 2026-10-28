@@ -1,10 +1,9 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pencil } from "lucide-react";
 
-import { CoverCanvas } from "@/components/book-viewer/PageCanvas";
-import { BUY_BAR_ROOM, BuyBar } from "@/components/create/BuyBar";
+import { BUY_BAR_ROOM, BuyBar, OrderButton } from "@/components/create/BuyBar";
 import { BuySheet, useHardcoverOffer } from "@/components/create/BuySheet";
 import { FlipBook, useNarrowScreen, type TurnVia } from "@/components/create/FlipBook";
 import { Blossom, Lavender, Petal, Sprig } from "@/components/create/Florals";
@@ -13,7 +12,7 @@ import styles from "@/components/create/warm.module.css";
 import { LockedWall } from "@/components/studio/LockedWall";
 import { usePrefersReducedMotion } from "@/hooks/useCoarsePointer";
 import { track } from "@/lib/analytics";
-import { anchorOf, bookPages, bookSpreads, leafLocked, spreadIndexOf, type Leaf } from "@/lib/book/spreads";
+import { anchorOf, bookPages, bookSpreads, leafLocked, spreadIndexOf } from "@/lib/book/spreads";
 import { summarizeTeaser } from "@/lib/book/teaser";
 import { selectablePhotos } from "@/lib/photo/dedupe";
 import { photoMapOf, useOurTailTalesStore } from "@/store/useOurTailTalesStore";
@@ -36,29 +35,32 @@ const PETAL_COLORS = [
  * Everything before this is the customer handing things over and waiting.
  * This is the moment they get something back, and it used to be the editor
  * opening on a cover with "Sign up to edit" across it. Now the cover they
- * have never seen arrives as a real-looking hardcover with a little burst of
- * petals and their pet's name in the headline, then opens on its title page,
- * and the whole book can be turned through from there (`FlipBook`), spread by
- * spread as it will be bound.
+ * have never seen arrives as a real-looking hardcover, shut, with their pet's
+ * name in the headline; then its front board swings open in 3D onto the title
+ * page with a little burst of petals, and the whole book can be turned
+ * through from there (`FlipBook`), leaf by leaf as it will be bound.
  *
  * It used to open on a single spread with the full price list sliding up
  * under it straight away, and the only way to see the rest was to leave for
- * the editor. Now the book comes first: a small bar pinned underneath
- * (`BuyBar`) is the hardcover's price and its order button the whole time,
- * and the full buy sheet arrives at the last page, or when asked for. Every
- * page has a pencil that opens the editor on that page, and coming back to
- * buy opens the book where they left it (`revealSpreadKey`). Without an
- * account the pages past the free preview are locked as they are in the
- * editor, with the editor's wall over them; ordering never needs one.
+ * the editor. Now the book comes first, with nothing drawn over its pages:
+ * "Edit this book" under it opens the editor on the page being looked at, and
+ * an Order button floats at the bottom right the whole time, which goes to
+ * the finish step (`onOrder`) — this same book with the ways to buy it laid
+ * out underneath. Coming back opens the book where they left it
+ * (`revealSpreadKey`). Without an account the pages past the free preview
+ * are locked as they are in the editor, with the editor's wall over them;
+ * ordering never needs one.
  *
  * Drawn with the same `CoverCanvas` and `PageCanvas` the editor and the print
  * file use, so what is celebrated is exactly what would be bound. With reduced
  * motion there is no burst, no flying and no page-turn; the book is simply
  * there, and opens when asked.
  *
- * `sheet` is the quieter version for coming back to buy — from the editor's
- * order button, or after making the book longer — with the open book, the
- * sheet already under it, and none of the fanfare.
+ * `sheet` is the quieter version for coming back to buy — the finish step,
+ * from the Order button or the editor's, or after making the book longer —
+ * with the open book, the sheet already under it, a bar pinned under that
+ * (`BuyBar`), and none of the fanfare. `revisit` is the book opened again
+ * from the library: the first showing, without the petals.
  */
 export function BookReveal({
   mode,
@@ -68,9 +70,15 @@ export function BookReveal({
   onMakeChanges,
   unlocked,
   onUnlock,
+  onOrder,
   focusSheet = false,
+  revisit = false,
 }: {
   mode: "full" | "sheet";
+  /** Opened again from the library rather than just written. */
+  revisit?: boolean;
+  /** To the finish step, where the ways to buy are laid out under the book. */
+  onOrder: () => void;
   /** Coming back from making the book longer: the sheet is what they were on. */
   focusSheet?: boolean;
   onBuyHardcover: () => void;
@@ -104,7 +112,6 @@ export function BookReveal({
   const rememberRevealSpread = useOurTailTalesStore((state) => state.rememberRevealSpread);
   const found = spreadIndexOf(spreads, remembered);
   const index = found !== -1 ? found : Math.min(1, spreads.length - 1);
-  const [turn, setTurn] = useState<{ dir: 1 | -1; count: number }>({ dir: 1, count: 0 });
   const layout = single ? "page" : "spread";
 
   useEffect(() => {
@@ -126,12 +133,14 @@ export function BookReveal({
     return () => window.clearTimeout(timer);
   }, [opened]);
 
-  // The full sheet: there from the start when coming back to buy, otherwise
-  // at the last page or when the bar is asked for it.
+  // The full sheet: only on the finish step, where it is there from the
+  // start. The preview's Order button goes there instead.
   const [sheetOpen, setSheetOpen] = useState(mode === "sheet");
   /** A request to bring the sheet into view, and how far up the screen. */
+  // On the finish step the ways to buy are what was asked for, from the
+  // Order button or the editor's, so they are brought into view.
   const [scrollAsk, setScrollAsk] = useState<{ share: number; delay: number; count: number } | null>(
-    focusSheet ? { share: 0.12, delay: 300, count: 0 } : null,
+    mode === "sheet" || focusSheet ? { share: 0.12, delay: 300, count: 0 } : null,
   );
   const showSheet = useCallback(
     (via: "last_spread" | "bar", at: number = index) => {
@@ -141,11 +150,11 @@ export function BookReveal({
         // From the bar, the sheet is what was asked for; at the last page the
         // back of the book stays in sight above it.
         share: via === "bar" ? 0.12 : 0.36,
-        delay: via === "bar" ? 80 : sheetOpen ? 0 : 600,
+        delay: via === "bar" ? 80 : sheetOpen ? 0 : reducedMotion ? 600 : 1300,
         count: (before?.count ?? 0) + 1,
       }));
     },
-    [sheetOpen, mode, index, spreads.length],
+    [sheetOpen, mode, index, spreads.length, reducedMotion],
   );
 
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -168,27 +177,27 @@ export function BookReveal({
 
   const onTurn = useCallback(
     (delta: 1 | -1, via: TurnVia) => {
-      const next = Math.min(Math.max(index + delta, 0), spreads.length - 1);
-      if (next === index) return;
+      // From where the store says the book is now, not where it was when this
+      // was last drawn: taps faster than a render each still turn a page.
+      const live = spreadIndexOf(spreads, useOurTailTalesStore.getState().revealSpreadKey);
+      const from = live !== -1 ? live : index;
+      const next = Math.min(Math.max(from + delta, 0), spreads.length - 1);
+      if (next === from) return;
       rememberRevealSpread(anchorOf(spreads[next]!));
-      setTurn((before) => ({ dir: delta, count: before.count + 1 }));
       track("reveal_flip", { spread: next + 1, of: spreads.length, via, layout, mode });
-      if (next === spreads.length - 1) showSheet("last_spread", next);
+      if (mode === "sheet" && next === spreads.length - 1) showSheet("last_spread", next);
     },
     [index, spreads, rememberRevealSpread, layout, mode, showSheet],
   );
 
   /** To the editor, turned to `key`, remembering this spread for the way back. */
-  const editAt = (key: string, from: "pencil" | "sheet", what: string): void => {
+  const editAt = (key: string, from: "button" | "sheet", what: string): void => {
     rememberRevealSpread(key, true);
-    track("reveal_edit_opened", { from, page: what, spread: index + 1, of: spreads.length, layout, mode });
+    track("reveal_edit_opened", { from, page: what, spread: index + 1, of: spreads.length, layout, mode, revisit });
     onMakeChanges(key);
   };
-  const onEdit = (leaf: Leaf): void => {
-    const what = leaf.kind === "page" ? leaf.page.kind : leaf.kind === "front" ? "cover" : "back-cover";
-    editAt(leaf.key, "pencil", what);
-  };
   const current = spreads[index];
+  const editBook = (): void => editAt(current ? anchorOf(current) : "cover", "button", "current");
 
   // Past the free preview, the editor's wall on the page itself. Its order
   // button is the bar's: no account is needed to buy the book.
@@ -222,9 +231,7 @@ export function BookReveal({
   return (
     <div className={`relative ${opened ? BUY_BAR_ROOM : ""}`}>
       <div
-        className={`relative flex flex-col items-center px-1 text-center ${
-          opened ? "pb-6 pt-2" : "min-h-[78svh] justify-center pb-10"
-        }`}
+        className="relative flex flex-col items-center px-1 pb-6 pt-2 text-center"
       >
         {mode === "full" ? (
           <>
@@ -234,7 +241,13 @@ export function BookReveal({
         ) : null}
 
         <h1 className="relative font-display text-[1.55rem] leading-tight text-(--ott-ink) sm:text-[2.6rem]">
-          {name ? `${possessive(name)} book is ready` : "Your book is ready"}{" "}
+          {revisit
+            ? name
+              ? `${possessive(name)} book`
+              : "Your book"
+            : name
+              ? `${possessive(name)} book is ready`
+              : "Your book is ready"}{" "}
           <span aria-hidden className="whitespace-nowrap">💕</span>
         </h1>
         {focusSheet ? (
@@ -247,50 +260,39 @@ export function BookReveal({
           </p>
         )}
 
-        {!opened ? (
-          <button
-            type="button"
-            onClick={() => setOpened(true)}
-            aria-label="Open the book"
-            className="relative mt-8 w-[min(72vw,22rem)] [perspective:1600px]"
-          >
-            <span className={`block ${styles.rise}`}>
-              <span className={`block ${styles.hardcover} overflow-visible`}>
-                <span className="block overflow-hidden rounded-[4px_10px_10px_4px]">
-                  <CoverCanvas meta={meta} photos={photoList} full />
-                </span>
-                <span className={styles.gloss} />
-              </span>
-            </span>
-            {reducedMotion ? null : <PetalBurst />}
-            <span className="mt-6 inline-flex items-center gap-1 text-base font-semibold text-(--ott-rose-deep)">
-              Open it <ChevronRight aria-hidden className="size-4" />
-            </span>
-          </button>
-        ) : (
-          <section
-            aria-label={name ? `${possessive(name)} book` : "Your book"}
-            className={`relative mt-5 w-full max-w-4xl ${mode === "full" ? styles.openSpread : ""}`}
-          >
-            <FlipBook
-              spreads={spreads}
-              index={index}
-              turn={turn}
-              single={single}
-              reducedMotion={reducedMotion}
-              onTurn={onTurn}
-              onEdit={onEdit}
-              unlocked={unlocked}
-              wall={wall}
-              onUnlock={onUnlock}
-              meta={meta}
-              chapters={chapters}
-              photoMap={photoMap}
-              photoList={photoList}
-            />
-            {single ? null : <Blossom className="absolute right-3 -top-4 size-9 rotate-12" />}
-          </section>
-        )}
+        {/* Shut at first, as a real hardcover, then its front board swings
+            open onto the first spread with the petals; the book is the same
+            one either way, so nothing jumps as it opens. */}
+        <section
+          aria-label={name ? `${possessive(name)} book` : "Your book"}
+          className="relative mt-5 w-full max-w-4xl"
+        >
+          <FlipBook
+            spreads={spreads}
+            index={index}
+            single={single}
+            reducedMotion={reducedMotion}
+            onTurn={onTurn}
+            unlocked={unlocked}
+            wall={wall}
+            onUnlock={onUnlock}
+            meta={meta}
+            chapters={chapters}
+            photoMap={photoMap}
+            photoList={photoList}
+            closed={!opened}
+            onOpen={() => setOpened(true)}
+            invite={mode === "full"}
+          />
+          {opened && mode === "full" && !revisit && !reducedMotion ? <PetalBurst /> : null}
+          {single || !opened ? null : <Blossom className="absolute right-3 -top-4 size-9 rotate-12" />}
+        </section>
+
+        {/* On a phone the preview's Edit sits in the floating row, beside Order. */}
+        <EditButton
+          onEdit={editBook}
+          className={`mt-3 ${mode === "full" ? "hidden sm:inline-flex" : "inline-flex"} ${opened ? "" : "invisible"}`}
+        />
       </div>
 
       {opened && sheetOpen ? (
@@ -305,8 +307,32 @@ export function BookReveal({
         </div>
       ) : null}
 
-      {opened ? <BuyBar onBuyHardcover={onBuyHardcover} onSeeOptions={() => showSheet("bar")} /> : null}
+      {!opened ? null : mode === "sheet" ? (
+        <BuyBar onBuyHardcover={onBuyHardcover} onSeeOptions={() => showSheet("bar")} />
+      ) : (
+        <OrderButton
+          leading={<EditButton onEdit={editBook} className="inline-flex bg-(--ott-paper)/95 shadow-[0_8px_20px_-12px_rgb(138_52_73/0.5)] ring-1 ring-(--ott-line)" />}
+          onOrder={() => {
+            track("reveal_order_opened", { spread: index + 1, of: spreads.length, layout, revisit });
+            onOrder();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** "Edit this book": into the editor, on the page being looked at. Its `display` comes from `className`. */
+function EditButton({ onEdit, className = "" }: { onEdit: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onEdit}
+      className={`min-h-11 items-center gap-1.5 rounded-full px-4 text-base font-semibold text-(--ott-rose-deep) underline decoration-(--ott-blush) decoration-2 underline-offset-[6px] transition-colors hover:bg-(--ott-blush-wash) ${className}`}
+    >
+      <Pencil aria-hidden className="size-4" />
+      Edit this book
+    </button>
   );
 }
 
@@ -332,7 +358,7 @@ function PetalBurst() {
     [],
   );
   return (
-    <span aria-hidden className="pointer-events-none absolute left-1/2 top-[40%] block size-0">
+    <span aria-hidden className="pointer-events-none absolute left-1/2 top-[34%] block size-0">
       {petals.map((petal) => (
         <Petal
           key={petal.index}

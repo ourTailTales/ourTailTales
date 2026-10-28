@@ -93,7 +93,7 @@ export function Faq() {
       <div className="relative mx-auto max-w-3xl px-4 py-16 sm:px-8 sm:py-24">
         <div className="text-center">
           <p className="ott-eyebrow">Good questions</p>
-          <h2 id="faq-heading" className="mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
+          <h2 id="faq-heading" style={{ ["--i" as string]: 1 }} className="ott-reveal mt-2 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-[2.6rem]">
             Questions, answered
           </h2>
           <p className="mt-3 text-pretty text-base leading-7 text-ink-soft sm:text-lg">
@@ -102,10 +102,11 @@ export function Faq() {
         </div>
 
         <div className="mt-10 grid gap-3.5">
-          {faqs.map((faq) => (
+          {faqs.map((faq, i) => (
             <details
               key={faq.question}
-              className="group rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgb(59_42_49/0.06)] transition-shadow open:shadow-lift"
+              style={{ ["--i" as string]: Math.min(i, 6) }}
+              className="ott-reveal group rounded-2xl border border-line bg-card shadow-[0_1px_2px_rgb(59_42_49/0.06)] transition-shadow open:shadow-lift"
             >
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 text-left font-display text-lg font-bold text-ink marker:content-none sm:px-6 [&::-webkit-details-marker]:hidden">
                 <span>{faq.question}</span>
@@ -135,8 +136,8 @@ export function FinalCta() {
   return (
     <section aria-labelledby="final-heading" className="relative w-full overflow-hidden">
       <div className="mx-auto max-w-4xl px-4 pb-20 pt-16 text-center sm:px-8 sm:pb-28 sm:pt-20">
-        <Orn name="garland" className="mx-auto h-auto w-full max-w-xl" />
-        <h2 id="final-heading" className="mt-6 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-5xl sm:leading-tight">
+        <Orn name="garland" className="ott-reveal ott-reveal--bloom mx-auto h-auto w-full max-w-xl" />
+        <h2 id="final-heading" style={{ ["--i" as string]: 1 }} className="ott-reveal mt-6 text-balance font-display text-3xl font-bold leading-tight text-ink sm:text-5xl sm:leading-tight">
           Their story is still in your camera roll.
         </h2>
         <p className="mx-auto mt-4 max-w-xl text-lg leading-8 text-ink-soft">

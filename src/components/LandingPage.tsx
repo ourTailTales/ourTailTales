@@ -3,6 +3,7 @@ import { Faq, FinalCta } from "@/components/landing/Faq";
 import { FloralSprite } from "@/components/landing/Florals";
 import { Footer } from "@/components/landing/Footer";
 import { HowItWorks } from "@/components/landing/HowItWorks";
+import { LandingMotion } from "@/components/landing/LandingMotion";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { ProductListing } from "@/components/landing/ProductListing";
 import { ReelSection } from "@/components/landing/ReelSection";
@@ -35,6 +36,8 @@ export function LandingPage() {
     <main id="main-content" className="relative w-full flex-1 overflow-x-clip">
       {/* The flowers every section draws from. Once per page. */}
       <FloralSprite />
+      {/* Things rising into place as they scroll into view. */}
+      <LandingMotion />
 
       <LandingHero />
       <ReelSection />

@@ -372,6 +372,9 @@ export function BookFlow({
   if (readyHeld && funnelState === "ai_generating") setReadyHeld(false);
   const holdingReady =
     revealing && revealPending === "first" && !finishing && !readyHeld && !nothingWritten;
+  // Shown off as it was first revealed: just written, or opened again from
+  // the library. The finish step and a book made longer get the buy sheet.
+  const showingOff = (revealPending === "first" || revealPending === "revisit") && !finishing;
   useEffect(() => {
     if (!holdingReady) return;
     const timer = window.setTimeout(() => setReadyHeld(true), READY_HOLD_MS);
@@ -477,8 +480,10 @@ export function BookFlow({
             {notice ? <FlowNotice>{notice}</FlowNotice> : null}
             {gaps}
             <BookReveal
-              mode={revealPending === "first" && !finishing ? "full" : "sheet"}
+              mode={showingOff ? "full" : "sheet"}
+              revisit={revealPending === "revisit"}
               focusSheet={revealPending === "extended"}
+              onOrder={onFinish}
               onBuyHardcover={orderFromReveal}
               prepareDraft={prepareDraft}
               onExtend={onExtend}

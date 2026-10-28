@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronUp, Loader2 } from "lucide-react";
+import { ChevronRight, ChevronUp, Loader2 } from "lucide-react";
 import { createPortal } from "react-dom";
 
 import { friendlyStep, useHardcoverOffer } from "@/components/create/BuySheet";
@@ -84,6 +84,46 @@ export function BuyBar({
           Order
         </button>
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * The way to buy while the book is being shown off: one button, floating at
+ * the bottom right for as long as the book is open.
+ *
+ * It does not order on the spot. It goes to the finish step (`onOrder`), the
+ * same book with both ways to buy laid out under it, where the hardcover, the
+ * PDF and a longer book can be weighed side by side. Like the bar it makes
+ * the print files ahead (`usePrintPrerender`), so that by the time the
+ * hardcover is chosen there most of the work is already done.
+ *
+ * On `<body>` for the same reason as the bar. `leading` sits at the other end
+ * of the same row, on a phone only: there the button would otherwise cover
+ * whatever is under the book.
+ */
+export function OrderButton({ onOrder, leading }: { onOrder: () => void; leading?: React.ReactNode }) {
+  const { placements, memoriesReady } = useHardcoverOffer();
+  usePrintPrerender({ enabled: memoriesReady, placements });
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      className={`book-editor-field ${styles.warm} pointer-events-none fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6`}
+    >
+      {leading ? <div className="pointer-events-auto mr-auto sm:hidden">{leading}</div> : null}
+      <button
+        type="button"
+        onClick={onOrder}
+                className={`pointer-events-auto inline-flex min-h-14 items-center gap-2 rounded-full bg-(--ott-rose) py-2 pl-6 pr-4 text-white shadow-[0_14px_30px_-12px_rgb(138_52_73/0.75)] transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-(--ott-rose-deep) ${styles.sticker}`}
+      >
+        <span className="flex flex-col items-start leading-tight">
+          <span className="text-base font-semibold">Order</span>
+          <span className="text-xs font-medium text-white/85">Hardcover or PDF</span>
+        </span>
+        <ChevronRight aria-hidden className="size-5" />
+      </button>
     </div>,
     document.body,
   );

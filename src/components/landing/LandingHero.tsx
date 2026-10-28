@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { CtaButton } from "@/components/landing/CtaButton";
 import { Orn } from "@/components/landing/Orn";
@@ -22,6 +22,8 @@ export function LandingHero() {
   return (
     <section
       aria-labelledby="hero-heading"
+      // `LandingMotion` writes how far it has scrolled here, for the layers' depth.
+      data-hero
       className="relative isolate overflow-hidden pt-[env(safe-area-inset-top)]"
     >
       <HeroWashes />
@@ -44,14 +46,14 @@ export function LandingHero() {
 
             <h1
               id="hero-heading"
-              className="animate-fade-up-delay mt-5 text-balance font-display text-[2.4rem] font-bold leading-[1.14] tracking-tight text-ink sm:text-[3.4rem] lg:text-[4rem] lg:leading-[1.1]"
+              className="mt-5 text-balance font-display text-[2.4rem] font-bold leading-[1.14] tracking-tight text-ink sm:text-[3.4rem] lg:text-[4rem] lg:leading-[1.1]"
             >
-              Their whole{" "}
+              <Words from={0}>Their whole</Words>{" "}
               <span className="relative inline-block text-rose">
-                sweet life
-                <Swash className="absolute -bottom-2 left-0 h-3.5 w-full text-blush sm:-bottom-3 sm:h-4" />
+                <Words from={2}>sweet life</Words>
+                <Swash className="ott-swash absolute -bottom-2 left-0 h-3.5 w-full text-blush sm:-bottom-3 sm:h-4" />
               </span>
-              , in a book you can hold.
+              <Words from={4}>, in a book you can hold.</Words>
             </h1>
 
             <p className="animate-fade-up-delay-2 mt-6 max-w-xl text-pretty text-lg leading-8 text-ink-soft sm:text-xl sm:leading-9">
@@ -89,9 +91,11 @@ export function LandingHero() {
 function HeroBook() {
   return (
     <div className="relative mx-auto aspect-[1/0.86] w-full max-w-[22rem] sm:max-w-[34rem] lg:max-w-none">
-      {/* Cover, propped at the back right. */}
+      {/* Cover, propped at the back right, nearest the reader: it drifts most. */}
+      <div className="ott-depth absolute right-[-1%] top-[1%] z-20 w-[36%]" style={{ "--depth": -0.12 } as CSSProperties}>
+      <div className="ott-prop">
       <div
-        className="ott-float-slow absolute right-[-1%] top-[1%] z-20 w-[36%]"
+        className="ott-float-slow"
         style={{ "--r": "7deg" } as CSSProperties}
       >
         <span aria-hidden className="ott-tape ott-tape--gingham left-1/2 top-[-6%] w-[46%] -translate-x-1/2 rotate-[-4deg]" style={{ "--tape": "var(--color-sage)" } as CSSProperties} />
@@ -107,9 +111,13 @@ function HeroBook() {
           />
         </div>
       </div>
+      </div>
+      </div>
 
-      {/* The open spread. */}
-      <div className="absolute inset-x-[1%] top-[20%] z-10 -rotate-2">
+      {/* The open spread, laid down as the page opens. */}
+      <div className="ott-depth absolute inset-x-[1%] top-[20%] z-10" style={{ "--depth": -0.05 } as CSSProperties}>
+      <div className="ott-lay">
+      <div className="-rotate-2">
         {/* Page edges under the spread, so it reads as a thick book. */}
         <div aria-hidden className="absolute inset-x-[1.5%] -bottom-[2.4%] h-full rounded-[6px] bg-[#f3e7df] shadow-lift" />
         <div aria-hidden className="absolute inset-x-[0.75%] -bottom-[1.2%] h-full rounded-[6px] bg-[#faf1ea]" />
@@ -140,18 +148,64 @@ function HeroBook() {
           </div>
         </div>
       </div>
+      </div>
+      </div>
 
       {/* Decoration. */}
-      <Orn name="posy" className="absolute -bottom-[10%] -left-[12%] z-20 w-[44%] rotate-[-8deg]" />
-      <Orn name="butterfly" className="ott-float absolute left-[6%] top-[3%] z-20 w-[11%]" style={{ "--r": "-14deg" } as CSSProperties} />
-      <Orn name="bow" className="absolute left-[38%] top-[13.5%] z-20 w-[16%] rotate-[-6deg]" />
-      <Orn name="heart" className="absolute bottom-[12%] right-[3%] z-20 w-[10%] rotate-12" />
-      <Orn name="sparkle" className="absolute right-[38%] top-[4%] z-0 w-[6%]" />
-      <Orn name="sparkle-rose" className="absolute bottom-[4%] right-[24%] z-0 w-[4%]" />
+      <Bloom i={0} depth={-0.18} className="absolute -bottom-[10%] -left-[12%] z-20 w-[44%]">
+        <Orn name="posy" className="w-full rotate-[-8deg]" />
+      </Bloom>
+      <Bloom i={1} depth={-0.22} className="absolute left-[6%] top-[3%] z-20 w-[11%]">
+        <Orn name="butterfly" className="ott-float w-full" style={{ "--r": "-14deg" } as CSSProperties} />
+      </Bloom>
+      <Bloom i={2} depth={-0.08} className="absolute left-[38%] top-[13.5%] z-20 w-[16%]">
+        <Orn name="bow" className="w-full rotate-[-6deg]" />
+      </Bloom>
+      <Bloom i={3} depth={-0.14} className="absolute bottom-[12%] right-[3%] z-20 w-[10%]">
+        <Orn name="heart" className="w-full rotate-12" />
+      </Bloom>
+      <Bloom i={4} depth={0.04} className="absolute right-[38%] top-[4%] z-0 w-[6%]">
+        <Orn name="sparkle" className="w-full" />
+      </Bloom>
+      <Bloom i={5} depth={0.06} className="absolute bottom-[4%] right-[24%] z-0 w-[4%]">
+        <Orn name="sparkle-rose" className="w-full" />
+      </Bloom>
 
       <p aria-hidden className="ott-hand absolute -bottom-[4%] right-[8%] z-20 rotate-[-3deg] text-xl text-rose sm:text-2xl">
         chapter one, page eleven ♡
       </p>
+    </div>
+  );
+}
+
+/**
+ * Words that rise into place one after another as the page opens, each a
+ * span of its own (`ott-word`); `from` is the first word's place in the line.
+ * Read as the plain words they are.
+ */
+function Words({ children, from }: { children: string; from: number }) {
+  return (
+    <>
+      {children.split(/(\s+)/).map((part, at) =>
+        /^\s+$/.test(part) ? (
+          part
+        ) : (
+          <span key={at} className="ott-word" style={{ "--w": from + at / 2 } as CSSProperties}>
+            {part}
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A flower or a sticker on the hero, opening out after the book lands, and drifting with the scroll. */
+function Bloom({ i, depth, className, children }: { i: number; depth: number; className: string; children: ReactNode }) {
+  return (
+    <div className={`ott-depth ${className}`} style={{ "--depth": depth } as CSSProperties}>
+      <div className="ott-bloom-in" style={{ "--i": i } as CSSProperties}>
+        {children}
+      </div>
     </div>
   );
 }

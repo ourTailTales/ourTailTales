@@ -146,7 +146,12 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  /* Clipped, not hidden: with `html` not `visible` too, `hidden` would make
+     the body a scroll box of its own (one that never scrolls), and anything
+     `position: sticky` in the page (the landing book's pinned stage) would
+     stick to it instead of the window, which is to say never. */
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 ::selection {
@@ -572,4 +577,222 @@ body {
   -webkit-user-drag: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* ===================== Landing page motion =====================
+   Paper being laid down on a scrapbook page: things rise into place, prints
+   drop and settle with a little give, flowers open out. Transform and
+   opacity only, and none of it for anyone who asked for less motion.
+
+   An element marked `ott-reveal` waits, unseen, only once the page's script
+   has said it can show it (`data-ott-motion` on the root, set by
+   `LandingMotion` after hydration, when everything already on screen is
+   marked shown), and shows as it scrolls into view (`data-in`). Without the
+   script, or with reduced motion, everything is simply there.
+   `--i` staggers a group. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-ott-motion] .ott-reveal {
+    transition:
+      opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--i, 0) * 90ms);
+  }
+  [data-ott-motion] .ott-reveal:not([data-in]) {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  /* A print dropped onto the page: from a little above, turned, then pressed flat. */
+  [data-ott-motion] .ott-reveal--drop {
+    transition:
+      opacity 0.5s ease-out,
+      transform 0.95s cubic-bezier(0.34, 1.45, 0.5, 1);
+    transition-delay: calc(var(--i, 0) * 120ms);
+  }
+  [data-ott-motion] .ott-reveal--drop:not([data-in]) {
+    opacity: 0;
+    transform: translate3d(0, -36px, 0) rotate(var(--drop-r, -9deg)) scale(1.08);
+  }
+  /* A flower or a sticker opening out. */
+  [data-ott-motion] .ott-reveal--bloom {
+    transition:
+      opacity 0.6s ease-out,
+      transform 1.1s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition-delay: calc(var(--i, 0) * 110ms + 150ms);
+  }
+  [data-ott-motion] .ott-reveal--bloom:not([data-in]) {
+    opacity: 0;
+    transform: scale(0.55) rotate(-24deg);
+  }
+  /* A step's number, stamped on. */
+  [data-ott-motion] .ott-reveal--pop {
+    transition:
+      opacity 0.3s ease-out,
+      transform 0.6s cubic-bezier(0.34, 1.8, 0.64, 1);
+    transition-delay: calc(var(--i, 0) * 120ms + 350ms);
+  }
+  [data-ott-motion] .ott-reveal--pop:not([data-in]) {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+
+  /* The headline's words, rising one after another on arrival. */
+  .ott-word {
+    display: inline-block;
+    animation: ott-word 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--w, 0) * 60ms + 60ms);
+  }
+  /* The hand-drawn underline drawing itself under "sweet life". */
+  .ott-swash path {
+    stroke-dasharray: 220;
+    stroke-dashoffset: 220;
+    animation: ott-swash 1.1s cubic-bezier(0.65, 0, 0.35, 1) 0.75s forwards;
+  }
+  .ott-swash path + path {
+    animation-delay: 1s;
+  }
+
+  /* A design's two pages dealt onto the table, one after the other. */
+  .ott-deal {
+    rotate: var(--deal-r, 0deg);
+    animation: ott-deal 0.75s cubic-bezier(0.34, 1.35, 0.5, 1) both;
+    animation-delay: calc(var(--i, 0) * 110ms);
+  }
+
+  /* A margin note, written in as the page it describes comes round. */
+  .ott-note-in {
+    animation: ott-note-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* The hero's book arriving: the spread laid down, the cover propped up. */
+  .ott-lay {
+    animation: ott-lay 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+  }
+  .ott-prop {
+    animation: ott-prop 1.2s cubic-bezier(0.34, 1.3, 0.5, 1) 0.45s both;
+  }
+  .ott-bloom-in {
+    animation: ott-bloom-in 1.1s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation-delay: calc(var(--i, 0) * 110ms + 700ms);
+  }
+
+  /* The call to action: a glint across it now and then, and on hover. */
+  .ott-cta {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .ott-cta::after {
+    content: "";
+    position: absolute;
+    inset: -20% auto -20% 0;
+    width: 40%;
+    background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.45), transparent);
+    transform: translate3d(-160%, 0, 0) skewX(-18deg);
+    animation: ott-glint 5.5s cubic-bezier(0.45, 0, 0.2, 1) 2.2s infinite;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .ott-cta:hover::after {
+    animation: ott-glint-once 0.8s cubic-bezier(0.45, 0, 0.2, 1);
+  }
+  .ott-cta svg {
+    transition: transform 0.45s cubic-bezier(0.34, 1.8, 0.64, 1);
+  }
+  .ott-cta:hover svg {
+    transform: rotate(-28deg) scale(1.18);
+  }
+
+  /* The hero's layers drift apart a little as the page scrolls past them:
+     `--hero-scroll` (pixels scrolled, written by `LandingMotion`) times
+     each layer's `--depth`. */
+  .ott-depth {
+    transform: translate3d(0, calc(var(--hero-scroll, 0) * var(--depth, 0) * 1px), 0);
+  }
+}
+
+@keyframes ott-word {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0.45em, 0) rotate(2deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ott-deal {
+  from {
+    opacity: 0;
+    transform: translate3d(18%, -10%, 0) rotate(9deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Without motion a dealt page still lies at its angle. */
+@media (prefers-reduced-motion: reduce) {
+  .ott-deal {
+    rotate: var(--deal-r, 0deg);
+  }
+}
+@keyframes ott-swash {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ott-note-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 6px, 0) rotate(-1.5deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ott-lay {
+  from {
+    transform: translate3d(0, 46px, 0) rotate(-7deg) scale(0.94);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes ott-prop {
+  from {
+    opacity: 0;
+    transform: translate3d(40px, -30px, 0) rotate(16deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ott-bloom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-30deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ott-glint {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  }
+  22%,
+  100% {
+    transform: translate3d(360%, 0, 0) skewX(-18deg);
+  }
+}
+@keyframes ott-glint-once {
+  from {
+    transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  }
+  to {
+    transform: translate3d(360%, 0, 0) skewX(-18deg);
+  }
 }

@@ -23,7 +23,7 @@ export function CtaButton({
   return (
     <Link
       href="/create"
-      className={`ott-btn ${size === "lg" ? "ott-btn-lg" : ""} ${className}`}
+      className={`ott-btn ott-cta ${size === "lg" ? "ott-btn-lg" : ""} ${className}`}
     >
       <PawPrint aria-hidden className="size-5 shrink-0 -rotate-12" strokeWidth={2.2} />
       {CTA_LABEL}

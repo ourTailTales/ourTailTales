@@ -23,3 +23,21 @@ export async function createAuthServerClient() {
     },
   });
 }
+
+/**
+ * Who is signed in, from the session cookie's own signature.
+ *
+ * `getUser()` asks the Auth server every time, a round trip before the page can
+ * start. `getClaims()` checks the token against the project's published keys,
+ * which are fetched once and cached, so it costs nothing on most requests.
+ * Reads still go through the visitor's session, so row rules decide what they
+ * see either way.
+ */
+export async function signedInUser(
+  supabase: Awaited<ReturnType<typeof createAuthServerClient>>,
+): Promise<{ id: string; email: string | undefined } | null> {
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) return null;
+  return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : undefined };
+}

@@ -101,21 +101,6 @@
   animation: breathe 2.4s ease-in-out infinite;
 }
 
-/* The hardcover, rising into view and turning a little towards the reader. */
-@keyframes rise {
-  0% {
-    opacity: 0;
-    transform: translateY(40px) rotateY(-32deg) rotateX(8deg) scale(0.86);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) rotateY(-14deg) rotateX(4deg) scale(1);
-  }
-}
-.rise {
-  animation: rise 1100ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
-}
-
 /* One petal of the burst: out from the book, then drifting down. */
 @keyframes petal {
   0% {
@@ -132,55 +117,6 @@
 }
 .petal {
   animation: petal var(--dur, 2.6s) cubic-bezier(0.15, 0.7, 0.4, 1) var(--delay, 0s) both;
-}
-
-/* The book opening onto its first spread. */
-@keyframes openSpread {
-  from {
-    opacity: 0;
-    transform: perspective(1400px) rotateY(-24deg) scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.openSpread {
-  animation: openSpread 900ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
-}
-
-/*
- * A page of the revealed book being turned (`FlipBook`): the new spread
- * swings in a little from the side it was turned from, hinged at the spine.
- * Short and on transform and opacity only — it is a page turn, not a show.
- */
-@keyframes turnNext {
-  from {
-    opacity: 0.25;
-    transform: perspective(1800px) rotateY(-10deg) translateX(2.5%);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes turnPrev {
-  from {
-    opacity: 0.25;
-    transform: perspective(1800px) rotateY(10deg) translateX(-2.5%);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.turnNext {
-  transform-origin: left center;
-  animation: turnNext 340ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
-}
-.turnPrev {
-  transform-origin: right center;
-  animation: turnPrev 340ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
 
 /* The buy sheet sliding up under the book. */
@@ -226,80 +162,174 @@
   .settle,
   .slideIn,
   .breathe,
-  .rise,
-  .openSpread,
-  .turnNext,
-  .turnPrev,
   .sheetUp,
   .fadeSwap {
     animation: none;
   }
-  .rise {
-    transform: rotateY(-14deg) rotateX(4deg);
-  }
 }
 
-/* The hardcover: board, spine shading and the block of pages behind it. */
-.hardcover {
-  position: relative;
-  transform-style: preserve-3d;
-  transform: rotateY(-14deg) rotateX(4deg);
-  border-radius: 4px 10px 10px 4px;
-  box-shadow:
-    1px 1px 0 rgb(255 255 255 / 0.6) inset,
-    22px 28px 50px -18px rgb(90 40 55 / 0.45),
-    6px 8px 14px -6px rgb(90 40 55 / 0.3);
+/*
+ * The revealed book (`FlipBook`): paper that turns.
+ *
+ * Every side is its own flat element in one 3D space, turned about the spine
+ * by a transform written each frame; these are the looks that ride on top:
+ * the gutter, the board's spine, and the overlays a turn fades in and out
+ * (the leaf's shade and shine, its shadow on the page beneath). Only their
+ * opacity and transform ever change, so a turn stays on the compositor.
+ */
+.side {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  /* Its own layer on the flat book, so showing or hiding it as a leaf
+     lifts or lands never repaints the pages around it. */
+  will-change: transform;
 }
-.hardcover::before {
-  /* The spine edge: a darker band where the board wraps round. */
+/*
+ * A page's edge, drawn inside it. Not an outer shadow: a shadow outside a
+ * side makes Chrome sort the leaf behind the page it is turning across, near
+ * the spine. The book's depth comes from its shadow on the table instead.
+ */
+.paper::after {
   content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 7%;
-  border-radius: 4px 0 0 4px;
-  background: linear-gradient(
-    to right,
-    rgb(0 0 0 / 0.28),
-    rgb(0 0 0 / 0.08) 45%,
-    rgb(255 255 255 / 0.18) 60%,
-    rgb(0 0 0 / 0) 100%
-  );
-  z-index: 2;
-  pointer-events: none;
-}
-.hardcover::after {
-  /* The pages, seen past the fore-edge of the board. */
-  content: "";
-  position: absolute;
-  top: 2.5%;
-  bottom: 2.5%;
-  right: -3.2%;
-  width: 3.6%;
-  border-radius: 0 3px 3px 0;
-  background: repeating-linear-gradient(
-    to right,
-    #fbf7f0 0,
-    #fbf7f0 1px,
-    #e9e1d6 1px,
-    #e9e1d6 2px
-  );
-  transform: translateZ(-6px);
-  box-shadow: 4px 6px 10px -4px rgb(90 40 55 / 0.3);
-}
-.gloss {
-  /* Cloth sheen across the board. */
   position: absolute;
   inset: 0;
+  z-index: 6;
+  border: 1px solid var(--ott-line);
   border-radius: inherit;
-  background: linear-gradient(
-    115deg,
-    rgb(255 255 255 / 0.22) 0%,
-    rgb(255 255 255 / 0) 38%,
-    rgb(255 255 255 / 0) 70%,
-    rgb(255 255 255 / 0.12) 100%
-  );
   pointer-events: none;
-  z-index: 3;
+}
+.gutterLeft,
+.gutterRight,
+.gutterSoft,
+.shadeLeftPage,
+.shadeRightPage,
+.castLeftPage,
+.castRightPage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* The paper curving down into the binding, on a right-hand page and a left. */
+.gutterLeft {
+  right: auto;
+  width: 16%;
+  background: linear-gradient(to right, rgb(60 30 40 / 0.2), rgb(60 30 40 / 0.07) 35%, transparent);
+}
+.gutterRight {
+  left: auto;
+  width: 16%;
+  background: linear-gradient(to left, rgb(60 30 40 / 0.2), rgb(60 30 40 / 0.07) 35%, transparent);
+}
+.gutterSoft {
+  right: auto;
+  width: 7%;
+  background: linear-gradient(to right, rgb(60 30 40 / 0.12), transparent);
+}
+/* A leaf turning away from the light: darkest at the binding and the free edge. */
+.shadeRightPage,
+.shadeLeftPage {
+  opacity: 0;
+  z-index: 4;
+  background: linear-gradient(
+    to right,
+    rgb(40 18 28 / 0.42),
+    rgb(40 18 28 / 0.12) 38%,
+    rgb(40 18 28 / 0.08) 70%,
+    rgb(40 18 28 / 0.3)
+  );
+}
+.shadeLeftPage {
+  background: linear-gradient(
+    to left,
+    rgb(40 18 28 / 0.42),
+    rgb(40 18 28 / 0.12) 38%,
+    rgb(40 18 28 / 0.08) 70%,
+    rgb(40 18 28 / 0.3)
+  );
+}
+/* A leaf's shadow on the page under it, its edge moved to where the leaf's is. */
+.castRightPage,
+.castLeftPage {
+  opacity: 0;
+  z-index: 4;
+  /* Moved every frame of a turn: its own layer, so the page under it is not repainted. */
+  will-change: transform, opacity;
+  background: linear-gradient(
+    to right,
+    rgb(40 18 28 / 0.45),
+    rgb(40 18 28 / 0.18) 10%,
+    rgb(40 18 28 / 0) 42%
+  );
+}
+.castLeftPage {
+  background: linear-gradient(
+    to left,
+    rgb(40 18 28 / 0.45),
+    rgb(40 18 28 / 0.18) 10%,
+    rgb(40 18 28 / 0) 42%
+  );
+}
+
+/* The book's shadow on the table. */
+.ground {
+  background: radial-gradient(ellipse at center, rgb(90 40 55 / 0.32), rgb(90 40 55 / 0.12) 45%, transparent 70%);
+}
+/* The shut book arriving. */
+@keyframes bookIn {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.bookIn {
+  animation: bookIn 1000ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+
+/* The wall on a locked page, once the leaf has settled. */
+@keyframes veilIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.veilIn {
+  animation: veilIn 260ms ease-out both;
+}
+
+/* A sparkle as the back cover lands. */
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.15) rotate(45deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2) rotate(110deg);
+  }
+}
+.spark {
+  filter: drop-shadow(0 0 4px rgb(255 236 200 / 0.9));
+  animation: spark 1100ms cubic-bezier(0.2, 0.8, 0.3, 1) var(--delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bookIn,
+  .veilIn {
+    animation: none;
+  }
+  .spark {
+    display: none;
+  }
 }
 
 /*
