@@ -168,22 +168,6 @@
   }
 }
 
-/* Cloth sheen across a cover board. */
-.gloss {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    115deg,
-    rgb(255 255 255 / 0.22) 0%,
-    rgb(255 255 255 / 0) 38%,
-    rgb(255 255 255 / 0) 70%,
-    rgb(255 255 255 / 0.12) 100%
-  );
-  pointer-events: none;
-  z-index: 3;
-}
-
 /*
  * The revealed book (`FlipBook`): paper that turns.
  *
@@ -217,8 +201,6 @@
 .gutterLeft,
 .gutterRight,
 .gutterSoft,
-.boardSpine,
-.boardSpineRight,
 .shadeLeftPage,
 .shadeRightPage,
 .castLeftPage,
@@ -242,31 +224,6 @@
   right: auto;
   width: 7%;
   background: linear-gradient(to right, rgb(60 30 40 / 0.12), transparent);
-}
-/* A board's spine: a darker band where the cloth wraps round. */
-.boardSpine {
-  right: auto;
-  width: 7%;
-  z-index: 2;
-  background: linear-gradient(
-    to right,
-    rgb(0 0 0 / 0.28),
-    rgb(0 0 0 / 0.08) 45%,
-    rgb(255 255 255 / 0.18) 60%,
-    rgb(0 0 0 / 0) 100%
-  );
-}
-.boardSpineRight {
-  left: auto;
-  width: 7%;
-  z-index: 2;
-  background: linear-gradient(
-    to left,
-    rgb(0 0 0 / 0.28),
-    rgb(0 0 0 / 0.08) 45%,
-    rgb(255 255 255 / 0.18) 60%,
-    rgb(0 0 0 / 0) 100%
-  );
 }
 /* A leaf turning away from the light: darkest at the binding and the free edge. */
 .shadeRightPage,

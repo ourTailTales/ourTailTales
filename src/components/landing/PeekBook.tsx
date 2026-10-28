@@ -17,7 +17,7 @@ import {
   type MouseEvent,
 } from "react";
 
-import { BookBase, BookStage, CurlLeaf, PageBlock, Sparkles } from "@/components/book3d/Book3D";
+import { BoardArt, boardFaceStyle, BoardFinish, BookBase, BookStage, CurlLeaf, PageBlock, Sparkles } from "@/components/book3d/Book3D";
 import stageStyles from "@/components/book3d/book3d.module.css";
 import { Orn } from "@/components/landing/Orn";
 import { useNarrowScreen } from "@/components/create/FlipBook";
@@ -319,7 +319,7 @@ export function PeekBook() {
                 widths={widths}
                 single={single}
                 shown={curl.shown}
-                stiff={isBoard(curl.front) || isBoard(curl.back)}
+                board={isBoard(curl.front) ? "front" : isBoard(curl.back) ? "back" : null}
                 front={curl.front ? <SideArt leafKey={curl.front.key} single={single} /> : null}
                 back={curl.back ? <SideArt leafKey={curl.back.key} single={single} /> : <PaperBack />}
                 register={engine.registerCurl}
@@ -423,8 +423,8 @@ function Side({
   const spineRight = half === "left";
   const corners = board
     ? spineRight
-      ? "rounded-[12px_4px_4px_12px]"
-      : "rounded-[4px_12px_12px_4px]"
+      ? "rounded-[10px_3px_3px_10px]"
+      : "rounded-[3px_10px_10px_3px]"
     : half === "left"
       ? "rounded-l-[10px]"
       : half === "right"
@@ -440,13 +440,20 @@ function Side({
       aria-hidden={!shown}
       inert={!reading}
     >
-      <div className={`relative h-full overflow-hidden bg-white ${corners} ${styles.paper}`}>
-        <SideArt leafKey={key} single={single} />
+      {/* A cover is a board: a little larger than the pages it covers. */}
+      <div
+        className={`${board ? "" : "relative h-full"} overflow-hidden bg-white ${corners} ${styles.paper}`}
+        style={board ? boardFaceStyle(spineRight ? "left" : "right") : undefined}
+      >
         {board ? (
-          <>
-            <span aria-hidden className={spineRight ? styles.boardSpineRight : styles.boardSpine} />
-            <span aria-hidden className={styles.gloss} />
-          </>
+          <BoardArt outer={spineRight ? "left" : "right"}>
+            <SideArt leafKey={key} single={single} />
+          </BoardArt>
+        ) : (
+          <SideArt leafKey={key} single={single} />
+        )}
+        {board ? (
+          <BoardFinish spine={spineRight ? "right" : "left"} />
         ) : (
           <span aria-hidden className={spineRight ? styles.gutterRight : half === "full" ? styles.gutterSoft : styles.gutterLeft} />
         )}

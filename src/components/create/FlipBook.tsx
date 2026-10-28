@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { BookBase, BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
+import { BoardArt, boardFaceStyle, BoardFinish, BookBase, BookStage, CurlLeaf, PageBlock } from "@/components/book3d/Book3D";
 import { CoverCanvas, PageCanvas } from "@/components/book-viewer/PageCanvas";
 import { curlStrips, TurnEngine, type SideParts, type TurnVia } from "@/components/create/turnEngine";
 import styles from "@/components/create/warm.module.css";
@@ -329,7 +329,7 @@ export function FlipBook({
                 widths={curlStrips(single)}
                 single={single}
                 shown={curl.shown}
-                stiff={isBoard(curl.front) || isBoard(curl.back)}
+                board={isBoard(curl.front) ? "front" : isBoard(curl.back) ? "back" : null}
                 front={curl.front ? <Face leaf={curl.front} unlocked={unlocked} meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} /> : null}
                 back={
                   curl.back ? (
@@ -473,13 +473,25 @@ function Side({
   const spineRight = half === "left";
   const corners = board
     ? spineRight
-      ? "rounded-[12px_4px_4px_12px]"
-      : "rounded-[4px_12px_12px_4px]"
+      ? "rounded-[10px_3px_3px_10px]"
+      : "rounded-[3px_10px_10px_3px]"
     : half === "left"
       ? "rounded-l-[10px]"
       : half === "right"
         ? "rounded-r-[10px]"
         : "rounded-[4px_10px_10px_4px]";
+  const art = locked ? (
+    // As the editor shows a locked page: blurred, its photographs
+    // not even loaded, under a soft veil.
+    <>
+      <div className="blur-[7px] saturate-50">
+        <LeafView leaf={leaf} locked meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />
+      </div>
+      <div aria-hidden className="absolute inset-0 bg-white/40" />
+    </>
+  ) : (
+    <LeafView leaf={leaf} meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />
+  );
 
   return (
     <div
@@ -490,24 +502,14 @@ function Side({
       aria-hidden={!reading}
       inert={!reading}
     >
-      <div className={`relative h-full overflow-hidden bg-white ${corners} ${styles.paper}`}>
-        {locked ? (
-          // As the editor shows a locked page: blurred, its photographs
-          // not even loaded, under a soft veil.
-          <>
-            <div className="blur-[7px] saturate-50">
-              <LeafView leaf={leaf} locked meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />
-            </div>
-            <div aria-hidden className="absolute inset-0 bg-white/40" />
-          </>
-        ) : (
-          <LeafView leaf={leaf} meta={meta} chapters={chapters} photoMap={photoMap} photoList={photoList} />
-        )}
+      {/* A cover is a board: a little larger than the pages it covers. */}
+      <div
+        className={`${board ? "" : "relative h-full"} overflow-hidden bg-white ${corners} ${styles.paper}`}
+        style={board ? boardFaceStyle(spineRight ? "left" : "right") : undefined}
+      >
+        {board ? <BoardArt outer={spineRight ? "left" : "right"}>{art}</BoardArt> : art}
         {board ? (
-          <>
-            <span aria-hidden className={spineRight ? styles.boardSpineRight : styles.boardSpine} />
-            <span aria-hidden className={styles.gloss} />
-          </>
+          <BoardFinish spine={spineRight ? "right" : "left"} />
         ) : (
           // The gutter: the paper curving down into the binding.
           <span aria-hidden className={spineRight ? styles.gutterRight : half === "full" ? styles.gutterSoft : styles.gutterLeft} />
