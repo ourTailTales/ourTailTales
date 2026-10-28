@@ -241,13 +241,22 @@ function windowOf(i: number, total: number): number {
 /* ----------------------------------- the stage ----------------------------------- */
 
 /**
- * The camera far off, as the book gathers: at most this small a share of the
- * book at its closest, and smaller still if that is what it takes to sit in
- * the room left under the heading.
+ * The camera as the book first comes into view and opens, under the
+ * heading: at most this big a share of the book at its closest (over 1 on a
+ * phone, whose book is small), and smaller if that is what it takes to sit
+ * in the room left under the heading.
  */
-const FAR_SCALE = { wide: 0.56, narrow: 0.8, least: 0.36 } as const;
-/** How much smaller, and how far up, the book eases as it closes for good. */
-const PULL = { scale: 0.34, up: 0.03 } as const;
+const FAR_SCALE = { wide: 0.85, narrow: 1.1, least: 0.36 } as const;
+/** How much smaller, and how far up, the book eases as the stage lets it go, shut for good. */
+const PULL = { scale: 0.12, up: 0.02 } as const;
+/**
+ * Shut, before it first opens, the book is turned this much further round
+ * (degrees) to show its cover in three quarters, not end on; the turn goes as
+ * the cover swings open.
+ */
+const SHUT_TURN = 36;
+/** How far lower the book is framed as the camera looks down into it at the end of the gather, as a share of its height. */
+const GATHER_FRAME_DOWN = 0.12;
 /** How quickly the shown story catches up with the scroll: a time constant, in ms. Touch scrolling is smooth already. */
 const CATCH_UP_MS = { fine: 120, touch: 60 } as const;
 /** The perspective the book is seen in, in px (as a CSS `perspective`), for a book `wideBook` px wide on a wide screen. */
@@ -437,7 +446,15 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
       const zoom = valueAt(plan.zoom, at);
       const scale = (m.farScale + (1 - m.farScale) * nearBy) * zoom * (1 - PULL.scale * pull);
       const drift = (k: number, rate: number, phase: number): number => k * living * Math.sin(at * rate + phase);
-      const down = m.farDown * (1 - nearBy) + m.toMiddle * nearBy * living - PULL.up * pull * m.stageH + drift(DRIFT.y, 1.3, 0.6);
+      // Looking down into the gathered book, its cover rises well above its box: framed a little
+      // lower then, until it stands up to change its cover.
+      const lookingDown = move * (1 - valueAt(plan.upright, at)) * (1 - spinAt(plan, at));
+      const down =
+        m.farDown * (1 - nearBy) +
+        m.toMiddle * nearBy * living -
+        PULL.up * pull * m.stageH +
+        GATHER_FRAME_DOWN * m.bookH * scale * lookingDown +
+        drift(DRIFT.y, 1.3, 0.6);
       const across = drift(DRIFT.x, 0.9, 0);
       const lens = `translate3d(${across.toFixed(2)}px,${down.toFixed(2)}px,0) scale(${scale.toFixed(4)})`;
       put(backLightRef.current, "transform", lens);
@@ -459,7 +476,15 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
       const lyingYaw = orbitYaw + (readYaw - orbitYaw) * spin;
       const turning = Math.sin(Math.PI * spin);
       const pitch = lyingPitch + (POSE.upright.pitch - lyingPitch) * upright + SPIN_CAMERA.rise * turning + drift(DRIFT.pitch, 1.1, 1.9);
-      const yaw = lyingYaw + (POSE.upright.yaw - lyingYaw) * upright - 360 * spin + SPIN_CAMERA.round * turning + drift(DRIFT.yaw, 0.75, 0.3);
+      // Shut at the start, its cover is turned toward us; it turns away as the cover swings open.
+      const firstShut = at < plan.gather[0] ? 1 - smooth(0, 0.75, x) : 0;
+      const yaw =
+        lyingYaw +
+        (POSE.upright.yaw - lyingYaw) * upright -
+        360 * spin +
+        SPIN_CAMERA.round * turning +
+        SHUT_TURN * firstShut +
+        drift(DRIFT.yaw, 0.75, 0.3);
       const gatherRoll = POSE.gather.from.roll + (POSE.gather.to.roll - POSE.gather.from.roll) * move;
       const roll = gatherRoll * (1 - spin) * (1 - upright) + SPIN_CAMERA.roll * Math.sin(2 * Math.PI * spin);
 
@@ -745,15 +770,18 @@ export function ScrollBook({ fallback }: { fallback?: ReactNode }) {
               <p ref={smallPrintRef} className="text-center text-xs leading-5 text-ink-faint">
                 Sample pages from our Garden Party design, shown with stand-in photos.
               </p>
-              <Link
-                ref={ctaRef}
-                href="/create"
-                className="ott-btn ott-btn-sm ott-cta absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap"
-                style={{ opacity: 0, visibility: "hidden" }}
-              >
-                <PawPrint aria-hidden className="size-4 shrink-0 -rotate-12" />
-                Start their book
-              </Link>
+              {/* Centred by a box over the small print, not by moving the button (its own styles move it). */}
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <Link
+                  ref={ctaRef}
+                  href="/create"
+                  className="ott-btn ott-btn-sm ott-cta pointer-events-auto whitespace-nowrap"
+                  style={{ opacity: 0, visibility: "hidden" }}
+                >
+                  <PawPrint aria-hidden className="size-4 shrink-0 -rotate-12" />
+                  Start their book
+                </Link>
+              </div>
             </div>
           </div>
         </div>

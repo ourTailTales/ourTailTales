@@ -156,20 +156,28 @@ export function timelineFor(count: number, narrow: boolean): Timeline {
       [revealAt + pace.reveal * 0.35, 1],
       [spunAt, 1],
     ],
+    // A little wider as the cover first opens, pushing on past the reading shot as the keepsakes
+    // land; in on the cover as it changes; and in a little on the back cover as it closes, so the
+    // shut book at the end is as big as the open one read.
+    // (On a wide screen the book seen from above at the end of the gather, its cover standing,
+    // is nearly as tall as the screen: it stops a little short of the reading shot there.)
     zoom: [
       [0, 1],
-      [openAt + pace.open * 0.5, 0.78],
-      [gatherAt + pace.gather * 0.25, 0.78],
-      [gatheredAt, 1],
+      [openAt + pace.open * 0.5, 0.9],
+      [gatherAt + pace.gather * 0.25, narrow ? 0.9 : 0.8],
+      [gatheredAt, narrow ? 1.06 : 0.92],
       [shutAt, 1],
       [revealAt + pace.reveal * 0.35, 1.18],
       [revealedAt, 1.22],
       [spunAt, 1],
+      [endAt, 1],
+      [closedAt, 1.1],
     ],
+    // Only once it is shut for good, as the stage lets go.
     pullBack: [
       [0, 0],
-      [endAt, 0],
-      [closedAt + pace.tail * 0.3, 1],
+      [closedAt, 0],
+      [beats, 1],
     ],
     spin: [
       [0, 0],

@@ -135,6 +135,17 @@ describe("timelineFor", () => {
     }
   });
 
+  it("keeps the shut book at the end as big as the open one was read, easing back only as the stage lets go", () => {
+    for (const narrow of [false, true]) {
+      const plan = timelineFor(6, narrow);
+      const shutForGood = plan.rests[plan.rests.length - 1]!;
+      expect(valueAt(plan.zoom, shutForGood)).toBeGreaterThanOrEqual(1);
+      // Not pulled back at all until it has closed.
+      const closed = plan.book.findIndex(([, x]) => x === 5);
+      for (let beat = 0; beat < plan.book[closed]![0]; beat += 0.01) expect(valueAt(plan.pullBack, beat)).toBe(0);
+    }
+  });
+
   it("is shorter on a phone", () => {
     expect(timelineFor(6, true).beats).toBeLessThan(timelineFor(6, false).beats);
   });
