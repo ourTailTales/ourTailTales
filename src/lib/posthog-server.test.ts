@@ -51,3 +51,32 @@ describe("a missing PostHog token in development", () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe("where server-side events are recorded", () => {
+  function withPostHogConfigured(): void {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN", "phc_test");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://us.i.posthog.com");
+  }
+
+  it("records nothing from a local server, even one built for production", () => {
+    withPostHogConfigured();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "");
+
+    expect(getPostHogClient()).toBeNull();
+  });
+
+  it("records nothing when VERCEL_ENV comes from a pulled development file", () => {
+    withPostHogConfigured();
+    vi.stubEnv("VERCEL_ENV", "development");
+
+    expect(getPostHogClient()).toBeNull();
+  });
+
+  it.each(["production", "preview"])("records from a %s deployment", (env) => {
+    withPostHogConfigured();
+    vi.stubEnv("VERCEL_ENV", env);
+
+    expect(getPostHogClient()).not.toBeNull();
+  });
+});
