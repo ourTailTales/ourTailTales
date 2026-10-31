@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: `How ${brand.name} handles photos, emails, payments, and analytics.`,
 };
 
-const UPDATED = "October 3, 2026";
+const UPDATED = "October 31, 2026";
 
 export default function PrivacyPage() {
   // Video Memory copy only appears while `VIDEO_MEMORIES_ENABLED` is on.
@@ -100,6 +100,11 @@ export default function PrivacyPage() {
             Google (Gemini): writes the story. It receives your photo
             previews, the dates they were taken, city names, the pet name and
             your notes.
+          </li>
+          <li>
+            Anthropic (Claude): writes the story when Google is unavailable.
+            It receives the same photo previews, dates, city names, pet name
+            and notes.
           </li>
           <li>
             OpenStreetMap (Nominatim): turns a rough map area into a city

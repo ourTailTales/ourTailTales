@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { mentionsTheCamera } from "@/lib/ai/prompt";
 import { SUGGESTED_THEMES } from "@/lib/ai/themes";
-import { readEnv } from "@/lib/env";
+import { MissingEnvError, readEnv } from "@/lib/env";
 import type {
   PetProfile,
   ProfileRequest,
@@ -20,7 +20,9 @@ import {
 /**
  * The seam between ourTailTales and whichever model writes the chapters.
  *
- * Adding OpenAI later means writing one module that returns a `StoryProvider`
+ * Gemini (`lib/ai/gemini`) and Claude (`lib/ai/anthropic`) are registered
+ * below, and either can stand behind the other (`withFallback`). Adding
+ * another later means writing one module that returns a `StoryProvider`
  * and registering it below. Nothing in the UI, the funnel, or the route handler
  * changes, because none of them know which provider is in use.
  */
@@ -353,12 +355,40 @@ type ProviderFactory = () => Promise<StoryProvider>;
 
 const PROVIDERS: Record<string, ProviderFactory> = {
   gemini: async () => (await import("@/lib/ai/gemini")).createGeminiProvider(),
+  anthropic: async () => (await import("@/lib/ai/anthropic")).createAnthropicProvider(),
 };
 
 /**
- * Picks the provider named by `AI_PROVIDER`, defaulting to Gemini.
+ * Which provider stands in when the first one is out of credit, out of quota
+ * or down, and the key that has to be set for it to be used without being
+ * named. `AI_FALLBACK_PROVIDER` names one explicitly; `none` turns it off.
+ */
+const DEFAULT_FALLBACK: Record<string, { id: string; key: string }> = {
+  gemini: { id: "anthropic", key: "ANTHROPIC_API_KEY" },
+  anthropic: { id: "gemini", key: "GEMINI_API_KEY" },
+};
+
+function fallbackProviderId(primary: string): string | undefined {
+  const named = readEnv("AI_FALLBACK_PROVIDER")?.toLowerCase();
+  if (named === "none" || named === "off") return undefined;
+  if (named) {
+    if (!PROVIDERS[named]) {
+      throw new Error(
+        `AI_FALLBACK_PROVIDER is set to "${named}", which ourTailTales does not support. Supported providers: ${Object.keys(PROVIDERS).join(", ")}.`,
+      );
+    }
+    return named === primary ? undefined : named;
+  }
+  const fallback = DEFAULT_FALLBACK[primary];
+  return fallback && readEnv(fallback.key) ? fallback.id : undefined;
+}
+
+/**
+ * Picks the provider named by `AI_PROVIDER`, defaulting to Gemini, with the
+ * other provider behind it when its key is set (`withFallback`).
  *
- * Factories are imported lazily so an unused provider's SDK never loads.
+ * Factories are imported lazily so an unused provider's SDK never loads. A
+ * primary whose key is missing is skipped for the fallback outright.
  */
 export async function resolveStoryProvider(): Promise<StoryProvider> {
   const requested = (readEnv("AI_PROVIDER") ?? DEFAULT_PROVIDER).toLowerCase();
@@ -370,5 +400,132 @@ export async function resolveStoryProvider(): Promise<StoryProvider> {
     );
   }
 
-  return factory();
+  const backupId = fallbackProviderId(requested);
+  if (!backupId) return factory();
+  const loadBackup = PROVIDERS[backupId]!;
+
+  let primary: StoryProvider;
+  try {
+    primary = await factory();
+  } catch (error) {
+    if (error instanceof MissingEnvError) return loadBackup();
+    throw error;
+  }
+  return withFallback(primary, loadBackup);
+}
+
+/* -------------------------------- fallback -------------------------------- */
+
+/**
+ * Why a failed call is worth handing to the other provider, or null when it
+ * is not.
+ *
+ * - `quota`: out of credit, out of quota, or rate limited (a 429, Gemini's
+ *   RESOURCE_EXHAUSTED, a billing or credit-balance error). The provider
+ *   stays unusable for a while, so later calls skip it (`FALLBACK_COOLDOWN_MS`).
+ * - `unavailable`: overloaded or down (503, 529). Only this call moves over.
+ *
+ * Anything else — a bad request, an answer that would not parse, a refusal —
+ * is a problem the other provider would not fix, and is not hidden.
+ */
+export function fallbackReason(error: unknown): "quota" | "unavailable" | null {
+  if (!error || (error instanceof Error && error.name === "AbortError")) return null;
+  const status = (error as { status?: unknown }).status;
+  const message = error instanceof Error ? error.message : String(error);
+  if (status === 429 || /RESOURCE_EXHAUSTED|exceeded your current quota|rate.?limit/i.test(message)) {
+    return "quota";
+  }
+  if (
+    (status === 400 || status === 402 || status === 403 || status === undefined) &&
+    /billing|credit balance|prepa(id|y)|insufficient (funds|credit|quota)/i.test(message)
+  ) {
+    return "quota";
+  }
+  if (status === 503 || status === 529 || /\bUNAVAILABLE\b|overloaded/i.test(message)) {
+    return "unavailable";
+  }
+  return null;
+}
+
+/** How long a provider that ran out of credit or quota is skipped. */
+export const FALLBACK_COOLDOWN_MS = 10 * 60 * 1000;
+
+/** Shared by every request on this server instance, so one discovery serves all. */
+export type FallbackState = { primaryDownUntil: number };
+const SHARED_FALLBACK_STATE: FallbackState = { primaryDownUntil: 0 };
+
+/**
+ * The primary provider with a second one behind it.
+ *
+ * A call that fails for a reason in `fallbackReason` is made again, whole, on
+ * the backup, so the customer sees a chapter rather than an error. After an
+ * out-of-credit or out-of-quota failure the primary is skipped for
+ * `FALLBACK_COOLDOWN_MS` — tried again after that, so topped-up credit is
+ * picked up without a redeploy. While it is skipped, a backup that fails the
+ * same way hands the call back to the primary rather than failing it.
+ *
+ * The backup is built only when first needed, so a missing backup key costs
+ * nothing until the moment it matters, and then the original error is what
+ * the customer's request fails with.
+ */
+export function withFallback(
+  primary: StoryProvider,
+  loadBackup: () => Promise<StoryProvider>,
+  state: FallbackState = SHARED_FALLBACK_STATE,
+  now: () => number = Date.now,
+): StoryProvider {
+  let backup: Promise<StoryProvider> | undefined;
+  const getBackup = () => {
+    backup ??= loadBackup().catch((error) => {
+      backup = undefined;
+      throw error;
+    });
+    return backup;
+  };
+
+  const run = async <T>(call: (provider: StoryProvider) => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const skipPrimary = now() < state.primaryDownUntil;
+    const first = skipPrimary ? getBackup() : Promise.resolve(primary);
+    const second = skipPrimary ? () => Promise.resolve(primary) : getBackup;
+
+    let firstProvider: StoryProvider;
+    try {
+      firstProvider = await first;
+    } catch (setupError) {
+      // Only reachable while the primary is skipped: the backup could not
+      // even be built, so the primary is all there is.
+      console.error("[ourTailTales] Fallback provider not available:", setupError);
+      return call(primary);
+    }
+
+    try {
+      return await call(firstProvider);
+    } catch (error) {
+      const reason = fallbackReason(error);
+      if (!reason || signal?.aborted) throw error;
+
+      let secondProvider: StoryProvider;
+      try {
+        secondProvider = await second();
+      } catch (setupError) {
+        console.error("[ourTailTales] Fallback provider not available:", setupError);
+        throw error;
+      }
+      if (!skipPrimary && reason === "quota") state.primaryDownUntil = now() + FALLBACK_COOLDOWN_MS;
+      if (skipPrimary) state.primaryDownUntil = 0;
+      console.warn(
+        `[ourTailTales] ${firstProvider.id} failed (${reason}); writing with ${secondProvider.id} instead.`,
+      );
+      return call(secondProvider);
+    }
+  };
+
+  return {
+    id: primary.id,
+    model: primary.model,
+    generateStory: (chapter, signal, options) =>
+      run((provider) => provider.generateStory(chapter, signal, options), signal),
+    generateProfile: (request, signal, options) =>
+      run((provider) => provider.generateProfile(request, signal, options), signal),
+  };
 }

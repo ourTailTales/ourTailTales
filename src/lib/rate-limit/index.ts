@@ -30,7 +30,8 @@ export type RateLimit = {
  */
 export const LIMITS = {
   /**
-   * A Gemini generation per call, with images attached. The expensive one.
+   * A model generation per call (Gemini, or Claude as its fallback), with
+   * images attached. The expensive one.
    *
    * Derived from `MAX_CHAPTERS` rather than picked: writing the largest book
    * we sell costs exactly one call per chapter, in a burst, so any fixed

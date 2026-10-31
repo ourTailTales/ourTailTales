@@ -11,6 +11,7 @@
     "stripe:listen": "stripe listen --events checkout.session.completed,payment_intent.succeeded,payment_intent.payment_failed,charge.refunded,charge.dispute.created --forward-to localhost:3000/api/stripe/webhook"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.3.0",
     "@ardrive/turbo-sdk": "^1.43.0",
     "@google/genai": "^2.22.0",
     "@stripe/react-stripe-js": "^6.10.0",
