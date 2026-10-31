@@ -57,9 +57,9 @@ export function LandingHero() {
             </h1>
 
             <p className="animate-fade-up-delay-2 mt-6 max-w-xl text-pretty text-lg leading-8 text-ink-soft sm:text-xl sm:leading-9">
-              Drop in your pet&rsquo;s photos. We sort them into chapters by the
-              places you went together, write their story, and print it as a
-              hardcover keepsake.
+              Drop in your dog&rsquo;s or cat&rsquo;s photos. We sort them into
+              chapters by the times and places of their life, write their
+              story, and print it as a hardcover keepsake.
             </p>
 
             <div className="animate-fade-up-delay-3 mt-8 flex flex-col items-stretch gap-4 sm:items-start">

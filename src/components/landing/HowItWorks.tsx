@@ -25,8 +25,8 @@ export function HowItWorks({
       badge: "var(--color-blush)",
     },
     {
-      title: "We sort them by the places they’ve been and write their story",
-      body: "The backyard, the beach trips, that one trail they loved: each place becomes a chapter, and we write it warm, funny and a little bit them.",
+      title: "We sort them into chapters and write their story",
+      body: "The first days home, the sunny windowsill, the beach trips, that one trail: each stretch of their life becomes a chapter, and we write it warm, funny and a little bit them.",
       art: <MapPage />,
       badge: "var(--color-butter)",
     },
@@ -78,7 +78,7 @@ export function HowItWorks({
 }
 
 const PILE = [
-  { src: "/marketing/photos/beach-doodle.webp", alt: "A curly golden doodle on a sandy beach", cls: "left-[2%] top-[10%] w-[44%] -rotate-[9deg]", caption: "beach!", align: "text-left pl-3" },
+  { src: "/marketing/photos/cat-window.webp", alt: "A cream cat dozing on a wooden window ledge", cls: "left-[2%] top-[10%] w-[44%] -rotate-[9deg]", caption: "naptime", align: "text-left pl-3" },
   { src: "/marketing/photos/trail-ferns.webp", alt: "A golden retriever among green ferns", cls: "right-[2%] top-[4%] w-[44%] rotate-[8deg]", caption: "boss", align: "text-right pr-3" },
   { src: "/marketing/photos/puppy-flowers.webp", alt: "A golden puppy sitting in purple flowers", cls: "left-[27%] top-[18%] z-10 w-[46%] -rotate-1", caption: "so tiny!", align: "text-center" },
 ] as const;

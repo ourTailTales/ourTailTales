@@ -547,6 +547,17 @@ describe("choosing a theme", () => {
     expect(suggestTheme(meta, []).id).toBe("garden");
   });
 
+  it("names any kind of animal in its reason, with the right article", () => {
+    const withVibe = (species: string, personality: "adventurous" | "sweet"): BookMeta => ({
+      ...meta,
+      species,
+      petProfile: { appearance: "", accessories: [], motifs: [], palettes: [], vibe: { personality, energy: "lively", suggestedTheme: "woodland" } },
+    });
+    expect(suggestTheme(withVibe("cat", "adventurous"), []).reason).toBe("It suits an adventurous cat");
+    expect(suggestTheme(withVibe("Bearded Dragon", "sweet"), []).reason).toBe("It suits a sweet bearded dragon");
+    expect(suggestTheme(withVibe("  ", "sweet"), []).reason).toBe("It suits a sweet pet");
+  });
+
   it("starts a book for a pet who has died in Forget-Me-Not, unless its places speak much louder", () => {
     const gone: BookMeta = { ...meta, stillHere: false };
     const mixed = [chapterAt(0, "beach"), chapterAt(1, "home"), chapterAt(2, "park")];

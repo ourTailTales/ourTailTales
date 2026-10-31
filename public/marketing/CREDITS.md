@@ -12,6 +12,7 @@ The dog photos placed on those pages are stand-ins, listed below.
 
 All photos come from Wikimedia Commons and are released under **CC0 1.0** or marked **Public domain** on their file page.
 The licence was read from the Commons API (`extmetadata.LicenseShortName`) on 2026-10-26.
+The cat rows (`kitten-daisies`, `cat-cosy`, `cat-window`, `cat-garden`) were read the same way on 2026-10-31; two of them (`kitten-daisies`, `cat-cosy`) are Commons copies of Pixabay uploads from its CC0 era (before 2019).
 Several are Commons copies of early Unsplash uploads from the CC0 era (before 2017).
 Neither licence requires attribution; the sources are kept here so that any one of them can be traced and replaced.
 
@@ -38,6 +39,10 @@ Neither licence requires attribution; the sources are kept here so that any one 
 | that grin | [Ludo the golden retriever.jpg](https://commons.wikimedia.org/wiki/File:Ludo_the_golden_retriever.jpg) | CC0 |
 | the stick | [Golden Retriever Chewing A Stick.jpg](https://commons.wikimedia.org/wiki/File:Golden_Retriever_Chewing_A_Stick.jpg) | CC0 |
 | kitchen | [Wrigley 0170.JPG](https://commons.wikimedia.org/wiki/File:Wrigley_0170.JPG) | CC0 |
+| kitten in the daisies, `photos/kitten-daisies.webp` | [A kitten on the lawn (Pixabay).jpg](https://commons.wikimedia.org/wiki/File:A_kitten_on_the_lawn_(Pixabay).jpg) | CC0 |
+| cosy ginger cat, `photos/cat-cosy.webp` | [Cat-1046544.jpg](https://commons.wikimedia.org/wiki/File:Cat-1046544.jpg) | CC0 |
+| cat dozing on a window ledge, `photos/cat-window.webp` | [Cat napping by the window (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:Cat_napping_by_the_window_(Unsplash).jpg) | CC0 |
+| cat sniffing lavender, `photos/cat-garden.webp` | [Salvia (41045830180).jpg](https://commons.wikimedia.org/wiki/File:Salvia_(41045830180).jpg) | CC0 |
 
 ## Other images
 

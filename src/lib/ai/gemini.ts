@@ -90,6 +90,17 @@ export const RESPONSE_SCHEMA: Schema = {
             description: "The numbers of the photographs on this page, in order.",
             items: { type: Type.INTEGER },
           },
+          // Written before the caption, and never printed: it makes the
+          // writer look at the pictures labelled with this page's numbers
+          // first. Without it both models drifted on pages of two, writing
+          // the note about the next page's photograph and every caption after
+          // it one page late (Claude for whole chapters).
+          seen: {
+            type: Type.ARRAY,
+            description:
+              "One entry per number in photos, in the same order: three to eight plain words on what the picture labelled with that number shows, read off that picture itself (\"cat asleep in a sock drawer\"). For a photograph that is not attached, an empty string. Never printed; it is what the caption and note are then written from.",
+            items: { type: Type.STRING },
+          },
           caption: {
             type: Type.STRING,
             description:
@@ -101,8 +112,8 @@ export const RESPONSE_SCHEMA: Schema = {
               "Only on a page of exactly two photographs: one or two short sentences (at most 30 words) about what the second photograph plainly shows, under the same rules as the caption and not the caption again. An empty string on every other page, and when the second photograph is not attached or shows nothing you can describe with confidence.",
           },
         },
-        required: ["photos", "caption", "note"],
-        propertyOrdering: ["photos", "caption", "note"],
+        required: ["photos", "seen", "caption", "note"],
+        propertyOrdering: ["photos", "seen", "caption", "note"],
       },
     },
     otherAnimal: {

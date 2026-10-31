@@ -191,8 +191,10 @@ describe("the Claude profile call", () => {
     expect(content.slice(1)).toEqual([
       { type: "text", text: "Photograph 1:" },
       { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+      { type: "text", text: "(That was photograph 1.)" },
       { type: "text", text: "Photograph 2:" },
       { type: "image", source: { type: "base64", media_type: "image/png", data: "BBBB" } },
+      { type: "text", text: "(That was photograph 2.)" },
     ]);
     // The model's second picture was the browser's third thumbnail.
     expect(profile.coverIndex).toBe(2);
@@ -218,7 +220,12 @@ describe("toJsonSchema", () => {
     expect(JSON.stringify(schema)).not.toMatch(/propertyOrdering|"OBJECT"|"STRING"/);
     const pages = schema.properties.pages as { items: Record<string, unknown> };
     expect(pages.items.additionalProperties).toBe(false);
-    expect(pages.items.required).toEqual(["photos", "caption", "note"]);
+    expect(pages.items.required).toEqual(["photos", "seen", "caption", "note"]);
+  });
+
+  it("asks what a page's pictures show before its caption", () => {
+    const pages = schema.properties.pages as { items: { properties: Record<string, unknown> } };
+    expect(Object.keys(pages.items.properties)).toEqual(["photos", "seen", "caption", "note"]);
   });
 
   it("keeps Gemini's property order, so the angle is decided first", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Cat, Check, Dog, ImagePlus, Sparkles } from "lucide-react";
+import { Cat, Check, Dog, ImagePlus, PawPrint, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
 import { Blossom, CornerFlorals, Lavender } from "@/components/create/Florals";
@@ -23,6 +23,13 @@ import type { PhotoAsset } from "@/types/photo";
 /** Thumbnails drawn in the mosaic before the rest are counted on one tile. */
 const MOSAIC_LIMIT = 47;
 
+const KINDS = [
+  { kind: "dog", label: "Dog", Icon: Dog },
+  { kind: "cat", label: "Cat", Icon: Cat },
+  { kind: "other", label: "Other", Icon: PawPrint },
+] as const;
+type Kind = (typeof KINDS)[number]["kind"];
+
 export type StartAction = {
   label: string;
   /** Why it cannot be pressed yet, said under it rather than left to guess. */
@@ -36,9 +43,10 @@ export type StartAction = {
  * This was three steps: a screen asking dog or cat, a Confirm button, then an
  * upload screen further down the page that also asked for the email address
  * the customer had typed on the landing page a moment earlier. Every one of
- * those was a place to stop. Now it is one card with a name, two stickers and
- * the biggest thing on the screen — the place the photographs go — and the
- * book starts the moment it has what it needs.
+ * those was a place to stop. Now it is one card with a name, three stickers
+ * (dog, cat, or any other animal, typed) and the biggest thing on the screen —
+ * the place the photographs go — and the book starts the moment it has what
+ * it needs.
  *
  * The photographs come back at once. A grid of the customer's own pet
  * growing under the drop zone is the first proof that this is really going to
@@ -56,7 +64,7 @@ export function StartCard({
   action,
   starting,
   notice,
-  onNameFocusChange,
+  onTypingChange,
 }: {
   onFiles: (files: File[]) => void;
   processing: boolean;
@@ -73,8 +81,8 @@ export function StartCard({
   /** Everything is in and the book is about to start by itself. */
   starting: boolean;
   notice?: string | null;
-  /** Whether the name is being typed, so the book does not start mid-word. */
-  onNameFocusChange?: (focused: boolean) => void;
+  /** Whether the name or the animal is being typed, so the book does not start mid-word. */
+  onTypingChange?: (typing: boolean) => void;
 }) {
   const meta = useOurTailTalesStore((state) => state.meta);
   const setMeta = useOurTailTalesStore((state) => state.setMeta);
@@ -84,6 +92,7 @@ export function StartCard({
 
   const photosRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const otherRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const [zoneOver, setZoneOver] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -103,14 +112,43 @@ export function StartCard({
   const [nameTouched, setNameTouched] = useState(false);
   const nameId = useId();
   const nameHintId = useId();
+  const otherId = useId();
 
   const name = meta.petName.trim();
-  const species = (meta.species?.toLowerCase() ?? "") as "dog" | "cat" | "";
+  const typedSpecies = meta.species?.trim() ?? "";
+  const lowerSpecies = typedSpecies.toLowerCase();
+  // "Other" stays chosen while its box is empty, and anything typed there is
+  // the animal, even "dog": the box does not jump away under the cursor.
+  const [otherChosen, setOtherChosen] = useState(
+    () => typedSpecies !== "" && lowerSpecies !== "dog" && lowerSpecies !== "cat",
+  );
+  const kind: Kind | "" = otherChosen
+    ? "other"
+    : lowerSpecies === "dog" || lowerSpecies === "cat"
+      ? lowerSpecies
+      : "";
+  const choose = (next: Kind, fromAsk = false): void => {
+    if (next !== "other") {
+      setOtherChosen(false);
+      setMeta({ species: next });
+      return;
+    }
+    setOtherChosen(true);
+    if (lowerSpecies === "dog" || lowerSpecies === "cat") setMeta({ species: "" });
+    // Typed beside the name, where the answer stays visible. From the
+    // reminder near the button, that is back up the page, so it is brought
+    // into view and focused rather than left for them to find.
+    requestAnimationFrame(() => {
+      if (fromAsk) otherRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      otherRef.current?.focus({ preventScroll: fromAsk });
+    });
+  };
   // Asked again beside the button when it is all that is missing. Once the
   // photographs arrive the mosaic scrolls the first question off a phone's
   // screen, and "Tap Dog or Cat" under a grey button sent people hunting
-  // back up the page for it.
-  const askSpecies = Boolean(name) && !meta.species?.trim();
+  // back up the page for it. Not once "Other" is chosen: its box is the
+  // question then.
+  const askSpecies = Boolean(name) && !typedSpecies && !otherChosen;
   const lit = zoneOver || pageDragOver;
   const missing = Math.max(0, MIN_PHOTOS_FOR_BOOK - placeable);
   const setAside = processing ? null : setAsideLabel(photos);
@@ -199,10 +237,10 @@ export function StartCard({
             type="text"
             value={meta.petName}
             onChange={(event) => setMeta({ petName: event.target.value.slice(0, 60) })}
-            onFocus={() => onNameFocusChange?.(true)}
+            onFocus={() => onTypingChange?.(true)}
             onBlur={() => {
               setNameTouched(true);
-              onNameFocusChange?.(false);
+              onTypingChange?.(false);
             }}
             autoComplete="off"
             autoCapitalize="words"
@@ -213,30 +251,53 @@ export function StartCard({
             aria-describedby={nameTouched && !name ? nameHintId : undefined}
             className="min-h-14 w-full flex-1 rounded-2xl border-2 border-(--ott-line) bg-white px-4 font-display text-2xl text-(--ott-ink) outline-none transition-colors placeholder:font-sans placeholder:text-lg placeholder:text-(--ott-ink-soft)/70 focus:border-(--ott-rose)"
           />
-          <div role="radiogroup" aria-label="Dog or cat" className="grid grid-cols-2 gap-2 sm:w-56">
-            {(["dog", "cat"] as const).map((kind) => {
-              const Icon = kind === "dog" ? Dog : Cat;
-              const active = species === kind;
+          <div role="radiogroup" aria-label="What kind of animal" className="grid grid-cols-3 gap-2 sm:w-72">
+            {KINDS.map(({ kind: option, label, Icon }) => {
+              const active = kind === option;
               return (
                 <button
-                  key={kind}
+                  key={option}
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => setMeta({ species: kind })}
-                  className={`flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 text-base font-semibold transition-colors ${
+                  onClick={() => choose(option)}
+                  className={`flex min-h-14 items-center justify-center gap-1.5 rounded-2xl border-2 text-base font-semibold transition-colors ${
                     active
                       ? `border-(--ott-rose) bg-(--ott-blush-wash) text-(--ott-rose-deep) ${styles.sticker}`
                       : "border-(--ott-line) bg-white text-(--ott-ink-soft) hover:border-(--ott-blush)"
                   }`}
                 >
-                  <Icon aria-hidden className="size-5" strokeWidth={1.75} />
-                  {kind === "dog" ? "Dog" : "Cat"}
+                  <Icon aria-hidden className="size-5 shrink-0" strokeWidth={1.75} />
+                  {label}
                 </button>
               );
             })}
           </div>
         </div>
+        {otherChosen ? (
+          <div className="mt-3">
+            <label htmlFor={otherId} className="block text-sm font-semibold text-(--ott-ink-soft)">
+              What kind of animal{name ? ` is ${name}` : ""}?
+            </label>
+            <input
+              ref={otherRef}
+              id={otherId}
+              type="text"
+              value={meta.species ?? ""}
+              onChange={(event) => setMeta({ species: event.target.value.slice(0, 40) })}
+              onFocus={() => onTypingChange?.(true)}
+              onBlur={() => onTypingChange?.(false)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              autoComplete="off"
+              autoCapitalize="none"
+              enterKeyHint="done"
+              placeholder="Rabbit, horse, parrot…"
+              className="mt-2 min-h-12 w-full rounded-2xl border-2 border-(--ott-line) bg-white px-4 text-lg text-(--ott-ink) outline-none transition-colors placeholder:text-base placeholder:text-(--ott-ink-soft)/70 focus:border-(--ott-rose)"
+            />
+          </div>
+        ) : null}
         {nameTouched && !name ? (
           <p id={nameHintId} className="mt-2 text-sm text-(--ott-rose-deep)">
             Their name goes on the cover, so we need it.
@@ -414,7 +475,7 @@ export function StartCard({
             className="mt-5 rounded-3xl bg-(--ott-blush-wash) px-4 pb-4 pt-3.5 text-center"
           >
             <p id="startSpeciesAsk" className="font-display text-xl text-(--ott-ink)">
-              Is {name} a dog or a cat?
+              What kind of pet is {name}?
             </p>
             <p className="mt-0.5 text-sm text-(--ott-ink-soft)">
               {processing
@@ -423,21 +484,18 @@ export function StartCard({
                   ? `Then add ${missing} more photo${missing === 1 ? "" : "s"} and we start.`
                   : `Tap one and we start ${possessive(name)} book.`}
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {(["dog", "cat"] as const).map((kind) => {
-                const Icon = kind === "dog" ? Dog : Cat;
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    onClick={() => setMeta({ species: kind })}
-                    className={`flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-(--ott-blush) bg-white text-lg font-semibold text-(--ott-ink) transition-colors hover:border-(--ott-rose) ${styles.sticker}`}
-                  >
-                    <Icon aria-hidden className="size-5 text-(--ott-rose)" strokeWidth={1.75} />
-                    {kind === "dog" ? "Dog" : "Cat"}
-                  </button>
-                );
-              })}
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {KINDS.map(({ kind: option, label, Icon }) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => choose(option, true)}
+                  className={`flex min-h-14 items-center justify-center gap-1.5 rounded-2xl border-2 border-(--ott-blush) bg-white text-lg font-semibold text-(--ott-ink) transition-colors hover:border-(--ott-rose) ${styles.sticker}`}
+                >
+                  <Icon aria-hidden className="size-5 shrink-0 text-(--ott-rose)" strokeWidth={1.75} />
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         ) : action ? (
@@ -468,7 +526,9 @@ export function StartCard({
             </button>
             {action.hint ? (
               <p id="startActionHint" className="mt-2 text-center text-sm text-(--ott-rose-deep)">
-                {action.hint}
+                {otherChosen && name && !typedSpecies && !processing
+                  ? `Type what kind of animal ${name} is to start.`
+                  : action.hint}
               </p>
             ) : null}
           </div>

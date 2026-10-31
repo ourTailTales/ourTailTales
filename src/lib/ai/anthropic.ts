@@ -105,12 +105,22 @@ export function createAnthropicProvider(): StoryProvider {
           // Labelled by where the thumbnail was in the request, not by where
           // it is now: one refused on the way out must not shift the rest.
           const label = args.imageLabels?.[kept[index]!];
-          return label ? [{ type: "text" as const, text: label }, image] : [image];
+          // Closed as well as opened. With the label in front only, Claude
+          // read a "Photograph 1:" as belonging to the opening photograph
+          // just above it, and wrote every caption one picture late.
+          return label
+            ? [
+                { type: "text" as const, text: label },
+                image,
+                { type: "text" as const, text: `(That was the ${label.replace(/:$/, "").replace(/^Opening/, "opening").replace(/^Photograph/, "photograph")}.)` },
+              ]
+            : [image];
         })
       : args.labelImages
         ? images.flatMap((image, index) => [
             { type: "text" as const, text: `Photograph ${index + 1}:` },
             image,
+            { type: "text" as const, text: `(That was photograph ${index + 1}.)` },
           ])
         : images;
     const schema = toJsonSchema(args.responseSchema);

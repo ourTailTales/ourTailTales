@@ -141,7 +141,7 @@ Once more, because it is the mistake this makes most: nothing quoted above goes 
  */
 const PAGE_PLAN_RULES = `You also lay out the chapter's pages and caption them.
 
-You are given the chapter's photographs in order, numbered from 1, each with the day it was taken, roughly where, and which way it faces; the ones attached as pictures are labelled with that same number. Return "pages": a list of pages, each with the photo numbers on it — the same numbers, counting from 1 — a short caption, and on a page of two a note.
+You are given the chapter's photographs in order, numbered from 1, each with the day it was taken, roughly where, and which way it faces; the ones attached as pictures are labelled with that same number. Return "pages": a list of pages, each with the photo numbers on it — the same numbers, counting from 1 — then "seen": what each of those numbered pictures shows, in a few plain words, looked up by its label for every page afresh, then a short caption, and on a page of two a note. The caption and note are written from that page's "seen", so a line about one page can never land on another.
 
 How to group them:
 - Photographs share a page only when they belong together: taken the same day or within a few days, in the same place, plainly part of one occasion — and, where you can see them, plainly of the same kind of moment. Never put two unrelated photographs on a page to save space.
@@ -446,6 +446,15 @@ Write this period's title, ${chapter.datesUnknown ? "an empty date label (the da
 export const DATES_UNKNOWN_LINE =
   "When these photographs were taken is not known: the files carry no dates from the camera. Do not name or guess a season, a month, a year, a holiday or a time of year anywhere — not in the title, the introduction, a caption or a note — and leave the date label empty. Write about what the pictures show, and where this period falls among the chapters, instead.";
 
+/**
+ * Counting the attached pictures in order puts every caption one photograph
+ * late: Claude did exactly that, writing the floor's caption under the tree
+ * and the tree's under the greenhouse, all the way down a chapter. The
+ * labels were already there; this says what they mean.
+ */
+const OPENER_UNNUMBERED =
+  'The opening photograph has no number and is on none of the pages: "Photograph 1" is the first picture after it, and a page\'s photo numbers always mean the pictures labelled with those numbers, never the order the pictures arrive in.';
+
 /** What is attached, and how the pictures are labelled. */
 function attachedLine(chapter: StoryRequest): string {
   const count = chapter.thumbnails.length;
@@ -458,10 +467,10 @@ function attachedLine(chapter: StoryRequest): string {
     const all = shown.length >= total;
     return `${count} pictures are attached, each labelled: the "Opening photograph" is printed beside your introduction, and the rest are labelled "Photograph N" with their numbers in the list of photographs below${
       all ? " — every photograph in the chapter" : " (not every one could be attached; the list marks which are)"
-    }. Read them all: the introduction is about what they add up to, and each page's caption is about the pictures on that page.`;
+    }. ${OPENER_UNNUMBERED} Read them all: the introduction is about what they add up to, and each page's caption is about the pictures on that page.`;
   }
   return `${count} pictures from this period are attached. The first, labelled "Opening photograph", is printed beside what you write.${
-    shown.length > 0 ? " The others are labelled with their numbers in the list of photographs below." : ""
+    shown.length > 0 ? ` The others are labelled with their numbers in the list of photographs below. ${OPENER_UNNUMBERED}` : ""
   } Read all of them for what these weeks had in common, and describe none of them one by one.`;
 }
 
