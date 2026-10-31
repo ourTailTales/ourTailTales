@@ -31,8 +31,35 @@ export async function alertMigrationPending(
  * - `held`: the payment went through and nothing was released. A person has
  *   been told why; the customer must be told to expect us.
  * - `unpaid`: the session has not been paid, so there is nothing to do.
+ * - `reversed`: it was paid, then refunded in full or disputed. Nothing is
+ *   released, and the buyer is not told the book is on its way.
  */
-export type GrantOutcome = "granted" | "already" | "held" | "unpaid";
+export type GrantOutcome = "granted" | "already" | "held" | "unpaid" | "reversed";
+
+/**
+ * Whether the money behind a paid session has gone back: refunded in full,
+ * or disputed.
+ *
+ * A Checkout Session says `payment_status: "paid"` forever; a refund or a
+ * chargeback never changes it. And the refund handler (`revokeDigitalAccess`)
+ * reopens the very claim a grant makes, by setting `digital_purchased_at`
+ * back to null. So without asking the payment itself, the book page (from
+ * the success URL in the buyer's history) or the nightly reconcile would
+ * release the PDF again after the refund took it back. The rule matches the
+ * revoke's: a partial refund leaves the purchase standing.
+ */
+async function paymentTakenBack(paymentIntentId: string): Promise<boolean> {
+  const intent = await stripeClient().paymentIntents.retrieve(paymentIntentId, {
+    expand: ["latest_charge"],
+  });
+  const charge = intent.latest_charge;
+  if (!charge || typeof charge === "string") return false;
+  return (
+    charge.disputed === true ||
+    charge.refunded === true ||
+    (charge.amount > 0 && charge.amount_refunded >= charge.amount)
+  );
+}
 
 /**
  * Releases the clean PDF after a digital purchase.
@@ -62,6 +89,12 @@ export async function grantDigitalAccess(
     typeof session.payment_intent === "string"
       ? session.payment_intent
       : (session.payment_intent?.id ?? null);
+
+  // Asked before the claim, and before the duplicate-payment path below: a
+  // duplicate this code already refunded comes back through the reconcile for
+  // two days and must not be "refunded" again (or reported as unrefundable
+  // once Stripe's idempotency key has expired).
+  if (paymentIntentId && (await paymentTakenBack(paymentIntentId))) return "reversed";
 
   // The length the session was opened for is kept in its metadata for the
   // record, but no longer limits the grant. The PDF is one flat price

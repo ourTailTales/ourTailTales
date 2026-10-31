@@ -6,6 +6,7 @@ import {
   placeName,
   possessive,
   seasonLabel,
+  setAsideLabel,
 } from "@/components/create/labels";
 
 const at = (iso: string): number => new Date(iso).getTime();
@@ -67,5 +68,20 @@ describe("possessive", () => {
   it("adds an apostrophe s, or just an apostrophe after an s", () => {
     expect(possessive("Biscuit")).toBe("Biscuit’s");
     expect(possessive("Charles")).toBe("Charles’");
+  });
+});
+
+describe("setAsideLabel", () => {
+  const photo = (usable: boolean, isDuplicate = false) => ({ usable, isDuplicate });
+
+  it("says nothing when every photograph is going in", () => {
+    expect(setAsideLabel([photo(true), photo(true)])).toBeNull();
+  });
+
+  it("names what was left out and why", () => {
+    expect(setAsideLabel([photo(false), photo(true)])).toBe("1 too small or blurry to print");
+    expect(setAsideLabel([photo(true, true), photo(true, true), photo(false), photo(false)])).toBe(
+      "2 near-duplicates and 2 too small or blurry to print",
+    );
   });
 });

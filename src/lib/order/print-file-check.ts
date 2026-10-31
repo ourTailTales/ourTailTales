@@ -1,5 +1,6 @@
 import { pdfPageCount } from "@/lib/book/pdf-pages";
-import { downloadPrintFile, printFileSize } from "@/lib/storage/print-store";
+import { countPdfPagesByRange, RangedCountUnsupported } from "@/lib/book/pdf-ranged-pages";
+import { downloadPrintFile, printFileSize, signPrintDownload } from "@/lib/storage/print-store";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -19,11 +20,12 @@ export const PRINT_FILE_MISMATCH_REASON =
   "The print file does not match this order. It is being checked by hand before printing.";
 
 /**
- * The largest interior that is read into memory to be counted. A five-chapter
- * book at print resolution is a few megabytes and the longest we sell is some
- * tens; anything near this is not a book this app made.
+ * The largest interior read whole into memory to be counted, when the ranged
+ * count below cannot read it. pdf-lib needs about twice the file's size, and
+ * the function has 2 GB. Files this app makes never need this path (they are
+ * counted by range at any length); it is for one the ranged reader refused.
  */
-const MAX_CHECKABLE_BYTES = 250_000_000;
+const MAX_IN_MEMORY_BYTES = 600_000_000;
 
 export type PrintFileVerdict =
   | { ok: true; pages: number }
@@ -78,15 +80,32 @@ export async function checkFrozenInterior(orderId: string): Promise<PrintFileVer
     return { ok: false, pages: null, detail: "The interior file is missing." };
   }
 
+  const size = await printFileSize(path).catch(() => null);
+  if (size === null) {
+    return { ok: false, pages: null, detail: "The interior file is missing." };
+  }
+
+  // By range first: a few hundred kilobytes read, whatever the book's length.
+  // A twelve-chapter book of real photographs is a couple of hundred
+  // megabytes, and reading it whole held every long book for a person.
+  try {
+    const url = await signPrintDownload(path, 600);
+    const pages = await countPdfPagesByRange(size, (start, end) => fetchRange(url, start, end));
+    return printFileVerdict(pages, order.total_pages);
+  } catch (error) {
+    if (!(error instanceof RangedCountUnsupported)) {
+      console.error("[ourTailTales] Ranged page count failed; reading the whole file", orderId, error);
+    }
+  }
+
   // Sized before it is read. The whole file is held in memory to be counted,
   // and one too big for that would take the function down after the order had
   // been claimed, leaving it paid with nothing to say why.
-  const size = await printFileSize(path).catch(() => null);
-  if (size !== null && size > MAX_CHECKABLE_BYTES) {
+  if (size > MAX_IN_MEMORY_BYTES) {
     return {
       ok: false,
       pages: null,
-      detail: `The interior file is ${Math.round(size / 1_000_000)} MB, too large to check automatically.`,
+      detail: `The interior file is ${Math.round(size / 1_000_000)} MB and its page tree could not be read by range, so it was not counted automatically.`,
     };
   }
 
@@ -99,4 +118,17 @@ export async function checkFrozenInterior(orderId: string): Promise<PrintFileVer
 
   const pages = await pdfPageCount(bytes);
   return printFileVerdict(pages, order.total_pages);
+}
+
+/** Bytes `[start, end)` of a signed download URL. Refuses a server that ignores the range. */
+async function fetchRange(url: string, start: number, end: number): Promise<Uint8Array> {
+  const response = await fetch(url, {
+    headers: { Range: `bytes=${start}-${end - 1}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status !== 206) {
+    await response.body?.cancel().catch(() => {});
+    throw new RangedCountUnsupported(`Storage answered a range request with ${response.status}.`);
+  }
+  return new Uint8Array(await response.arrayBuffer());
 }

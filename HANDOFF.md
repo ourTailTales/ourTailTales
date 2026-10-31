@@ -242,13 +242,21 @@ A full audit of create → preview → PDF → hardcover found the issues below;
 Checked on 26 October 2026 through the Vercel and Resend APIs:
 
 - **Already done.** `ourtailtales.com` is verified in Resend and `EMAIL_FROM` is `ourTailTales <hello@ourtailtales.com>` in every environment, so the §3 note about `onboarding@resend.dev` is out of date. `OPS_ALERT_EMAIL` is set. A live Stripe webhook (`ourtailtales-production`, `https://www.ourtailtales.com/api/stripe/webhook`) exists and its secret is in Production. Deployment Protection is "all except custom domains", so `www.ourtailtales.com` and its webhooks are not behind it.
+Checked again on 31 October 2026 (Stripe CLI, Supabase CLI and dashboard, Vercel, the Lulu production API, the Cloudflare dashboard):
+
+- **Done since.**
+  - Stripe: the live webhook `we_1UIoaaIQwhimE35p3pZj04F2` is enabled and subscribes to exactly the five events (`checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`). The old test-mode endpoint on `our-tail-tales.vercel.app` (`we_1UIkuwIQwhimE35pzNJrIirj`) is deleted, so Preview's `STRIPE_WEBHOOK_SECRET` names an endpoint that no longer exists and Preview gets no Stripe test webhooks.
+  - Supabase: `20261026090000_order_reconcile_rotation.sql` is applied (`orders_open_reconcile_idx` exists and the reconcile uses it). The upload limit was **not** raised and does not need to be: the org is on Free (50 MB cap), print PDFs go to R2 because the four `R2_*` variables are set in every environment, and draft previews are capped at 50 MB.
+  - R2: bucket `ourtailtales-print` has the default multipart-abort lifecycle rule (7 days), enabled.
+  - Lulu: production API credentials work. Webhook `e683d15f-3336-4e8d-8435-34a83f9ffcdf` (`PRINT_JOB_STATUS_CHANGED` → `https://www.ourtailtales.com/api/lulu/webhook`) is registered and active. A Lulu test submission on 31 October was answered 200 by the site, so the signature checked out and Production's `LULU_CLIENT_SECRET` matches the account.
+  - `ORDER_TOKEN_SECRET` is set (random, Secret type) on Production and Preview, not Development (local work falls back to the service-role key). It takes effect on the next deploy. Changing it breaks the links of orders still mid-checkout.
+  - The test orders `0128c609…` and `37c857ab…` are `canceled`.
+  - Lulu has a card on file, and `LULU_ENV` is `production` in Production (both confirmed by the owner on 31 October; `LULU_ENV` is a Secret and cannot be read back).
 - **Still to do:**
-  1. Stripe dashboard: confirm the live webhook subscribes to all five events (`checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`).
-  2. Vercel: the team is on Hobby, which is non-commercial. Move to Pro, then make the second cron in `vercel.ts` hourly.
-  3. Supabase (project `alxobaxblbzmchrvvbbz`): apply `20261026090000_order_reconcile_rotation.sql`; raise the project's upload size limit to at least 300 MB (12-chapter print interiors are ~250 MB at 300 ppi).
-  4. Lulu: register the `PRINT_JOB_STATUS_CHANGED` webhook (Lulu deactivates a webhook after 5 failed deliveries in a row — re-activate it if so) and keep a card on file. `LULU_ENV` must be `production` in Production alongside the live Stripe keys, or hardcover checkout stays closed by design.
-  5. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
-  6. Order physical proofs of a 5- and a 12-chapter book in each theme before launch (at least Garden Party, Seaside Summer and Cozy Woodland: their patterned papers and light florals are the colours most likely to shift in print).
+  1. Vercel: the team is still on Hobby, which is non-commercial. Move to Pro, then make the second cron in `vercel.ts` hourly.
+  2. Place one real live-mode hardcover order end to end (pay, print job created, webhook updates the order) before announcing. No production print job had ever been created as of 31 October.
+  3. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
+  4. Order physical proofs of a 5- and a 12-chapter book in each theme before launch (at least Garden Party, Seaside Summer and Cozy Woodland: their patterned papers and light florals are the colours most likely to shift in print).
 
 ## Changes of 26 October 2026, redesign (scrapbook themes and a three-tap flow)
 

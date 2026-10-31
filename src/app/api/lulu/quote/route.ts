@@ -17,6 +17,11 @@ import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
 import { requireOrderToken } from "@/lib/order/token";
 import { clampCopies } from "@/lib/pricing";
 
+// The customer is waiting on this at checkout, and it makes a shipping-options
+// call and a print-cost call at Lulu, up to fifteen seconds each. The platform
+// default could cut that off with a 504 on a slow day.
+export const maxDuration = 60;
+
 /**
  * Shipping quote for one order.
  *

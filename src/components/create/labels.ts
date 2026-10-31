@@ -1,4 +1,5 @@
 import type { Chapter, PlaceLabel } from "@/types/book";
+import type { PhotoAsset } from "@/types/photo";
 
 /**
  * The words a chapter is called by while the book is being made: "Summer 2021
@@ -82,4 +83,22 @@ export function possessive(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "your pet’s";
   return /s$/i.test(trimmed) ? `${trimmed}’` : `${trimmed}’s`;
+}
+
+/**
+ * What was read but will not go in the book, as words: "3 near-duplicates and
+ * 31 too small or blurry to print". Null when nothing was set aside.
+ *
+ * Without it the counter simply came up short: forty photographs added, "16
+ * more" asked for, and nothing to say where the others had gone. An album of
+ * thumbnails saved from a chat said nothing at all.
+ */
+export function setAsideLabel(photos: readonly Pick<PhotoAsset, "isDuplicate" | "usable">[]): string | null {
+  const duplicates = photos.filter((photo) => photo.isDuplicate).length;
+  const tooWeak = photos.filter((photo) => !photo.usable).length;
+  const parts = [
+    duplicates > 0 ? `${duplicates} near-duplicate${duplicates === 1 ? "" : "s"}` : null,
+    tooWeak > 0 ? `${tooWeak} too small or blurry to print` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" and ") : null;
 }

@@ -36,10 +36,13 @@ const PAYMENT_INTENT_COLUMN = DRAFT_PAYMENT_INTENT_COLUMN;
  * does the work once. It never imports Turbo or transcodes video.
  */
 
-// Freezing copies the print files and submission talks to the printer. The
-// platform default is too short for both on a slow day, and a timeout after
-// the claim leaves an order paid with no print job.
-export const maxDuration = 60;
+// Freezing copies the print files, the check downloads the interior, and
+// submission talks to the printer, then the confirmation email and the rest
+// follow. Sixty seconds was not enough on a slow day: a function killed after
+// the claim leaves an order paid with no print job until the reconcile holds
+// it, and one killed during the follow-ups loses the confirmation email with
+// nobody told. 300 is the Fluid compute ceiling on the Hobby plan.
+export const maxDuration = 300;
 
 export async function POST(request: Request): Promise<Response> {
   try {

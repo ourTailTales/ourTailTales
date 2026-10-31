@@ -22,17 +22,21 @@ import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
  * function killed mid-job is the one outcome worth engineering against.
  */
 
-/** The Hobby ceiling. Functions are killed at this point regardless. */
-export const maxDuration = 60;
+/**
+ * The Hobby ceiling under Fluid compute (`fluid: true` in vercel.ts).
+ * Functions are killed at this point regardless.
+ */
+export const maxDuration = 300;
 
 /**
  * Stop starting new jobs with this much of the budget gone, leaving room for
- * the one in flight to finish and for the response to be written.
+ * the one in flight to finish and for the response to be written. A minute
+ * of slack: one Lulu or Stripe call can take fifteen seconds on a bad day.
  */
-const BUDGET_MS = 45_000;
+const BUDGET_MS = 240_000;
 
 /** Left for the three cleanup jobs after the reconcile, which runs first. */
-const RESERVED_FOR_CLEANUP_MS = 12_000;
+const RESERVED_FOR_CLEANUP_MS = 60_000;
 
 type JobOutcome = {
   job: string;
@@ -67,7 +71,7 @@ const JOBS: {
     run: (deadline) => reconcileLulu({ deadline: deadline - RESERVED_FOR_CLEANUP_MS }),
   },
   { name: "expire-drafts", run: expireDrafts },
-  { name: "cleanup-assets", run: cleanupAssets },
+  { name: "cleanup-assets", run: (deadline) => cleanupAssets(deadline) },
   { name: "reap-uploads", run: reapAbandonedUploads },
   {
     name: "process-videos",

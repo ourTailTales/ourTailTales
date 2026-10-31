@@ -34,6 +34,11 @@ import { centsToUsd, videoMemoryQuote } from "@/lib/video-memory/pricing";
 import { printFilesStored } from "@/lib/order/print-files-stored";
 import type { FrozenBookRevision } from "@/types/video-memory";
 
+// The customer is waiting on this at checkout, and it makes a print-cost call
+// at Lulu (up to fifteen seconds), two or three Stripe calls and two storage
+// checks. The platform default could cut that off with a 504 on a slow day.
+export const maxDuration = 60;
+
 /**
  * Locks the quote and creates the PaymentIntent.
  *

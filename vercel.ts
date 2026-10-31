@@ -7,6 +7,10 @@ export const config: VercelConfig = {
   // times over (two to three seconds for the library). From here the
   // visitor crosses once and every query after that is local.
   regions: ["sin1"],
+  // Fluid compute, which new projects get by default; set here so the
+  // function limits the routes rely on (300 seconds for the payment webhook
+  // and the crons) cannot quietly fall back to the old 60-second Hobby cap.
+  fluid: true,
   crons: [
     // The Hobby plan allows two cron jobs at one run per day, so
     // `api/cron/daily` runs every job in sequence rather than each needing a
