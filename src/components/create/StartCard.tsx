@@ -4,7 +4,7 @@ import { Cat, Check, Dog, ImagePlus, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
 import { Blossom, CornerFlorals, Lavender } from "@/components/create/Florals";
-import { possessive } from "@/components/create/labels";
+import { possessive, setAsideLabel } from "@/components/create/labels";
 import styles from "@/components/create/warm.module.css";
 import { MediaLibraryModal } from "@/components/editor/MediaLibraryModal";
 import { UnprintableWarning } from "@/components/studio/controls/UnprintableWarning";
@@ -113,6 +113,7 @@ export function StartCard({
   const askSpecies = Boolean(name) && !meta.species?.trim();
   const lit = zoneOver || pageDragOver;
   const missing = Math.max(0, MIN_PHOTOS_FOR_BOOK - placeable);
+  const setAside = processing ? null : setAsideLabel(photos);
   const left = processing ? secondsRemaining(read) : null;
 
   // Everything chosen goes through, photographs or not; the flow says what it
@@ -265,6 +266,13 @@ export function StartCard({
                 Review {totalMedia}
               </button>
             </div>
+            {setAside ? (
+              <p className="mt-1 text-sm leading-6 text-(--ott-ink-soft)">
+                We set aside {setAside}. They stay in your album but do not
+                count toward the {MIN_PHOTOS_FOR_BOOK}
+                {missing > 0 ? ". Photos straight from your camera roll work best." : "."}
+              </p>
+            ) : null}
 
             {processing && read.total > 0 ? (
               <div

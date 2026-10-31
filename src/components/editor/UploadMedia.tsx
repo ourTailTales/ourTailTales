@@ -3,6 +3,7 @@
 import { FolderOpen, FolderUp } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
+import { setAsideLabel } from "@/components/create/labels";
 import { isLikelyEmail } from "@/components/editor/email-shape";
 import { MediaLibraryModal } from "@/components/editor/MediaLibraryModal";
 import { isCustomerFile } from "@/lib/photo/process";
@@ -75,14 +76,7 @@ export function UploadMedia({
   // Photographs that were read but will not be placed. Without this the
   // counter simply came up short: thirty photographs added, "21 more" asked
   // for, and nothing to say where the others had gone.
-  const duplicates = photos.filter((photo) => photo.isDuplicate).length;
-  const tooWeak = photos.filter((photo) => !photo.usable).length;
-  const setAside = [
-    duplicates > 0
-      ? `${duplicates} near-duplicate${duplicates === 1 ? "" : "s"}`
-      : null,
-    tooWeak > 0 ? `${tooWeak} too small or blurry to print` : null,
-  ].filter((part): part is string => part !== null);
+  const setAside = setAsideLabel(photos);
 
   const [emailTouched, setEmailTouched] = useState(false);
   // Empty is not wrong here — the address may already be on file from
@@ -131,12 +125,12 @@ export function UploadMedia({
               }. We sort them into chapters for you.`
             : `${missing} more photo${missing === 1 ? "" : "s"} and we can start sorting them into chapters.`}
       </p>
-      {setAside.length > 0 && !processing ? (
+      {setAside && !processing ? (
         <p
           role="status"
           className="mx-auto mt-1 max-w-sm text-xs leading-5 text-page-ink-faint"
         >
-          We set aside {setAside.join(" and ")}. They stay in your album but do
+          We set aside {setAside}. They stay in your album but do
           not count toward the {MIN_PHOTOS_FOR_BOOK}.
         </p>
       ) : null}

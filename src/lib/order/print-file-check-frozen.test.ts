@@ -5,7 +5,7 @@ import { fakeSupabase, type FakeResult } from "@/test/fake-supabase";
 
 const queue: FakeResult[] = [];
 let fake = fakeSupabase(queue);
-let file = new Uint8Array();
+let file: Uint8Array = new Uint8Array();
 let reportedSize: number | null = null;
 const downloadPrintFile = vi.fn();
 
@@ -28,9 +28,9 @@ async function pdfOf(pages: number) {
 function stubStorage(options: { ignoreRange?: boolean } = {}) {
   vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
     const range = new Headers(init?.headers).get("Range");
-    if (options.ignoreRange || !range) return new Response(file, { status: 200 });
+    if (options.ignoreRange || !range) return new Response(new Uint8Array(file), { status: 200 });
     const [, start, end] = /bytes=(\d+)-(\d+)/.exec(range)!;
-    return new Response(file.slice(Number(start), Number(end) + 1), { status: 206 });
+    return new Response(new Uint8Array(file.slice(Number(start), Number(end) + 1)), { status: 206 });
   });
 }
 

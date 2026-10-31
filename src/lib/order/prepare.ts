@@ -2,6 +2,7 @@ import {
   forgetPrintFiles,
   postJson,
   printFilesFor,
+  printKey,
   type PrintFilesInput,
 } from "@/lib/order/print-files";
 import { printUploadRegistered, startPrintUpload } from "@/lib/order/print-upload";
@@ -70,15 +71,25 @@ export async function prepareOrder(args: PrintFilesInput & {
   const { totalPages } = files;
 
   args.onStatus("Setting up your order…");
-  const order = await postJson<{ orderId: string; orderToken: string }>("/api/orders", {
-    petName: args.meta.petName,
-    chapterCount: args.chapterCount,
-    interiorPages: totalPages,
-    email: args.email,
-    draftId: args.draftId ?? undefined,
-  }, args.draftId && args.draftSecret
-    ? { "x-draft-id": args.draftId, authorization: `Bearer ${args.draftSecret}` }
-    : {});
+  const key = printKey(args);
+  const withVideos = (args.placements ?? []).length > 0;
+  // The same book, back from the checkout pages to Order again, goes on with
+  // the order it already has. Each tap used to open a new one, leaving the
+  // last with its half-uploaded files and an open payment until the nightly
+  // cleanup. A Video Memory book is frozen against its order, so it always
+  // starts afresh.
+  const order =
+    (withVideos ? null : await reusableOrder(key)) ??
+    (await postJson<{ orderId: string; orderToken: string }>("/api/orders", {
+      petName: args.meta.petName,
+      chapterCount: args.chapterCount,
+      interiorPages: totalPages,
+      email: args.email,
+      draftId: args.draftId ?? undefined,
+    }, args.draftId && args.draftSecret
+      ? { "x-draft-id": args.draftId, authorization: `Bearer ${args.draftSecret}` }
+      : {}));
+  if (!withVideos) rememberOpenOrder({ key, ...order });
 
   // Uploading waits on the customer's connection, which can take minutes,
   // so it carries on behind the checkout pages rather than in front of
@@ -127,4 +138,65 @@ export async function prepareOrder(args: PrintFilesInput & {
     lowResPages: files.lowResPages,
     uploaded,
   };
+}
+
+/* ------------------------- an order to come back to ------------------------- */
+
+const OPEN_ORDER_STORAGE = "ott.openOrder";
+
+/** Long enough to come back to tomorrow; well inside the week an unpaid order lives. */
+const OPEN_ORDER_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
+type OpenOrder = { key: string; orderId: string; orderToken: string; savedAt: number };
+
+function rememberOpenOrder(order: Omit<OpenOrder, "savedAt">): void {
+  try {
+    localStorage.setItem(OPEN_ORDER_STORAGE, JSON.stringify({ ...order, savedAt: Date.now() }));
+  } catch {
+    // Private windows and full storage: the next tap opens a new order, as before.
+  }
+}
+
+function forgetOpenOrder(): void {
+  try {
+    localStorage.removeItem(OPEN_ORDER_STORAGE);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
+/**
+ * The order last opened in this browser for exactly these print files, if
+ * the server says nobody has paid it or closed it since. Anything else, a
+ * network failure included, is a new order: that is only untidy, while
+ * reusing the wrong one would not be.
+ */
+export async function reusableOrder(key: string): Promise<{ orderId: string; orderToken: string } | null> {
+  let saved: OpenOrder | null = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(OPEN_ORDER_STORAGE) ?? "null") as OpenOrder | null;
+  } catch {
+    return null;
+  }
+  if (
+    !saved ||
+    saved.key !== key ||
+    typeof saved.orderId !== "string" ||
+    typeof saved.orderToken !== "string" ||
+    !(Date.now() - saved.savedAt < OPEN_ORDER_MAX_AGE_MS)
+  ) {
+    return null;
+  }
+  try {
+    const response = await fetch(`/api/orders/payable?orderId=${encodeURIComponent(saved.orderId)}`, {
+      headers: { "x-order-token": saved.orderToken },
+      cache: "no-store",
+    });
+    const body = response.ok ? ((await response.json()) as { open?: boolean }) : null;
+    if (body?.open === true) return { orderId: saved.orderId, orderToken: saved.orderToken };
+  } catch {
+    return null;
+  }
+  forgetOpenOrder();
+  return null;
 }

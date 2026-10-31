@@ -17,6 +17,10 @@ import { supabaseAdmin } from "@/lib/supabase/server";
  * the payment was last set to, and nobody should be charged a figure other
  * than the one they are looking at.
  *
+ * And whether the order is still open at all (`open`): the editor asks that
+ * before reusing an order it started for the same book, so a second tap on
+ * Order does not leave a second abandoned order behind the first.
+ *
  * Requires the order's token.
  */
 export async function GET(request: Request): Promise<Response> {
@@ -55,7 +59,11 @@ export async function GET(request: Request): Promise<Response> {
       filesReady;
 
     return Response.json(
-      { payable, amountCents: payable ? expectedOrderAmount(order) : null },
+      {
+        payable,
+        open: order.status === "pending_payment",
+        amountCents: payable ? expectedOrderAmount(order) : null,
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
