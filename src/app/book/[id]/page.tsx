@@ -76,7 +76,7 @@ export default async function BookPage({
       <FreeBookPreview
         draft={draft}
         secret={secret!}
-        justPurchased={purchased === "true"}
+        justPurchased={purchased === "true" && grant !== "reversed"}
         held={grant === "held"}
         knownEmail={knownEmail}
       />
