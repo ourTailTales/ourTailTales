@@ -64,8 +64,11 @@ const PAYMENT_LOOKBACK_MS = 4 * 24 * 60 * 60 * 1000;
 /** The same, for paid Checkout sessions: digital purchases. */
 const SESSION_LOOKBACK_MS = 2 * 24 * 60 * 60 * 1000;
 
-/** Default time budget when no deadline is given (a manual run). */
-const DEFAULT_BUDGET_MS = 40_000;
+/**
+ * Default time budget when no deadline is given: the second cron entry and
+ * manual runs, whose route allows 300 seconds.
+ */
+const DEFAULT_BUDGET_MS = 240_000;
 
 /**
  * Extracted from the route handler so the daily dispatcher can call it
@@ -347,46 +350,69 @@ export async function reconcileLulu(
  * Hardcover payments Stripe took that never reached us.
  *
  * An order moves out of `pending_payment` only when its payment's webhook
- * arrives. Each unpaid order that has a PaymentIntent is asked about at
- * Stripe, and one that has succeeded is fulfilled exactly as the webhook
- * would have done it: the claim on `pending_payment` means a webhook landing
- * at the same moment cannot fulfil it twice.
+ * arrives. The payments are listed from Stripe, not the orders from here:
+ * asking about the newest few unpaid orders let abandoned payment pages (and
+ * orders left over from test mode, whose payments the live key cannot even
+ * read) crowd an older real payment out of the window for good. Every
+ * succeeded payment in the lookback that names an order still waiting for it
+ * is fulfilled exactly as the webhook would have done it: the claim on
+ * `pending_payment` means a webhook landing at the same moment cannot fulfil
+ * it twice.
  */
 async function sweepUnconfirmedHardcoverPayments(
   supabase: ReturnType<typeof supabaseAdmin>,
   outOfTime: () => boolean,
 ): Promise<number> {
-  const since = new Date(Date.now() - PAYMENT_LOOKBACK_MS).toISOString();
-  const { data: unpaid, error } = await supabase
+  const succeeded: Stripe.PaymentIntent[] = [];
+  try {
+    const created = { gte: Math.floor((Date.now() - PAYMENT_LOOKBACK_MS) / 1000) };
+    for await (const intent of stripeClient().paymentIntents.list({
+      created,
+      limit: 100,
+    }) as AsyncIterable<Stripe.PaymentIntent>) {
+      if (outOfTime()) break;
+      // PDF purchases are Checkout sessions and carry no order; the sweep
+      // below looks after those.
+      if (intent.status === "succeeded" && intent.metadata?.orderId) succeeded.push(intent);
+    }
+  } catch (listError) {
+    console.error("[ourTailTales] Could not list recent payments", listError);
+    return 0;
+  }
+  if (succeeded.length === 0) return 0;
+
+  const { data: waiting, error } = await supabase
     .from("orders")
-    .select("id, stripe_payment_intent_id")
+    .select("id")
     .eq("status", "pending_payment")
-    .not("stripe_payment_intent_id", "is", null)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(25);
+    .in(
+      "id",
+      [...new Set(succeeded.map((intent) => intent.metadata.orderId))],
+    );
   if (error) {
     console.error("[ourTailTales] Could not look for unconfirmed payments", error);
     return 0;
   }
+  const unpaid = new Set((waiting ?? []).map((order: { id: string }) => order.id));
 
   let recovered = 0;
-  for (const order of unpaid ?? []) {
+  for (const intent of succeeded) {
     if (outOfTime()) break;
+    const orderId = intent.metadata.orderId;
+    if (!unpaid.has(orderId)) continue;
+    // Two succeeded payments for one order are the webhook's to sort out
+    // (the second is spotted there as a payment for a paid order).
+    unpaid.delete(orderId);
     try {
-      const intent = await stripeClient().paymentIntents.retrieve(
-        order.stripe_payment_intent_id as string,
-      );
-      if (intent.status !== "succeeded") continue;
       await fulfillPaidIntent(intent);
       recovered += 1;
       await alertOps("Fulfilled a paid order whose payment webhook never arrived", {
-        order: order.id,
+        order: orderId,
         paymentIntent: intent.id,
         note: "Check the Stripe webhook endpoint: its secret, its events, and that nothing blocks it.",
       });
     } catch (sweepError) {
-      console.error("[ourTailTales] Could not recover a payment", order.id, sweepError);
+      console.error("[ourTailTales] Could not recover a payment", orderId, sweepError);
     }
   }
   return recovered;

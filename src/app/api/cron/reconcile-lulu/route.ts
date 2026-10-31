@@ -8,7 +8,7 @@ import { routeError } from "@/lib/env";
  * run, so a paying customer whose webhook was lost waits half a day at most
  * rather than a whole one. Also callable by hand.
  */
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function GET(request: Request): Promise<Response> {
   const denied = authorizeCron(request);
