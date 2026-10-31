@@ -53,7 +53,38 @@ export type KitItem = {
    * whose corners it goes in, kept upright there (a sky belongs at the top).
    */
   edge?: "top" | "bottom";
+  /**
+   * The animals it is drawn for — a bone cookie is a dog's, a fish cookie a
+   * cat's. Left out of a book about any other animal (`forPet`).
+   */
+  pets?: readonly PetKind[];
 };
+
+/** What kind of animal a book is about, as far as its pieces care. */
+export type PetKind = "dog" | "cat" | "other";
+
+/**
+ * The kind of animal, from what the owner said: "Dog", "kitten", "Bearded
+ * dragon". Undefined when they said nothing — older books, and a book whose
+ * animal has not been asked yet.
+ */
+export function petKind(species: string | undefined): PetKind | undefined {
+  const said = species?.trim().toLowerCase() ?? "";
+  if (!said) return undefined;
+  if (/^(dog|dogs|puppy|pup|doggo)$/.test(said)) return "dog";
+  if (/^(cat|cats|kitten|kitty)$/.test(said)) return "cat";
+  return "other";
+}
+
+/**
+ * Whether an item belongs in a book about this animal. A book that never
+ * said keeps the dog's pieces, as every book did before cats had their own,
+ * so nothing already made changes.
+ */
+export function forPet(entry: KitItem, pet: PetKind | undefined): boolean {
+  if (!entry.pets) return true;
+  return entry.pets.includes(pet ?? "dog");
+}
 
 export const item = (name: OrnamentName, spot: Spot, size: readonly [number, number], extra: Partial<KitItem> = {}): KitItem => ({
   art: ORN[name],
@@ -170,18 +201,21 @@ export function fits(entry: KitItem, scene: SceneId, season: Season | null): boo
  * A memorial book takes the theme's gentle set — forget-me-nots and small
  * white flowers rather than peonies and stickers — and the places still
  * show, quietly. Anything that would not make sense in the chapter — shells
- * on a mountain, snowflakes in July — is left out (`fits`).
+ * on a mountain, snowflakes in July — is left out (`fits`), and so is a piece
+ * drawn for another animal (`forPet`).
  */
 export function kitFor(args: {
   theme: Pick<ScrapbookTheme, "kits" | "sceneKits" | "seasonSprigs">;
   scene: SceneId;
   season: Season | null;
   memorial: boolean;
+  pet?: PetKind;
 }): { themeCorner: KitItem[]; themeLoose: KitItem[]; sceneCorner: KitItem[]; sceneLoose: KitItem[]; season: KitItem[] } {
   const own = args.theme.kits[args.memorial ? "gentle" : "cheerful"];
   const scene = args.theme.sceneKits?.[args.scene] ?? SCENE_KITS[args.scene];
   const sprigs = args.season ? (args.theme.seasonSprigs?.[args.season] ?? SEASON_SPRIGS[args.season]) : [];
-  const keep = (items: readonly KitItem[]) => items.filter((entry) => fits(entry, args.scene, args.season));
+  const keep = (items: readonly KitItem[]) =>
+    items.filter((entry) => fits(entry, args.scene, args.season) && forPet(entry, args.pet));
   return {
     themeCorner: keep(own.corner),
     themeLoose: keep(own.loose),

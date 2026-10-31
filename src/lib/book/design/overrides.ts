@@ -33,7 +33,7 @@ import {
 } from "@/lib/book/design/primitives";
 import { layoutTextBlock } from "@/lib/book/design/text";
 import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
-import { STICKERS } from "@/lib/book/design/themes/kits";
+import { STICKERS, forPet, petKind } from "@/lib/book/design/themes/kits";
 import { styleFor } from "@/lib/book/design/themes/styles";
 import { SAFE } from "@/lib/book/layouts";
 import { photoPageIndex, titlePageHeading } from "@/lib/book/pagination";
@@ -815,6 +815,7 @@ export type KitPiece = { art: string; label: string; size: number; sticker: bool
  */
 export function stickerKit(context: DesignContext, theme: ThemeId): { pieces: KitPiece[]; tint: Tint } {
   const shared = Object.values(STICKERS);
+  const pet = petKind(context.meta.species);
   if (isScrapbookTheme(theme)) {
     const def = SCRAPBOOK_THEMES[theme];
     const items = [
@@ -827,7 +828,7 @@ export function stickerKit(context: DesignContext, theme: ThemeId): { pieces: Ki
     const seen = new Set<string>();
     const pieces: KitPiece[] = [];
     for (const item of items) {
-      if (seen.has(item.art) || !hasArt(item.art)) continue;
+      if (seen.has(item.art) || !hasArt(item.art) || !forPet(item, pet)) continue;
       seen.add(item.art);
       const corner = def.kits.cheerful.corner.includes(item) || def.kits.gentle.corner.includes(item);
       pieces.push({

@@ -40,6 +40,11 @@ const buildFaqs = (videoMemories: boolean) => [
       `Your original photos are read on your own device. Small previews of them are sent to us to write the story. Your preview link works for ${DRAFT_TTL_DAYS} days. A free account saves the book to your library. The full print files are uploaded when you order.`,
   },
   {
+    question: "Is it just for dogs?",
+    answer:
+      "Not at all. Cats and dogs are who we make the most books for, and it works for any pet with a camera roll full of them: rabbits, horses, birds and the rest. Tap Other, tell us what kind of animal they are, and their story is written about them.",
+  },
+  {
     question: "How many photos do I need?",
     answer:
       `At least ${MIN_PHOTOS_FOR_BOOK} usable ${videoMemories ? "photos or videos" : "photos"} for the hardcover. Each chapter uses ${PHOTOS_PER_CHAPTER_TARGET.min} to ${PHOTOS_PER_CHAPTER_TARGET.max} photos, so a larger album can fill more chapters without repeating images.`,

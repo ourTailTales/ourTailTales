@@ -310,7 +310,7 @@ function TitlePanel({ photos }: { photos: PhotoAsset[] }) {
           type="text"
           value={meta.species ?? ""}
           onChange={(event) => setMeta({ species: event.target.value.slice(0, 40) })}
-          placeholder="Dog"
+          placeholder="Dog, cat, rabbit…"
           className={inputClass}
         />
       </Field>

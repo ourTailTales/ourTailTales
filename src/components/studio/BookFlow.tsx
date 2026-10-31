@@ -150,8 +150,8 @@ export function BookFlow({
   const [dragOver, setDragOver] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  /** The name field has the cursor: they are still typing it. */
-  const [nameFocused, setNameFocused] = useState(false);
+  /** The name or the animal field has the cursor: they are still typing it. */
+  const [typing, setTyping] = useState(false);
   const photoMap = useMemo(() => photoMapOf(photos), [photos]);
 
   const processing = funnelState === "processing" || dropping;
@@ -203,18 +203,19 @@ export function BookFlow({
 
   /**
    * The book starts by itself once it has a name, an animal and enough
-   * photographs — and nobody is still typing the name.
+   * photographs — and nobody is still typing the name or the animal.
    *
    * The length is not asked: every book is made at the base length, the
    * book the base price covers, and a longer one is an add-on at the moment
    * of buying (`BuySheet`). That is what `chooseBookSize` records here, and
    * it is what lets the chapters be written without a question in between.
    * The pause is so the last batch of photographs can be seen landing, and so
-   * a name typed after the photographs is not taken after its first letter.
+   * a name or an animal typed after the photographs is not taken after its
+   * first letter.
    */
   const name = petName.trim();
-  const intakeReady = Boolean(name) && (species === "dog" || species === "cat" || Boolean(species?.trim()));
-  const autoStart = step === "chooseSize" && intakeReady && !nameFocused;
+  const intakeReady = Boolean(name) && Boolean(species?.trim());
+  const autoStart = step === "chooseSize" && intakeReady && !typing;
   useEffect(() => {
     if (!autoStart) return;
     const timer = window.setTimeout(() => {
@@ -240,7 +241,7 @@ export function BookFlow({
             : !name
               ? "Add their name above to start."
               : !intakeReady
-                ? "Tap Dog or Cat to start."
+                ? "Tap Dog, Cat or Other to start."
                 : missingPhotos > 0
                   ? `Add ${missingPhotos} more photo${missingPhotos === 1 ? "" : "s"} to start.`
                   : null,
@@ -426,7 +427,7 @@ export function BookFlow({
             action={startAction}
             starting={autoStart}
             notice={notice}
-            onNameFocusChange={setNameFocused}
+            onTypingChange={setTyping}
           />
         ) : uploadOpen && !reading ? (
           <div className="flex flex-col justify-center py-10">

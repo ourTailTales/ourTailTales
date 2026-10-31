@@ -18,7 +18,7 @@ import { ORN } from "@/lib/book/design/ornaments";
 import { between, type DesignContext, type PageDesign, type Shape } from "@/lib/book/design/primitives";
 import type { Season } from "@/lib/book/design/theme";
 import { laid, side, strip, texture, type BackgroundRecipe } from "@/lib/book/design/themes/backgrounds";
-import { item, type Kit, type KitItem } from "@/lib/book/design/themes/kits";
+import { item, type Kit, type KitItem, type PetKind } from "@/lib/book/design/themes/kits";
 import { doilyBadge } from "@/lib/book/design/themes/labels";
 import { ornament, themedPrint } from "@/lib/book/design/themes/pieces";
 import "@/lib/book/design/themes/prints";
@@ -120,6 +120,10 @@ const STYLE: ThemeStyle = {
   ],
 };
 
+/** Pieces drawn for one animal: a dog book gets the bone and the balloon dog, a cat book the fish and the balloon cat. */
+const DOG: readonly PetKind[] = ["dog"];
+const CAT: readonly PetKind[] = ["cat"];
+
 const KITS: { cheerful: Kit; gentle: Kit } = {
   cheerful: {
     corner: [
@@ -132,9 +136,11 @@ const KITS: { cheerful: Kit; gentle: Kit } = {
     ],
     loose: [
       item("treatsCupcake", "loose", [0.095, 0.06], { sticker: true, tilt: 10 }),
-      item("treatsBoneCookie", "loose", [0.14, 0.08], { sticker: true, tilt: 12 }),
+      item("treatsBoneCookie", "loose", [0.14, 0.08], { sticker: true, tilt: 12, pets: DOG }),
+      item("treatsFishCookie", "loose", [0.14, 0.08], { sticker: true, tilt: 12, pets: CAT }),
       item("treatsDonut", "loose", [0.085, 0.055], { sticker: true, tilt: 14 }),
-      item("treatsBalloonDog", "loose", [0.14, 0.085], { sticker: true, tilt: 6 }),
+      item("treatsBalloonDog", "loose", [0.14, 0.085], { sticker: true, tilt: 6, pets: DOG }),
+      item("treatsBalloonCat", "loose", [0.14, 0.085], { sticker: true, tilt: 6, pets: CAT }),
       item("treatsMacarons", "loose", [0.1, 0.06], { sticker: true, tilt: 8 }),
       item("treatsPartyHat", "loose", [0.08, 0.05], { sticker: true, tilt: 14 }),
       item("treatsIceCream", "loose", [0.07, 0.045], { sticker: true, tilt: 10 }),
@@ -165,7 +171,7 @@ const SCENE_KITS: Partial<Record<SceneId, Kit>> = {
   },
   park: {
     corner: [item("treatsBalloons", "foot", [0.15, 0.1], { tilt: 6 })],
-    loose: [item("treatsIceCream", "loose", [0.07, 0.045], { tilt: 10 }), item("treatsBalloonDog", "loose", [0.14, 0.085], { tilt: 6 })],
+    loose: [item("treatsIceCream", "loose", [0.07, 0.045], { tilt: 10 }), item("treatsBalloonDog", "loose", [0.14, 0.085], { tilt: 6, pets: DOG }), item("treatsBalloonCat", "loose", [0.14, 0.085], { tilt: 6, pets: CAT })],
   },
 };
 

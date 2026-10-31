@@ -94,11 +94,11 @@ const FLYERS: readonly Flyer[] = [
   { look: { kind: "tape", color: "var(--color-sage)", pattern: "gingham" }, from: [0.72, -0.6], to: [0.21, -0.33], lift: 0.12, spin: [55, -9], tumble: 70, phone: false },
   { look: { kind: "photo", src: "/marketing/photos/puppy-flowers.webp", tape: "var(--color-blush)", pattern: "dots" }, from: [0.78, 0.08], to: [0.27, 0.04], lift: 0.26, spin: [38, 6], tumble: -55, phone: true },
   { look: { kind: "sticker", orn: "heart", size: 74 }, from: [-0.68, 0.58], to: [-0.1, 0.24], lift: 0.3, spin: [-60, -12], tumble: 80, phone: true },
-  { look: { kind: "photo", src: "/marketing/photos/trail-ferns.webp", tape: "var(--color-butter)", pattern: "stripes" }, from: [-0.62, -0.7], to: [-0.38, 0.18], lift: 0.08, spin: [-20, 5], tumble: -40, phone: false },
+  { look: { kind: "photo", src: "/marketing/photos/kitten-daisies.webp", tape: "var(--color-butter)", pattern: "stripes" }, from: [-0.62, -0.7], to: [-0.38, 0.18], lift: 0.08, spin: [-20, 5], tumble: -40, phone: false },
   { look: { kind: "sticker", orn: "daisy", size: 70 }, from: [-0.3, -0.75], to: [-0.4, -0.3], lift: 0.06, spin: [90, 15], tumble: 60, phone: false },
   { look: { kind: "tag", text: "Hollyhock Lane" }, from: [-0.78, 0.32], to: [-0.2, 0.3], lift: 0.24, spin: [-28, -4], tumble: 45, phone: true },
   { look: { kind: "sticker", orn: "butterfly", size: 82 }, from: [0.42, -0.78], to: [0.12, -0.18], lift: 0.1, spin: [40, -8], tumble: -70, phone: true },
-  { look: { kind: "photo", src: "/marketing/photos/beach-doodle.webp", tape: "var(--color-lilac)", pattern: "gingham" }, from: [0.66, -0.72], to: [0.36, 0.2], lift: 0.06, spin: [26, -5], tumble: 50, phone: true },
+  { look: { kind: "photo", src: "/marketing/photos/cat-cosy.webp", tape: "var(--color-lilac)", pattern: "gingham" }, from: [0.66, -0.72], to: [0.36, 0.2], lift: 0.06, spin: [26, -5], tumble: 50, phone: true },
   { look: { kind: "sticker", orn: "peony", size: 84 }, from: [0.7, 0.62], to: [0.4, -0.28], lift: 0.34, spin: [-50, 10], tumble: -60, phone: false },
   { look: { kind: "tape", color: "var(--color-blush)", pattern: "dots" }, from: [-0.78, -0.42], to: [-0.27, -0.36], lift: 0.14, spin: [-48, 7], tumble: 65, phone: false },
   { look: { kind: "sticker", orn: "forget-me-not", size: 52 }, from: [0.8, -0.24], to: [0.06, 0.32], lift: 0.2, spin: [70, 0], tumble: 40, phone: false },
@@ -134,8 +134,8 @@ const PASSING: readonly PassingFlyer[] = [
 /* ---------------------------------- the backdrop ---------------------------------- */
 
 /**
- * The scrapbook round the book once it has its printed cover: snaps of the
- * sample pet, flowers, paws, a gingham swatch and washi tape, scattered
+ * The scrapbook round the book once it has its printed cover: snaps of dogs
+ * and cats, flowers, paws, a gingham swatch and washi tape, scattered
  * round the edges of the stage, faint, behind the book. Two layers, the far
  * one fainter and slower, for depth as the camera moves. Nothing of it is
  * there as the book first opens.
@@ -168,9 +168,9 @@ const DECO_WIDE: readonly Deco[] = [
   { what: flower("daisy", 50), x: 30, y: 5, rotate: 0, far: true },
   { what: { kind: "paw", size: 40 }, x: 68, y: 5, rotate: 22, far: true },
   { what: snap("/marketing/photos/cover-smile.webp", SAGE, "gingham"), x: 6.5, y: 33, rotate: -9, scale: 0.95 },
-  { what: snap("/marketing/photos/trail-ferns.webp", BUTTER, "stripes"), x: 93.5, y: 35, rotate: 7, scale: 0.85 },
+  { what: snap("/marketing/photos/cat-garden.webp", BUTTER, "stripes"), x: 93.5, y: 35, rotate: 7, scale: 0.85 },
   { what: snap("/marketing/photos/beach-doodle.webp", LILAC, "gingham"), x: 91, y: 78, rotate: -6, scale: 0.8 },
-  { what: snap("/marketing/photos/puppy-flowers.webp", BLUSH, "dots"), x: 5, y: 64, rotate: 6, scale: 0.78 },
+  { what: snap("/marketing/photos/kitten-daisies.webp", BLUSH, "dots"), x: 5, y: 64, rotate: 6, scale: 0.78 },
   { what: { kind: "tape", color: SAGE, pattern: "gingham" }, x: 14, y: 93, rotate: -14 },
   { what: { kind: "tape", color: BLUSH, pattern: "dots" }, x: 83, y: 3, rotate: 9 },
   { what: flower("butterfly", 70), x: 80, y: 13, rotate: 10 },

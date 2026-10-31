@@ -90,7 +90,7 @@ export function dressFor(context: DesignContext, layout: CoverLayoutId): CoverDr
     const style = styleFor(scrapbook, context);
     const page: BookPage = { id: `cover-${layout}`, kind: "title", pageNumber: 0, layoutId: null, photoIds: [] };
     const setting: Setting = { ...settingFor(scrapbook, page, context), style, season: null, random };
-    const kit = kitFor({ theme: scrapbook, scene: bookScene(context), season: null, memorial });
+    const kit = kitFor({ theme: scrapbook, scene: bookScene(context), season: null, memorial, pet: setting.pet });
     const recipe = scrapbook.backgrounds.find((entry) => entry.name === scrapbook.cover.ground) ?? scrapbook.backgrounds[0]!;
     const words = scrapbook.tagline;
     return {

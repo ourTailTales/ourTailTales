@@ -217,6 +217,11 @@ const SCENE_WORDS: readonly [SceneId, RegExp][] = [
   ["city", /\b(city|downtown|town|borough|centre|center)\b/i],
 ];
 
+/** "an adventurous", "a sweet": the personalities include words that start with a vowel. */
+function withArticle(word: string): string {
+  return `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
+}
+
 function sceneOfName(name: string): SceneId | null {
   for (const [scene, words] of SCENE_WORDS) {
     if (words.test(name)) return scene;
@@ -431,11 +436,11 @@ export function suggestTheme(
   }
   if (found) return { id: found.id, reason: found.reason };
   const vibe = meta.petProfile?.vibe;
-  const species = meta.species?.trim() || "pet";
+  const species = meta.species?.trim().toLowerCase() || "pet";
   const suggested = vibe?.suggestedTheme;
   // The AI's own pick, unless it only said the default.
   if (suggested && isDecorated(suggested) && suggested !== "garden") {
-    return { id: suggested, reason: `It suits a ${vibe.personality} ${species}` };
+    return { id: suggested, reason: `It suits ${withArticle(vibe.personality)} ${species}` };
   }
   const mood = vibe ? moodTheme(vibe.personality, vibe.energy) : null;
   if (mood === "dreams") return { id: "dreams", reason: `Made for a calm, cuddly ${species}` };
@@ -659,14 +664,14 @@ export function openingTheme(meta: BookMeta, album: AlbumSignals): { id: ThemeId
   if (meta.stillHere === false) return { id: "forgetmenot", reason: `A gentle look for remembering ${name || "them"}` };
   if (onTheRoad(album)) return { id: "roadtrip", reason: `${album.places} different places, one very good traveller` };
   const vibe = meta.petProfile?.vibe;
-  const species = meta.species?.trim() || "pet";
+  const species = meta.species?.trim().toLowerCase() || "pet";
   const suggested = vibe?.suggestedTheme;
   const short = album.spanDays !== null && album.spanDays <= TRIP_DAYS;
   if (suggested && isThemeId(suggested) && OPENS_FROM_A_GLANCE.has(suggested)) {
     if ((suggested === "seaside" || suggested === "lake") && inTheTropics(album)) {
       return { id: "tropical", reason: "Somewhere sunny and tropical" };
     }
-    return { id: suggested, reason: SEEN[suggested] ?? `It suits a ${vibe!.personality} ${species}` };
+    return { id: suggested, reason: SEEN[suggested] ?? `It suits ${withArticle(vibe!.personality)} ${species}` };
   }
   if (short && inTheTropics(album)) return { id: "tropical", reason: "Somewhere sunny and tropical" };
   if (inWinter(album)) return { id: "winter", reason: "Taken in the depths of winter" };
