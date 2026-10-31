@@ -40,13 +40,15 @@ const DATA_URL = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/;
 
 /**
  * Gemini structured-output schema — declared in code, not in AI Studio.
+ * Exported so the Claude provider (`lib/ai/anthropic`) asks for exactly the
+ * same shape, converted to JSON Schema, rather than keeping a second copy.
  *
  * The chapter's words, where it happened (`scene`, which picks the
  * chapter's ornaments), and the grouping of its photographs onto pages. No
  * tools, grounding, or playground-saved state is involved; production
  * behavior is whatever this file says.
  */
-const RESPONSE_SCHEMA: Schema = {
+export const RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     angle: {
@@ -168,7 +170,7 @@ const PALETTE_SCHEMA: Schema = {
   propertyOrdering: ["name", "reason", "paper", "ink", "accent", "tape", "scraps", "doodle"],
 };
 
-const PROFILE_SCHEMA: Schema = {
+export const PROFILE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     appearance: { type: Type.STRING, description: "One sentence, at most 25 words." },
