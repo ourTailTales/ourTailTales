@@ -412,7 +412,7 @@ export function designScrapbookBack(
     lineAt({ baseline: 0.915, x: 0.1, paragraph: { text: brand.domain, font: "sans", size: 7.5, color: style.colors.inkSoft, align: "center" } }),
   );
   const decorator = sheet.decorator(random, style);
-  const kit = kitFor({ theme, scene: bookScene(context), season: null, memorial: setting.memorial });
+  const kit = kitFor({ theme, scene: bookScene(context), season: null, memorial: setting.memorial, pet: setting.pet });
   decorator.firstOf(shuffled(random, kit.themeCorner), (item) => decorator.corner(item, 2));
   decorator.firstOf(shuffled(random, [...kit.sceneCorner, ...kit.themeCorner]), (item) => decorator.corner(item, 1));
   sheet.adorn(decorator);

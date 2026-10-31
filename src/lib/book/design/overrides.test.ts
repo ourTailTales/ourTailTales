@@ -204,6 +204,21 @@ describe("applying edits", () => {
 });
 
 describe("stickers the owner adds", () => {
+  it("offers a cat book the fish cookie and the balloon cat, and a dog book the bone and the balloon dog", () => {
+    const { pages, contextFor } = book("treats");
+    const context = contextFor(firstPhotoPage(pages));
+    const offered = (species: string | undefined) =>
+      stickerKit({ ...context, meta: { ...context.meta, species } }, "treats").pieces.map((piece) => piece.art);
+    expect(offered("cat")).toEqual(expect.arrayContaining(["treats-fish-cookie", "treats-balloon-cat"]));
+    expect(offered("cat")).not.toEqual(expect.arrayContaining(["treats-bone-cookie"]));
+    expect(offered("cat")).not.toContain("treats-balloon-dog");
+    expect(offered("Dog")).toEqual(expect.arrayContaining(["treats-bone-cookie", "treats-balloon-dog"]));
+    expect(offered("Dog")).not.toContain("treats-fish-cookie");
+    // A rabbit gets neither animal's pieces; a book that never said keeps the dog's.
+    expect(offered("rabbit").filter((art) => /bone|fish|balloon-(dog|cat)/.test(art))).toEqual([]);
+    expect(offered(undefined)).toEqual(offered("dog"));
+  });
+
   for (const theme of THEMES) {
     it(`come from ${theme}'s own kit, in its colours, and stay on the page`, () => {
       const { pages, contextFor } = book(theme);

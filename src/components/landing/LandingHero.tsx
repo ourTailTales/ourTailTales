@@ -49,11 +49,17 @@ export function LandingHero() {
               className="mt-5 text-balance font-display text-[2.4rem] font-bold leading-[1.14] tracking-tight text-ink sm:text-[3.4rem] lg:text-[4rem] lg:leading-[1.1]"
             >
               <Words from={0}>Their whole</Words>{" "}
-              <span className="relative inline-block text-rose">
-                <Words from={2}>sweet life</Words>
-                <Swash className="ott-swash absolute -bottom-2 left-0 h-3.5 w-full text-blush sm:-bottom-3 sm:h-4" />
-              </span>
-              <Words from={4}>, in a book you can hold.</Words>
+              {/* The comma stays with "life": on its own after the
+                  underlined block, a wide window wrapped the line before it
+                  and started the next with ", in a book". */}
+              <span className="whitespace-nowrap">
+                <span className="relative inline-block text-rose">
+                  <Words from={2}>sweet life</Words>
+                  <Swash className="ott-swash absolute -bottom-2 left-0 h-3.5 w-full text-blush sm:-bottom-3 sm:h-4" />
+                </span>
+                <Words from={4}>,</Words>
+              </span>{" "}
+              <Words from={5}>in a book you can hold.</Words>
             </h1>
 
             <p className="animate-fade-up-delay-2 mt-6 max-w-xl text-pretty text-lg leading-8 text-ink-soft sm:text-xl sm:leading-9">

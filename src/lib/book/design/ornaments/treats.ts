@@ -336,15 +336,20 @@ export function balloons(pen: Pen): void {
   pen.circle(60, 151, 3, { fill: "lilacDeep" });
 }
 
-/** A balloon dog, twisted from one long balloon, 150 × 120. */
-export function balloonDog(pen: Pen, color: Paint = "lilac", deep: Paint = "lilacDeep"): void {
-  const seg = (cx: number, cy: number, rx: number, ry: number, angle: number) => {
+/** One twisted bubble of a balloon animal: a shiny ellipse turned `angle` degrees. */
+function twist(pen: Pen, color: Paint, deep: Paint): (cx: number, cy: number, rx: number, ry: number, angle: number) => void {
+  return (cx, cy, rx, ry, angle) => {
     pen.ellipse(cx, cy, rx, ry, { fill: deep }, angle);
     pen.with(multiply(translate(cx, cy), multiply([Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180), -Math.sin((angle * Math.PI) / 180), Math.cos((angle * Math.PI) / 180), 0, 0], translate(-cx, -cy))), () => {
       pen.ellipse(cx - rx * 0.03, cy - ry * 0.08, rx * 0.93, ry * 0.86, { fill: color });
       pen.path(`M${f(cx - rx * 0.6)} ${f(cy - ry * 0.45)} Q${f(cx)} ${f(cy - ry * 0.75)} ${f(cx + rx * 0.5)} ${f(cy - ry * 0.5)}`, { stroke: "#ffffff", sop: 0.75, width: Math.max(2, ry * 0.22), cap: "round" });
     });
   };
+}
+
+/** A balloon dog, twisted from one long balloon, 150 × 120. */
+export function balloonDog(pen: Pen, color: Paint = "lilac", deep: Paint = "lilacDeep"): void {
+  const seg = twist(pen, color, deep);
   pen.ellipse(78, 114, 56, 4.5, { fill: "ink", op: 0.1 });
   seg(50, 88, 7, 18, 8);
   seg(98, 88, 7, 18, -8);
@@ -359,6 +364,61 @@ export function balloonDog(pen: Pen, color: Paint = "lilac", deep: Paint = "lila
   for (const [x, y] of [[43, 60], [103, 60], [112, 31]] as const) pen.circle(x, y, 3, { fill: deep });
   pen.circle(144, 39, 3, { fill: deep });
   pen.circle(30, 35, 2.4, { fill: deep });
+}
+
+/**
+ * A balloon cat sitting up, twisted from one long balloon: folded haunch,
+ * two front legs, a round head with pointed ears, and its tail curled up
+ * behind. 150 × 120, the balloon dog's box.
+ */
+export function balloonCat(pen: Pen, color: Paint = "lilac", deep: Paint = "lilacDeep"): void {
+  const seg = twist(pen, color, deep);
+  pen.ellipse(76, 114, 54, 4.5, { fill: "ink", op: 0.1 });
+  // The tail, curling up behind and over at the tip: drawn first so the
+  // body sits in front.
+  seg(30, 76, 6, 16, -14);
+  seg(26, 50, 5.5, 13, 18);
+  seg(36, 32, 5, 9, 62);
+  // The folded haunch on the ground, then the body rising to the chest.
+  seg(50, 96, 20, 11, -4);
+  seg(70, 78, 13, 24, 24);
+  // Front legs.
+  seg(88, 93, 6.5, 16, -4);
+  seg(99, 93, 6.5, 16, 6);
+  // A round head with short ears set wide — long upright ones read as a rabbit.
+  seg(86, 30, 6, 8, -38);
+  seg(114, 30, 6, 8, 38);
+  seg(100, 46, 19, 16, 0);
+  // Whiskers, which say "cat" more than anything else a balloon can.
+  pen.path("M84 47 L68 43 M84 51 L67 52 M116 47 L132 43 M116 51 L133 52", { stroke: "ink", sop: 0.45, width: 1.4, cap: "round" });
+  for (const [x, y] of [[34, 92], [84, 60], [94, 76], [31, 64]] as const) pen.circle(x, y, 3, { fill: deep });
+  pen.circle(42, 26, 2.4, { fill: deep });
+}
+
+/** A fish-shaped cookie in pink icing with sprinkles, an eye and a few scales, 140 × 80: the cat's bone cookie. */
+export function fishCookie(pen: Pen, icing: Paint = "petal"): void {
+  const fish = "M12 40 C12 22 38 12 64 13 C86 14 98 26 104 33 L124 15 C130 11 136 15 133 21 L123 40 L133 59 C136 65 130 69 124 65 L104 47 C98 54 86 66 64 67 C38 68 12 58 12 40Z";
+  pen.path(fish, { fill: "bark" });
+  inset(pen, 70, 40, 0.95, -1, -1.5, () => pen.path(fish, { fill: "sand" }));
+  pen.path(fish, { stroke: "barkDeep", sop: 0.35, width: 1.6, join: "round" });
+  inset(pen, 70, 40, 0.8, 0, 0, () => {
+    pen.path(fish, { fill: icing });
+    pen.path(fish, { stroke: "#ffffff", sop: 0.55, width: 2.2, dash: [1, 4.5], cap: "round" });
+    // The gill and three rows of scales, piped in white.
+    pen.path("M40 24 C46 32 46 48 40 56", { stroke: "#ffffff", sop: 0.7, width: 2.2, cap: "round" });
+    for (const x of [58, 72, 86]) {
+      for (const y of [30, 40, 50]) pen.path(`M${x} ${y - 4} C${x + 5} ${y - 3} ${x + 5} ${y + 3} ${x} ${y + 4}`, { stroke: "#ffffff", sop: 0.45, width: 1.6, cap: "round" });
+    }
+    pen.circle(28, 36, 4.2, { fill: "#ffffff" });
+    pen.circle(29, 36.5, 2.2, { fill: "ink" });
+  });
+  pen.path("M26 24 C32 20 40 20 46 22", { stroke: "#ffffff", sop: 0.65, width: 2.6, cap: "round" });
+  const random = artRandom(11);
+  for (let i = 0; i < 9; i += 1) {
+    const x = 52 + random() * 44;
+    const y = 26 + random() * 28;
+    sprinkle(pen, x, y, 5, random() * 180, (["leaf", "center", "lilac", "white", "blue"] as const)[i % 5]);
+  }
 }
 
 /** A party hat in stripes with a fluffy pom-pom and a ruffled brim, 100 × 130. */
@@ -649,6 +709,7 @@ export const TREATS = {
   treatsCupcake: defineArt("treats-cupcake", 100, 130, (pen) => cupcake(pen)),
   treatsCupcakeMint: defineArt("treats-cupcake-mint", 100, 130, (pen) => cupcake(pen, "leafLight", "leaf", "petal")),
   treatsBoneCookie: defineArt("treats-bone-cookie", 140, 80, (pen) => boneCookie(pen)),
+  treatsFishCookie: defineArt("treats-fish-cookie", 140, 80, (pen) => fishCookie(pen)),
   treatsPawCookie: defineArt("treats-paw-cookie", 100, 100, (pen) => pawCookie(pen)),
   treatsDonut: defineArt("treats-donut", 100, 100, (pen) => donut(pen)),
   treatsLollipop: defineArt("treats-lollipop", 90, 150, (pen) => lollipop(pen)),
@@ -656,6 +717,7 @@ export const TREATS = {
   treatsMacarons: defineArt("treats-macarons", 130, 110, (pen) => macarons(pen)),
   treatsBalloons: defineArt("treats-balloons", 120, 190, (pen) => balloons(pen)),
   treatsBalloonDog: defineArt("treats-balloon-dog", 150, 120, (pen) => balloonDog(pen)),
+  treatsBalloonCat: defineArt("treats-balloon-cat", 150, 120, (pen) => balloonCat(pen)),
   treatsPartyHat: defineArt("treats-party-hat", 100, 130, (pen) => partyHat(pen)),
   treatsGift: defineArt("treats-gift", 110, 110, (pen) => gift(pen)),
   treatsSprinkles: defineArt("treats-sprinkles", 140, 100, (pen) => sprinkles(pen, 5)),
@@ -675,5 +737,5 @@ export const TREATS = {
 
 /** The pieces drawn to be stuck on with a white die-cut edge. */
 export const TREATS_STICKERS: readonly (keyof typeof TREATS)[] = [
-  "treatsCupcake", "treatsBoneCookie", "treatsPawCookie", "treatsDonut", "treatsLollipop", "treatsIceCream", "treatsMacarons", "treatsBalloonDog", "treatsPartyHat", "treatsGift",
+  "treatsCupcake", "treatsBoneCookie", "treatsPawCookie", "treatsDonut", "treatsLollipop", "treatsIceCream", "treatsMacarons", "treatsBalloonDog", "treatsPartyHat", "treatsGift", "treatsFishCookie", "treatsBalloonCat",
 ];

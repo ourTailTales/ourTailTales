@@ -22,7 +22,7 @@ import {
 } from "@/lib/book/design/primitives";
 import { seasonOfChapter, sceneOf, type Season } from "@/lib/book/design/theme";
 import { Decorator, DECOR_EDGE, shuffled, type CornerIndex } from "@/lib/book/design/themes/decorate";
-import { STICKERS, kitFor, type KitItem } from "@/lib/book/design/themes/kits";
+import { STICKERS, kitFor, petKind, type KitItem, type PetKind } from "@/lib/book/design/themes/kits";
 import { printBlocks, type Piece, type PlaceFacts } from "@/lib/book/design/themes/pieces";
 import type { ScrapbookTheme } from "@/lib/book/design/designs/define";
 import { styleFor, type ThemeStyle } from "@/lib/book/design/themes/styles";
@@ -96,6 +96,8 @@ export type Setting = {
    * the theme's script or display face for it (`BookMeta.coverLettering`).
    */
   lettering?: FaceId;
+  /** What kind of animal the book is about, for the pieces drawn for one (`forPet`). */
+  pet?: PetKind;
 };
 
 export function settingFor(theme: ScrapbookTheme, page: BookPage, context: DesignContext): Setting {
@@ -106,6 +108,7 @@ export function settingFor(theme: ScrapbookTheme, page: BookPage, context: Desig
     scene: chapter ? sceneOf(chapter) : bookScene(context),
     season: chapter ? seasonOfChapter(chapter, context.latitude) : null,
     memorial: context.meta.stillHere === false,
+    pet: petKind(context.meta.species),
     random: seededRandom(`${theme.id}:${page.id}`),
     turn: Math.max(0, page.pageNumber ?? 0),
   };
@@ -193,7 +196,7 @@ export function decoratePage(
 ): void {
   const { style, random, memorial } = setting;
   const decorator = sheet.decorator(random, style);
-  const kit = kitFor({ theme: setting.theme, scene: setting.scene, season: setting.season, memorial });
+  const kit = kitFor({ theme: setting.theme, scene: setting.scene, season: setting.season, memorial, pet: setting.pet });
 
   const cornerCount = options.corners ?? (memorial ? 1 : random() < 0.6 ? 2 : 1);
   const first = options.corner ?? shuffled(random, [0, 1, 2, 3] as CornerIndex[])[0]!;
