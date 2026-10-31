@@ -251,12 +251,12 @@ Checked again on 31 October 2026 (Stripe CLI, Supabase CLI and dashboard, Vercel
   - Lulu: production API credentials work. Webhook `e683d15f-3336-4e8d-8435-34a83f9ffcdf` (`PRINT_JOB_STATUS_CHANGED` → `https://www.ourtailtales.com/api/lulu/webhook`) is registered and active. A Lulu test submission on 31 October was answered 200 by the site, so the signature checked out and Production's `LULU_CLIENT_SECRET` matches the account.
   - `ORDER_TOKEN_SECRET` is set (random, Secret type) on Production and Preview, not Development (local work falls back to the service-role key). It takes effect on the next deploy. Changing it breaks the links of orders still mid-checkout.
   - The test orders `0128c609…` and `37c857ab…` are `canceled`.
+  - Lulu has a card on file, and `LULU_ENV` is `production` in Production (both confirmed by the owner on 31 October; `LULU_ENV` is a Secret and cannot be read back).
 - **Still to do:**
   1. Vercel: the team is still on Hobby, which is non-commercial. Move to Pro, then make the second cron in `vercel.ts` hourly.
-  2. Lulu: keep a card on file. `LULU_ENV` must be `production` in Production alongside the live Stripe keys, or hardcover checkout stays closed by design. Neither was checked on 31 October (`LULU_ENV` is a Secret and cannot be read back).
-  3. Place one real live-mode hardcover order end to end (pay, print job created, webhook updates the order) before announcing. No production print job had ever been created as of 31 October.
-  4. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
-  5. Order physical proofs of a 5- and a 12-chapter book in each theme before launch (at least Garden Party, Seaside Summer and Cozy Woodland: their patterned papers and light florals are the colours most likely to shift in print).
+  2. Place one real live-mode hardcover order end to end (pay, print job created, webhook updates the order) before announcing. No production print job had ever been created as of 31 October.
+  3. Optional: `OPS_ALERT_WEBHOOK_URL` (Slack/Discord incoming webhook) as a second alert channel.
+  4. Order physical proofs of a 5- and a 12-chapter book in each theme before launch (at least Garden Party, Seaside Summer and Cozy Woodland: their patterned papers and light florals are the colours most likely to shift in print).
 
 ## Changes of 26 October 2026, redesign (scrapbook themes and a three-tap flow)
 
