@@ -8,6 +8,11 @@ import { DRAFT_TTL_DAYS } from "@/lib/drafts/expiry";
 import {
   BASE_PRICE,
   BASE_CHAPTERS,
+  LAUNCH_SALE,
+  LAUNCH_SALE_PERCENT,
+  PDF_CREDIT_DAYS,
+  chargedPrice,
+  launchSaleActive,
   CHAPTER_TIERS,
   EXTRA_COPY_DISCOUNT,
   MIN_PHOTOS_FOR_BOOK,
@@ -32,6 +37,12 @@ const extraChapterRates = CHAPTER_TIERS.filter((tier) => tier.ratePerChapter > 0
   )
   .join(" and ");
 
+/** "During our launch sale, every hardcover is 25% off until November 30, so it starts at $52.49." */
+const saleNote = () =>
+  launchSaleActive()
+    ? ` During our ${LAUNCH_SALE.name.toLowerCase()}, every hardcover is ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}, so it starts at ${formatUsd(chargedPrice(BASE_CHAPTERS))}.`
+    : "";
+
 /** Video Memory copy only appears while `VIDEO_MEMORIES_ENABLED` is on. */
 const buildFaqs = (videoMemories: boolean) => [
   {
@@ -52,7 +63,7 @@ const buildFaqs = (videoMemories: boolean) => [
   {
     question: "What does the book cost?",
     answer:
-      `${formatUsd(BASE_PRICE)} covers the hardcover and its first ${BASE_CHAPTERS} chapters. Extra chapters are ${extraChapterRates}. Every chapter runs ${MIN_STORY_PAGES_PER_CHAPTER} to ${MAX_STORY_PAGES_PER_CHAPTER} pages. Shipping is added at checkout, and we ship within the United States. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off, and the digital PDF comes free with the hardcover. The digital PDF on its own is ${formatPrice(DIGITAL_PRICE)}.${
+      `${formatUsd(BASE_PRICE)} covers the hardcover and its first ${BASE_CHAPTERS} chapters. Extra chapters are ${extraChapterRates}.${saleNote()} Every chapter runs ${MIN_STORY_PAGES_PER_CHAPTER} to ${MAX_STORY_PAGES_PER_CHAPTER} pages. Shipping is added at checkout, and we ship within the United States. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off, and the digital PDF comes free with the hardcover. The digital PDF on its own is ${formatPrice(DIGITAL_PRICE)}, and if you order the hardcover of the same book within ${PDF_CREDIT_DAYS} days, what you paid for the PDF comes off.${
         videoMemories
           ? ` Optional Video Memories come in packs of ${VIDEO_MEMORIES_PER_PACK} QR-linked videos for ${formatUsd(VIDEO_MEMORY_PACK_PRICE_CENTS / 100)}.`
           : ""

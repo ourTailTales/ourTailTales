@@ -1,7 +1,7 @@
 import { sendOrderConfirmationEmail } from "@/lib/email/send";
 import { alertOps } from "@/lib/ops/alert";
-import { copiesTotal } from "@/lib/pricing";
 import { isMissingColumnError } from "@/lib/supabase/missing-column";
+import { booksAfterCredit } from "@/lib/order/amount";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -22,7 +22,7 @@ export async function confirmByEmail(orderId: string): Promise<void> {
     const { data: order, error } = await supabaseAdmin()
       .from("orders")
       .select(
-        "id, email, pet_name, book_price, quantity, shipping_price, tax_price, video_memory_total_cents",
+        "id, email, pet_name, book_price, credit_price, quantity, shipping_price, tax_price, video_memory_total_cents",
       )
       .eq("id", orderId)
       .maybeSingle();
@@ -31,7 +31,11 @@ export async function confirmByEmail(orderId: string): Promise<void> {
     if (!order?.email) return;
 
     const total =
-      copiesTotal(Number(order.book_price ?? 0), Number(order.quantity ?? 1)) +
+      booksAfterCredit({
+        book_price: order.book_price ?? 0,
+        quantity: order.quantity ?? 1,
+        credit_price: order.credit_price,
+      }) +
       Number(order.video_memory_total_cents ?? 0) / 100 +
       Number(order.shipping_price ?? 0) +
       Number(order.tax_price ?? 0);

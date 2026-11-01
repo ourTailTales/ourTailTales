@@ -13,7 +13,19 @@ import { UpgradeActions } from "./UpgradeActions";
 import { grantDigitalAccess, type GrantOutcome } from "@/lib/drafts/grant-digital";
 import { draftLeadEmail } from "@/lib/drafts/lead";
 import { loadDraftPreview, type DraftPreview } from "@/lib/drafts/preview";
-import { BASE_CHAPTERS, BASE_PRICE, digitalPriceFor } from "@/lib/pricing";
+import { createPathForEmail } from "@/components/auth/auth-flow";
+import { PdfCreditMath, creditDeadline } from "@/components/checkout/PdfCreditMath";
+import { pdfCreditForDraft, type PdfCredit } from "@/lib/order/pdf-credit";
+import {
+  BASE_CHAPTERS,
+  LAUNCH_SALE,
+  LAUNCH_SALE_PERCENT,
+  bookPrice,
+  chargedPrice,
+  digitalPriceFor,
+  formatUsd,
+  pdfCreditAmount,
+} from "@/lib/pricing";
 import { stripeClient } from "@/lib/stripe";
 import { createAuthServerClient, signedInUser } from "@/lib/supabase/auth-server";
 import { PREVIEW_BUCKET, supabaseAdmin } from "@/lib/supabase/server";
@@ -72,6 +84,9 @@ export default async function BookPage({
   }
   if (draft) {
     const knownEmail = await draftLeadEmail(id);
+    // A bought PDF counts toward the hardcover for 30 days; the page says so
+    // with the sum, where somebody reading their book decides on paper.
+    const pdfCredit = draft.purchased ? await pdfCreditForDraft(id) : null;
     return (
       <FreeBookPreview
         draft={draft}
@@ -79,6 +94,7 @@ export default async function BookPage({
         justPurchased={purchased === "true" && grant !== "reversed"}
         held={grant === "held"}
         knownEmail={knownEmail}
+        pdfCredit={pdfCredit}
       />
     );
   }
@@ -318,6 +334,7 @@ function FreeBookPreview({
   justPurchased,
   held,
   knownEmail,
+  pdfCredit,
 }: {
   draft: DraftPreview;
   secret: string;
@@ -325,6 +342,8 @@ function FreeBookPreview({
   /** Paid, and the file could not be released. A person has been told. */
   held: boolean;
   knownEmail: string | null;
+  /** What the bought PDF still takes off the hardcover, if anything. */
+  pdfCredit: PdfCredit | null;
 }) {
   // Stripe redirects the moment it takes the money, which can beat the webhook
   // that actually grants access. Showing the upgrade CTA to someone who has
@@ -460,6 +479,14 @@ function FreeBookPreview({
         </section>
       )}
 
+      {draft.purchased && pdfCredit ? (
+        <HardcoverCredit
+          chapterCount={draft.chapterCount ?? BASE_CHAPTERS}
+          credit={pdfCredit}
+          knownEmail={knownEmail}
+        />
+      ) : null}
+
       {!draft.purchased && !settling && (
         <PaperCard className="mt-10 overflow-hidden p-6 sm:p-8">
           <Orn name="posy-wide" className="pointer-events-none absolute -right-14 -top-10 w-36 rotate-[200deg] sm:w-44" />
@@ -488,7 +515,7 @@ function FreeBookPreview({
                 draftId={draft.draftId}
                 secret={secret}
                 digitalPrice={digitalPriceFor(draft.chapterCount ?? BASE_CHAPTERS)}
-                hardcoverPrice={BASE_PRICE}
+                hardcoverPrice={chargedPrice(BASE_CHAPTERS)}
                 knownEmail={knownEmail}
               />
             </div>
@@ -499,3 +526,52 @@ function FreeBookPreview({
   );
 }
 
+
+/**
+ * The hardcover, offered to somebody who has bought the PDF, with what they
+ * paid for the PDF visibly taken off it.
+ */
+function HardcoverCredit({
+  chapterCount,
+  credit,
+  knownEmail,
+}: {
+  chapterCount: number;
+  credit: PdfCredit;
+  knownEmail: string | null;
+}) {
+  const price = chargedPrice(chapterCount);
+  const list = bookPrice(chapterCount);
+  const taken = pdfCreditAmount(credit.amount, price);
+  return (
+    <PaperCard className="mt-10 overflow-hidden p-6 sm:p-8">
+      <Orn name="posy-wide" className="pointer-events-none absolute -right-14 -top-10 w-36 rotate-[200deg] sm:w-44" />
+      <p className="ott-eyebrow">Your PDF counts toward it</p>
+      <h2 className="mt-1.5 font-display text-2xl font-bold text-ink sm:text-3xl">
+        Hold it in your hands
+      </h2>
+      <p className="mt-1.5 max-w-prose text-base leading-7 text-ink-soft">
+        Order this book as a hardcover by {creditDeadline(credit.expiresAt)} and
+        the {formatUsd(taken)} you paid for the PDF comes off. Same pages, printed
+        and bound, 8.5 inches square.
+      </p>
+      <div className="mt-5 max-w-xl">
+        <PdfCreditMath
+          hardcover={price}
+          credit={taken}
+          caption={
+            price < list
+              ? `Hardcover shown at the ${LAUNCH_SALE.name.toLowerCase()} price, ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}. Shipping is added at checkout.`
+              : "Shipping is added at checkout."
+          }
+        />
+      </div>
+      <a href={createPathForEmail(knownEmail)} className="ott-btn mt-6">
+        Order the hardcover for {formatUsd(Math.round((price - taken) * 100) / 100)}
+      </a>
+      <p className="mt-2 text-sm leading-6 text-ink-faint">
+        Open it on the device you made the book on. Your photos are kept there.
+      </p>
+    </PaperCard>
+  );
+}

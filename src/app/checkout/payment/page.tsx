@@ -36,7 +36,11 @@ export default async function CheckoutPaymentPage({
   if (order.shippingPrice === null) redirect(stepHref("shipping", order.id, token));
 
   const total =
-    order.booksTotal + order.videoMemoryPrice + order.shippingPrice + order.taxPrice;
+    order.booksTotal -
+    order.creditPrice +
+    order.videoMemoryPrice +
+    order.shippingPrice +
+    order.taxPrice;
 
   return (
     <CheckoutShell

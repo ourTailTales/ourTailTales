@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { orderSummary } from "@/lib/order/summary";
 import {
@@ -13,6 +13,15 @@ const placementsFor = (videoIds: string[]) =>
   videoIds.map((videoAssetId) => ({ videoAssetId }));
 
 describe("what the finished book costs before shipping", () => {
+  // After the launch sale, so the quote is the list price.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2027, 0, 1));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   it("quotes the base book with nothing added", () => {
     const summary = orderSummary({
       chapterCount: BASE_CHAPTERS,
@@ -33,8 +42,8 @@ describe("what the finished book costs before shipping", () => {
       placements: [],
     });
     // Rounded to the cent, which is what `bookPrice` promises and what raw
-    // floating-point addition of 49.99 and three 4.99s does not give.
-    expect(summary.bookPrice).toBe(64.96);
+    // floating-point addition of 69.99 and three 5.99s does not give.
+    expect(summary.bookPrice).toBe(87.96);
     expect(summary.subtotal).toBe(summary.bookPrice);
   });
 
@@ -52,7 +61,7 @@ describe("what the finished book costs before shipping", () => {
       ]),
     ).toEqual([
       ["keepsake", 5, BASE_PRICE],
-      ["chronicle", 7, 34.93],
+      ["chronicle", 7, 41.93],
     ]);
     // What the customer is shown adds up to what they are charged.
     expect(
@@ -127,5 +136,22 @@ describe("what the finished book costs before shipping", () => {
       placements: [],
     });
     expect(summary.interiorPages % 2).toBe(0);
+  });
+});
+
+describe("the quote during the launch sale", () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 10, 15));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  it("charges the sale price and keeps the list price beside it", () => {
+    const summary = orderSummary({ chapterCount: BASE_CHAPTERS, pageCount: 54, placements: [] });
+    expect(summary.listPrice).toBe(BASE_PRICE);
+    expect(summary.bookPrice).toBe(52.49);
+    expect(summary.subtotal).toBe(52.49);
   });
 });

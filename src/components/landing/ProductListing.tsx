@@ -3,11 +3,14 @@ import { BookHeart, FileHeart, HandHeart, LockKeyhole, RefreshCcw, Truck, BookOp
 
 import { CtaButton } from "@/components/landing/CtaButton";
 import { Orn } from "@/components/landing/Orn";
-import { DIGITAL_PRICE, HARDCOVER_FROM, formatPrice } from "@/components/landing/prices";
+import { DIGITAL_PRICE, HARDCOVER_FROM, formatPrice, hardcoverFromNow } from "@/components/landing/prices";
 import {
   BASE_CHAPTERS,
   CHAPTER_TIERS,
   EXTRA_COPY_DISCOUNT,
+  LAUNCH_SALE,
+  LAUNCH_SALE_PERCENT,
+  PDF_CREDIT_DAYS,
   formatUsd,
 } from "@/lib/pricing";
 
@@ -36,6 +39,8 @@ const extraChapterRates = CHAPTER_TIERS.filter((tier) => tier.ratePerChapter > 0
  * Every number comes from `src/lib/pricing.ts` (see `prices.ts`).
  */
 export function ProductListing() {
+  const hardcoverNow = hardcoverFromNow();
+  const onSale = hardcoverNow < HARDCOVER_FROM;
   return (
     <section aria-labelledby="pricing-heading" className="relative w-full ott-paper-dots">
       <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24">
@@ -68,8 +73,10 @@ export function ProductListing() {
             icon={<BookHeart aria-hidden className="size-6" />}
             iconWash="var(--color-blush-wash)"
             name="Hardcover keepsake"
-            price={formatPrice(HARDCOVER_FROM)}
+            price={formatPrice(hardcoverNow)}
+            wasPrice={onSale ? formatPrice(HARDCOVER_FROM) : undefined}
             pricePrefix="from"
+            badge={onSale ? `${LAUNCH_SALE.name}: ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}` : undefined}
             note="the digital PDF is included"
             points={[
               "8.5 × 8.5 in hardcover, matte cover",
@@ -88,7 +95,7 @@ export function ProductListing() {
             points={[
               "The whole book, without the watermark",
               "Keep it, share it, print pages at home",
-              "Lovely for sharing with family far away",
+              `Counts toward the hardcover for ${PDF_CREDIT_DAYS} days`,
             ]}
           />
         </ul>
@@ -121,7 +128,9 @@ function PriceCard({
   iconWash,
   name,
   price,
+  wasPrice,
   pricePrefix,
+  badge,
   note,
   points,
   featured = false,
@@ -130,7 +139,11 @@ function PriceCard({
   iconWash: string;
   name: string;
   price: string;
+  /** The list price, struck through, while a sale is on. */
+  wasPrice?: string;
   pricePrefix?: string;
+  /** A short line above the price, for a sale. */
+  badge?: string;
   note: string;
   points: string[];
   featured?: boolean;
@@ -154,8 +167,16 @@ function PriceCard({
         {icon}
       </span>
       <h3 className="mt-4 font-display text-xl font-bold text-ink">{name}</h3>
-      <p className="mt-2 flex items-baseline gap-1.5 text-ink">
+      {badge ? (
+        <p className="mt-2 w-fit rounded-full bg-blush-wash px-3 py-1 text-sm font-semibold text-rose-deep">
+          {badge}
+        </p>
+      ) : null}
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5 text-ink">
         {pricePrefix ? <span className="text-sm font-semibold text-ink-soft">{pricePrefix}</span> : null}
+        {wasPrice ? (
+          <s className="font-display text-2xl text-ink-faint decoration-rose decoration-2">{wasPrice}</s>
+        ) : null}
         <span className="font-display text-4xl font-bold tracking-tight">{price}</span>
       </p>
       <p className="ott-hand mt-1 text-xl text-rose">{note}</p>

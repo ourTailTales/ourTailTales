@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { CtaButton } from "@/components/landing/CtaButton";
 import { Orn } from "@/components/landing/Orn";
 import { SiteHeader } from "@/components/SiteHeader";
+import { LAUNCH_SALE, LAUNCH_SALE_PERCENT, launchSaleActive } from "@/lib/pricing";
 
 /**
  * The first screen: the promise, the product, and one button.
@@ -19,6 +20,15 @@ import { SiteHeader } from "@/components/SiteHeader";
  * close enough that the top of it already shows above the fold.
  */
 export function LandingHero() {
+  // The free book is the offer, so it is said first; the sale, while it runs,
+  // is the reason to print it now.
+  const promises = [
+    "Free to make and read",
+    launchSaleActive()
+      ? `Hardcovers ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}`
+      : "No card needed",
+    "Ready in minutes",
+  ];
   return (
     <section
       aria-labelledby="hero-heading"
@@ -71,7 +81,7 @@ export function LandingHero() {
             <div className="animate-fade-up-delay-3 mt-8 flex flex-col items-stretch gap-4 sm:items-start">
               <CtaButton className="w-full sm:w-auto" />
               <ul className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm font-medium text-ink-soft sm:justify-start">
-                {["Free to make and read", "No card needed", "Ready in minutes"].map((item) => (
+                {promises.map((item) => (
                   <li key={item} className="inline-flex items-center gap-1.5">
                     <Check />
                     {item}

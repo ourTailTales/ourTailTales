@@ -188,7 +188,7 @@ export async function reusableOrder(key: string): Promise<{ orderId: string; ord
     return null;
   }
   try {
-    const response = await fetch(`/api/orders/payable?orderId=${encodeURIComponent(saved.orderId)}`, {
+    const response = await fetch(`/api/orders/payable?orderId=${encodeURIComponent(saved.orderId)}&reuse=1`, {
       headers: { "x-order-token": saved.orderToken },
       cache: "no-store",
     });

@@ -14,6 +14,12 @@ export const viewport: Viewport = {
   themeColor: "#fcf7f2",
 };
 
+/**
+ * Rebuilt at most an hour after it is served, so a sale's price and its end
+ * date reach the page without a deploy.
+ */
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
   appleWebApp: { statusBarStyle: "default" },
 };

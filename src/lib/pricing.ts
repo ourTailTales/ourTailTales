@@ -36,8 +36,8 @@ export const MAX_CHAPTERS = 50;
  *
  * `MAX_CHAPTERS` is what the printer will bind; this is what a customer is
  * shown by default. An album of four thousand photographs across two hundred
- * outings has fifty chapters' worth of periods in it, and quoting $274 to
- * somebody who came for a $49.99 book — because their camera roll is long —
+ * outings has fifty chapters' worth of periods in it, and quoting $300 to
+ * somebody who came for a $69.99 book — because their camera roll is long —
  * is not an offer, it is an ambush. Past this, the longer book is offered
  * explicitly and taken explicitly.
  */
@@ -63,8 +63,14 @@ export const MIN_PHOTOS_FOR_BOOK =
 
 /* --------------------------------- tiers --------------------------------- */
 
-/** What the base price buys outright: a book of up to five chapters. */
-export const BASE_PRICE = 49.99;
+/**
+ * What the base price buys outright: a book of up to five chapters.
+ *
+ * This and the chapter rates below are the list prices: what the book costs
+ * when no sale is on. What a customer is charged is `chargedPrice`, which
+ * takes the launch sale off while it runs.
+ */
+export const BASE_PRICE = 69.99;
 
 /**
  * A band of chapters and what each chapter inside it adds to the price.
@@ -89,16 +95,14 @@ export const BASE_PRICE = 49.99;
  * ON PRINT MARGIN, because these rates were set as a product decision and the
  * costing says something the rates do not. Lulu's print cost is linear at
  * about $2.148 a chapter over $11.84 fixed, which reproduces the four quotes
- * in the pricing review to the cent. Against that, these rates hold above a
- * 51% margin to thirty-two chapters and slide under it after: 51.3% at
- * thirty, 50.3% at forty, 49.6% at fifty. A book that long is not what the
- * size step proposes — it offers a chapter per year of the album's span — but
- * it is reachable, by picking Archive on an album whose dates are wrong.
- * `MARGIN_FLOOR` and the test beside it pin exactly where the line falls, so
- * moving a rate says what it did to the margin. Re-derive from current Lulu
- * quotes before moving any of them, and check the whole book rather than one
- * chapter: the marginal margin on a single chapter at $3.99 is 46%, which the
- * base and the earlier chapters carry until they cannot.
+ * in the pricing review to the cent. At the list prices of 1 November 2026
+ * ($69.99 base, $5.99 and $4.99 a chapter) every length clears a 60% print
+ * margin: 67.7% at five chapters, 62.2% at thirty, 60.5% at fifty. The
+ * launch sale (`LAUNCH_SALE`) takes a quarter off while it runs, which brings
+ * five chapters to 57% and fifty to about 47%; the sale ends on a date, so
+ * that is a known, temporary cost. `MARGIN_FLOOR` and the test beside it pin
+ * the list-price margin, so moving a rate says what it did to it. Re-derive
+ * from current Lulu quotes before moving any of them.
  */
 export type ChapterTier = {
   id: "keepsake" | "chronicle" | "archive";
@@ -127,7 +131,7 @@ export const CHAPTER_TIERS: readonly ChapterTier[] = [
     name: "Chronicle",
     fromChapter: BASE_CHAPTERS + 1,
     toChapter: 12,
-    ratePerChapter: 4.99,
+    ratePerChapter: 5.99,
     blurb: "Room for the years in between, told one at a time.",
   },
   {
@@ -135,7 +139,7 @@ export const CHAPTER_TIERS: readonly ChapterTier[] = [
     name: "Archive",
     fromChapter: 13,
     toChapter: MAX_CHAPTERS,
-    ratePerChapter: 3.99,
+    ratePerChapter: 4.99,
     blurb: "A long life at full length, nothing left in the folder.",
   },
 ] as const;
@@ -147,7 +151,7 @@ export const CHAPTER_TIERS: readonly ChapterTier[] = [
  * checked against, and the test beside it says where they currently sit
  * relative to it.
  */
-export const MARGIN_FLOOR = 0.51;
+export const MARGIN_FLOOR = 0.6;
 
 /** Lulu's print cost for a book of this many chapters, from the quotes. */
 export function printCost(chapterCount: number): number {
@@ -203,11 +207,26 @@ export function priceBreakdown(chapterCount: number): PriceLine[] {
  */
 export function storedPriceBreakdown(
   chapterCount: number,
-  chargedPrice: number,
+  charged: number,
 ): PriceLine[] {
   const lines = priceBreakdown(chapterCount);
   const sum = round2(lines.reduce((total, line) => total + line.subtotal, 0));
-  return sum === round2(chargedPrice) ? lines : [];
+  if (sum === round2(charged)) return lines;
+  return storedSaleSaving(chapterCount, charged) !== null ? lines : [];
+}
+
+/**
+ * The launch sale's saving behind a stored price, when that is what made it.
+ *
+ * The bands add up to the list price; an order opened during the sale stores
+ * a quarter less. This names that difference so a receipt can show it as a
+ * line of its own, and returns null for a price the sale does not explain
+ * (an old rate), which then stands alone like any other.
+ */
+export function storedSaleSaving(chapterCount: number, charged: number): number | null {
+  const list = bookPrice(chapterCount);
+  const discounted = round2(list * (1 - LAUNCH_SALE.discount));
+  return discounted === round2(charged) && discounted < list ? round2(list - discounted) : null;
 }
 
 /** The band the last chapter of this book falls in. */
@@ -292,6 +311,13 @@ export function recommendedTier(args: {
   return tierForChapterCount(wanted);
 }
 
+/**
+ * The book's list price: what it costs when no sale is on.
+ *
+ * Every quote and charge goes through `chargedPrice`, which starts here and
+ * takes off whatever sale is running. This stays the undiscounted figure so a
+ * sale can be shown as a saving against it.
+ */
 export function bookPrice(chapterCount: number): number {
   const chapters = clamp(Math.floor(chapterCount), BASE_CHAPTERS, MAX_CHAPTERS);
   const extra = CHAPTER_TIERS.reduce(
@@ -299,6 +325,70 @@ export function bookPrice(chapterCount: number): number {
     0,
   );
   return round2(BASE_PRICE + extra);
+}
+
+/* ------------------------------ launch sale ------------------------------ */
+
+/**
+ * The launch sale: a share off every hardcover until a fixed date.
+ *
+ * A real sale with a real end. The list price is what the book costs before
+ * and after it, and the end date is shown wherever the sale is, so the
+ * crossed-out price is one the book is actually sold at. Not applied to the
+ * PDF, which is already the low-priced way in.
+ *
+ * Moving the date or the share is a change here and nowhere else. An order
+ * keeps the price it was opened at (`orders.book_price`), so ending the sale
+ * never reprices a checkout already under way.
+ */
+export const LAUNCH_SALE = {
+  name: "Launch sale",
+  /** The share taken off the list price. */
+  discount: 0.25,
+  /** The first moment the sale is over: midnight at the end of 30 November, US Central. */
+  endsAt: Date.UTC(2026, 11, 1, 6, 0, 0),
+  /** The last day, as it is shown to customers. */
+  lastDayLabel: "November 30",
+} as const;
+
+/** Whether the launch sale is on at this moment. */
+export function launchSaleActive(now: number = Date.now()): boolean {
+  return now < LAUNCH_SALE.endsAt;
+}
+
+/** The launch sale's share off, as a whole percentage, for display. */
+export const LAUNCH_SALE_PERCENT = Math.round(LAUNCH_SALE.discount * 100);
+
+/** A list price with the launch sale taken off, if the sale is on. */
+export function onSale(listPrice: number, now: number = Date.now()): number {
+  return launchSaleActive(now) ? round2(listPrice * (1 - LAUNCH_SALE.discount)) : listPrice;
+}
+
+/**
+ * What one copy of a book this long is charged at right now.
+ *
+ * The figure every quote, the order row and the payment are made from. The
+ * order stores it when it is opened, so a sale ending mid-checkout changes
+ * nothing for that order.
+ */
+export function chargedPrice(chapterCount: number, now: number = Date.now()): number {
+  return onSale(bookPrice(chapterCount), now);
+}
+
+/* ---------------------------- the PDF's credit ---------------------------- */
+
+/** How long a bought PDF counts toward the hardcover of the same book. */
+export const PDF_CREDIT_DAYS = 30;
+
+/**
+ * What a bought PDF takes off the hardcover of the same book: what was paid
+ * for it, never more than the PDF's price today and never more than the book.
+ *
+ * Taken off the first copy once, not off every copy.
+ */
+export function pdfCreditAmount(paidForPdf: number, firstCopyPrice: number): number {
+  const paid = Number.isFinite(paidForPdf) ? Math.max(0, paidForPdf) : 0;
+  return round2(Math.min(paid, DIGITAL_PRICE, Math.max(0, firstCopyPrice)));
 }
 
 /**
@@ -336,7 +426,7 @@ export type LengthUpgrade = {
   chapters: number;
   /** What it adds to the hardcover price of the book as it is. */
   extraPrice: number;
-  /** The hardcover price at the new length — `bookPrice(chapters)`. */
+  /** The hardcover price at the new length, `chargedPrice(chapters)`. */
   total: number;
 };
 
@@ -354,13 +444,17 @@ const UPGRADE_STEPS = [2, 4] as const;
  * offered that the photographs cannot fill or the printer will not bind; an
  * album with room for only one more chapter is offered that one.
  *
- * Priced with `bookPrice`, so each step is charged at the same progressive
- * bands as a book chosen that long from the start — never a rate of its
- * own. These are hardcover prices for one copy; the PDF is flat
+ * Priced with `chargedPrice`, so each step is charged at the same progressive
+ * bands (and the same sale) as a book chosen that long from the start, never
+ * a rate of its own. These are hardcover prices for one copy; the PDF is flat
  * (`DIGITAL_PRICE`) and does not change with length, and further copies are
  * `copiesTotal(total, quantity)`.
  */
-export function lengthUpgrades(currentChapters: number, maxChapters: number): LengthUpgrade[] {
+export function lengthUpgrades(
+  currentChapters: number,
+  maxChapters: number,
+  now: number = Date.now(),
+): LengthUpgrade[] {
   const current = clamp(Math.floor(currentChapters), BASE_CHAPTERS, MAX_CHAPTERS);
   const ceiling = Math.min(Math.floor(maxChapters), MAX_CHAPTERS);
   if (!Number.isFinite(current) || !Number.isFinite(ceiling) || ceiling <= current) return [];
@@ -369,11 +463,11 @@ export function lengthUpgrades(currentChapters: number, maxChapters: number): Le
   for (const step of UPGRADE_STEPS) lengths.add(Math.min(current + step, ceiling));
   lengths.add(ceiling);
 
-  const base = bookPrice(current);
+  const base = chargedPrice(current, now);
   return [...lengths]
     .sort((a, b) => a - b)
     .map((chapters) => {
-      const total = bookPrice(chapters);
+      const total = chargedPrice(chapters, now);
       return { chapters, extraPrice: round2(total - base), total };
     });
 }
@@ -387,9 +481,9 @@ export const MAX_COPIES = 5;
  * What each copy after the first is discounted by.
  *
  * The files already exist, so a second copy costs us the print and nothing
- * else. At five chapters an extra copy sells for $39.99 against a print cost
- * of about $22.58, which holds the margin near 43%. Re-check with `printCost`
- * before raising this.
+ * else. At five chapters and list price an extra copy sells for $55.99
+ * against a print cost of about $22.58, a margin near 60% (about 46% during
+ * the launch sale). Re-check with `printCost` before raising this.
  */
 export const EXTRA_COPY_DISCOUNT = 0.2;
 
@@ -463,7 +557,7 @@ export function bookSpec(chapterCount: number): BookSpec {
     storyPages: storyPages(chapterCount),
     fixedPages: FIXED_INTERIOR_PAGES,
     totalInteriorPages: luluInteriorPages(chapterCount),
-    price: bookPrice(chapterCount),
+    price: chargedPrice(chapterCount),
     estimatedPhotos: {
       min: chapterCount * PHOTOS_PER_CHAPTER_TARGET.min,
       max: chapterCount * PHOTOS_PER_CHAPTER_TARGET.max,

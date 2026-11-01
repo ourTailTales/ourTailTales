@@ -1,5 +1,7 @@
 import { routeError } from "@/lib/env";
-import { expectedOrderAmount } from "@/lib/order/amount";
+import { expectedOrderAmount, orderCredit } from "@/lib/order/amount";
+import { pdfCreditForDraft } from "@/lib/order/pdf-credit";
+import { pdfCreditAmount } from "@/lib/pricing";
 import { requireOrderToken } from "@/lib/order/token";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
@@ -25,7 +27,12 @@ import { supabaseAdmin } from "@/lib/supabase/server";
  */
 export async function GET(request: Request): Promise<Response> {
   try {
-    const orderId = new URL(request.url).searchParams.get("orderId") ?? "";
+    const url = new URL(request.url);
+    const orderId = url.searchParams.get("orderId") ?? "";
+    // Asked by the editor before reusing an order (`reuse=1`), which is the
+    // only caller that needs the PDF credit checked, and the only one that
+    // can wait for Stripe.
+    const forReuse = url.searchParams.get("reuse") === "1";
     if (!/^[0-9a-f-]{36}$/i.test(orderId)) {
       return Response.json({ error: "Unknown order." }, { status: 404 });
     }
@@ -36,7 +43,7 @@ export async function GET(request: Request): Promise<Response> {
     const { data: order, error } = await supabaseAdmin()
       .from("orders")
       .select(
-        "status, shipping_price, tax_price, stripe_payment_intent_id, book_price, quantity, video_memory_total_cents, interior_path, cover_path, selected_video_count",
+        "status, shipping_price, tax_price, stripe_payment_intent_id, book_price, credit_price, quantity, video_memory_total_cents, interior_path, cover_path, selected_video_count, draft_id",
       )
       .eq("id", orderId)
       .maybeSingle();
@@ -58,10 +65,22 @@ export async function GET(request: Request): Promise<Response> {
       Boolean(order.stripe_payment_intent_id) &&
       filesReady;
 
+    // An order opened before the customer bought the PDF (or one whose
+    // credit has since run out) carries a different credit from the one the
+    // buy sheet now quotes. It is not reused: a new order is opened, which
+    // works the credit out afresh. Only reuse is affected; a payment already
+    // set up keeps the amount it was set up with (`payable` is unchanged).
+    let open = order.status === "pending_payment";
+    if (open && forReuse && order.draft_id) {
+      const credit = await pdfCreditForDraft(order.draft_id);
+      const owed = credit ? pdfCreditAmount(credit.amount, Number(order.book_price)) : 0;
+      if (Math.round(owed * 100) !== Math.round(orderCredit(order) * 100)) open = false;
+    }
+
     return Response.json(
       {
         payable,
-        open: order.status === "pending_payment",
+        open,
         amountCents: payable ? expectedOrderAmount(order) : null,
       },
       { headers: { "Cache-Control": "no-store" } },

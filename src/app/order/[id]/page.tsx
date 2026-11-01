@@ -9,7 +9,14 @@ import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
 import { includedPdfUrl, pdfCopyExpected } from "@/lib/order/included-pdf";
 import { readPaymentState, type PaymentState } from "@/lib/order/payment-intent";
 import { orderTokenValid } from "@/lib/order/token";
-import { extraCopyPrice, formatUsd, storedPriceBreakdown } from "@/lib/pricing";
+import {
+  LAUNCH_SALE,
+  LAUNCH_SALE_PERCENT,
+  extraCopyPrice,
+  formatUsd,
+  storedPriceBreakdown,
+  storedSaleSaving,
+} from "@/lib/pricing";
 import {
   VIDEO_MEMORIES_PROCESSING_CUSTOMER,
   VIDEO_MEMORIES_STUCK_CUSTOMER,
@@ -355,7 +362,12 @@ function OrderDetail({
       )}
 
       <dl className="mt-10 space-y-2.5 rounded-2xl border border-line bg-white p-6 text-sm shadow-lift">
-        <Row label="Book" value={formatUsd(order.bookPrice)} />
+        <Row
+          label="Book"
+          value={formatUsd(
+            order.bookPrice + (storedSaleSaving(order.chapterCount, order.bookPrice) ?? 0),
+          )}
+        />
         {/* The bands the chapters were billed at, so the receipt explains its
             own total rather than asserting one. */}
         {/* Only when there is more than one band: a single one repeats the
@@ -374,10 +386,22 @@ function OrderDetail({
             indented
           />
         ))}
+        {storedSaleSaving(order.chapterCount, order.bookPrice) !== null && (
+          <Row
+            label={`${LAUNCH_SALE.name}, ${LAUNCH_SALE_PERCENT}% off`}
+            value={`\u2212${formatUsd(storedSaleSaving(order.chapterCount, order.bookPrice) ?? 0)}`}
+          />
+        )}
         {extraCopies > 0 && (
           <Row
             label={`${extraCopies} more ${extraCopies === 1 ? "copy" : "copies"} at ${formatUsd(extraCopyPrice(order.bookPrice))} each`}
             value={formatUsd(order.booksTotal - order.bookPrice)}
+          />
+        )}
+        {order.creditPrice > 0 && (
+          <Row
+            label="Your PDF, already paid for"
+            value={`\u2212${formatUsd(order.creditPrice)}`}
           />
         )}
         {order.hasVideoMemories && (
@@ -401,7 +425,8 @@ function OrderDetail({
         <Row
           label="Total"
           value={formatUsd(
-            order.booksTotal +
+            order.booksTotal -
+              order.creditPrice +
               order.videoMemoryPrice +
               (order.shippingPrice ?? 0) +
               order.taxPrice,

@@ -16,7 +16,7 @@ import {
   deliveryProblem,
   usAddressSchema,
 } from "@/lib/order/address-rules";
-import { expectedOrderAmount } from "@/lib/order/amount";
+import { booksAfterCredit, expectedOrderAmount, orderCredit } from "@/lib/order/amount";
 import { shippingFingerprint } from "@/lib/order/shipping-fingerprint";
 import { calculateSalesTax } from "@/lib/order/tax";
 import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
@@ -122,7 +122,7 @@ export async function POST(request: Request): Promise<Response> {
     const { data: order, error } = await supabase
       .from("orders")
       .select(
-        "id, chapter_count, book_price, quantity, total_pages, status, stripe_payment_intent_id, interior_path, cover_path, frozen_interior_path, book_snapshot, lulu_print_job_id",
+        "id, chapter_count, book_price, credit_price, quantity, total_pages, status, stripe_payment_intent_id, interior_path, cover_path, frozen_interior_path, book_snapshot, lulu_print_job_id",
       )
       .eq("id", orderId)
       .maybeSingle();
@@ -248,6 +248,14 @@ export async function POST(request: Request): Promise<Response> {
     }
     // Every copy together. `book_price` on the order stays the price of one.
     const book = copiesTotal(unitPrice, quantity);
+    // A PDF bought earlier for this book comes off once, as it was stored
+    // when the order was opened.
+    const creditPrice = orderCredit(order);
+    const booksCharged = booksAfterCredit({
+      book_price: unitPrice,
+      quantity,
+      credit_price: creditPrice,
+    });
     const videoMemoryPrice = centsToUsd(quote.totalCents);
 
     let estimatedBytes = 0;
@@ -281,7 +289,7 @@ export async function POST(request: Request): Promise<Response> {
     // the state the book is going to.
     const salesTax = await calculateSalesTax({
       orderId,
-      goodsCents: toMinorUnits(book) + quote.totalCents,
+      goodsCents: toMinorUnits(booksCharged) + quote.totalCents,
       shippingCents: toMinorUnits(shippingPrice),
       address,
     });
@@ -295,6 +303,7 @@ export async function POST(request: Request): Promise<Response> {
       video_memory_total_cents: quote.totalCents,
       shipping_price: shippingPrice,
       tax_price: taxPrice,
+      credit_price: creditPrice,
     });
     if (amount === null) throw new Error(`Order ${orderId} could not be priced.`);
 
@@ -417,6 +426,7 @@ export async function POST(request: Request): Promise<Response> {
     await captureServerEvent(distinctId, "payment_intent_created", {
       total: amount / 100,
       book_price: book,
+      pdf_credit: creditPrice,
       copies: quantity,
       shipping_price: shippingPrice,
       tax_price: taxPrice,
@@ -428,6 +438,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({
       clientSecret: paymentIntent.client_secret,
       bookPrice: book,
+      creditPrice,
       videoMemoryPrice,
       shippingPrice,
       taxPrice,

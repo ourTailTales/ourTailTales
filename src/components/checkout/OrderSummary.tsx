@@ -1,4 +1,11 @@
-import { extraCopyPrice, formatUsd, storedPriceBreakdown } from "@/lib/pricing";
+import {
+  LAUNCH_SALE,
+  LAUNCH_SALE_PERCENT,
+  extraCopyPrice,
+  formatUsd,
+  storedPriceBreakdown,
+  storedSaleSaving,
+} from "@/lib/pricing";
 import type { OrderView } from "@/lib/order/read";
 
 /** What is being bought, beside every step of buying it. */
@@ -16,7 +23,15 @@ export function OrderSummary({
   // Tax is locked with the shipping price, so it only counts once that is.
   const taxPrice = shippingPrice === null ? 0 : order.taxPrice;
   const total =
-    order.booksTotal + order.videoMemoryPrice + (shippingPrice ?? 0) + taxPrice;
+    order.booksTotal -
+    order.creditPrice +
+    order.videoMemoryPrice +
+    (shippingPrice ?? 0) +
+    taxPrice;
+  // Opened during the launch sale: the list price, then the saving, so the
+  // sale reads as money taken off rather than a smaller number.
+  const saleSaving = storedSaleSaving(order.chapterCount, order.bookPrice);
+  const listPrice = saleSaving === null ? order.bookPrice : order.bookPrice + saleSaving;
   const extraCopies = order.quantity - 1;
   // Chapters are billed band by band; the rate each band was charged at is
   // shown rather than folded into one number.
@@ -33,7 +48,7 @@ export function OrderSummary({
         <Row label={`${order.chapterCount} chapters · ${order.storyPages} story pages`} />
         <Row label={`Plus 4 complimentary pages (${order.totalPages} total)`} />
         <div className="border-t border-line pt-3" />
-        <Row label="Book" value={formatUsd(order.bookPrice)} />
+        <Row label="Book" value={formatUsd(listPrice)} />
         {bands.map((line) => (
           <Row
             key={line.tier.id}
@@ -46,13 +61,28 @@ export function OrderSummary({
             indented
           />
         ))}
+        {saleSaving !== null ? (
+          <Row
+            label={`${LAUNCH_SALE.name}, ${LAUNCH_SALE_PERCENT}% off`}
+            value={`−${formatUsd(saleSaving)}`}
+            accent
+          />
+        ) : null}
         {extraCopies > 0 ? (
           <Row
             label={`${extraCopies} more ${extraCopies === 1 ? "copy" : "copies"} at ${formatUsd(extraCopyPrice(order.bookPrice))} each`}
             value={formatUsd(order.booksTotal - order.bookPrice)}
           />
         ) : null}
-        <Row label="Clean PDF of the book" value="Included" />
+        {order.creditPrice > 0 ? (
+          <Row
+            label="Your PDF, already paid for"
+            value={`−${formatUsd(order.creditPrice)}`}
+            accent
+          />
+        ) : (
+          <Row label="Clean PDF of the book" value="Included" />
+        )}
         {order.hasVideoMemories ? (
           <Row
             label={`Video Memories × ${order.videoMemoryPackCount}`}
@@ -88,10 +118,13 @@ function Row({
   value,
   strong,
   indented,
+  accent,
 }: {
   label: string;
   value?: string;
   strong?: boolean;
+  /** Money taken off: shown in green. */
+  accent?: boolean;
   /** A band of the line above it, not a charge of its own. */
   indented?: boolean;
 }) {
@@ -107,7 +140,9 @@ function Row({
       {value ? (
         <dd
           className={`${
-            strong ? "font-display text-lg text-ink" : "whitespace-nowrap text-ink"
+            strong
+              ? "font-display text-lg text-ink"
+              : `whitespace-nowrap ${accent ? "font-semibold text-sage-deep" : "text-ink"}`
           }${indented ? " text-xs text-ink-faint" : ""}`}
         >
           {value}

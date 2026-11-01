@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { routeError } from "@/lib/env";
-import { BASE_CHAPTERS, MAX_CHAPTERS, bookPrice } from "@/lib/pricing";
+import { BASE_CHAPTERS, MAX_CHAPTERS, chargedPrice } from "@/lib/pricing";
 import { supabaseAdmin, supabaseConfigured } from "@/lib/supabase/server";
 import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
 
@@ -57,7 +57,7 @@ export async function POST(request: Request): Promise<Response> {
           pet_name: lead.petName || null,
           chapter_count: lead.chapterCount ?? null,
           quoted_price:
-            lead.chapterCount === undefined ? null : bookPrice(lead.chapterCount),
+            lead.chapterCount === undefined ? null : chargedPrice(lead.chapterCount),
           photo_count: lead.photoCount ?? null,
           last_seen_at: new Date().toISOString(),
         },

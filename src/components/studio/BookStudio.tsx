@@ -1,5 +1,6 @@
 "use client";
 
+import { useHardcoverOffer } from "@/components/create/BuySheet";
 import {
   BookHeart,
   ChevronLeft,
@@ -187,7 +188,6 @@ const SYNC_DEADLINE_MS = 700;
  */
 export function BookStudio({
   unlocked,
-  price,
   onUnlock,
   onRegenerate,
   onFiles,
@@ -198,7 +198,12 @@ export function BookStudio({
   notice,
 }: {
   unlocked: boolean;
-  price: number;
+  /**
+   * The hardcover's price, as the caller worked it out. Not shown: the studio
+   * quotes what the buy sheet does (`useHardcoverOffer`), sale and PDF credit
+   * included, so the button and the sheet it opens agree.
+   */
+  price?: number;
   onUnlock: () => void;
   onRegenerate: (chapterId: string) => void;
   onFiles: (files: File[], target?: { chapterId: string; pageIndex: number }) => void;
@@ -209,6 +214,7 @@ export function BookStudio({
   downloading: boolean;
   notice?: string | null;
 }) {
+  const { toPay: price } = useHardcoverOffer();
   // The book in its own theme for everyone. Signed-out readers used to see
   // it forced into the scrapbook design, which made the book they had just
   // been shown at the reveal — and whose look they may have picked on the buy

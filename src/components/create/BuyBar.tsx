@@ -37,10 +37,11 @@ export function BuyBar({
   onBuyHardcover: () => void;
   onSeeOptions: () => void;
 }) {
-  const { summary, chapterCount, placements, preparing, memoriesReady, exportMessage } =
+  const { toPay, chapterCount, placements, preparing, memoriesReady, exportMessage } =
     useHardcoverOffer();
   usePrintPrerender({ enabled: memoriesReady, placements });
-  const price = formatUsd(summary.subtotal);
+  // After any PDF credit, the same figure the buy sheet's button shows.
+  const price = formatUsd(toPay);
   if (typeof document === "undefined") return null;
 
   return createPortal(

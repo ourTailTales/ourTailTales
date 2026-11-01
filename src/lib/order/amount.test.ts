@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { expectedOrderAmount } from "@/lib/order/amount";
+import { booksAfterCredit, expectedOrderAmount, orderCredit } from "@/lib/order/amount";
 import { copiesTotal, extraCopyPrice } from "@/lib/pricing";
 
 describe("what an order should have been charged", () => {
@@ -125,5 +125,38 @@ describe("what an order should have been charged", () => {
         tax_price: "abc",
       }),
     ).toBeNull();
+  });
+});
+
+describe("the PDF credit on a hardcover", () => {
+  it("comes off once, not off every copy", () => {
+    expect(
+      expectedOrderAmount({
+        book_price: 52.49,
+        quantity: 2,
+        video_memory_total_cents: null,
+        shipping_price: 5.69,
+        credit_price: 14.99,
+      }),
+    ).toBe(Math.round((copiesTotal(52.49, 2) - 14.99 + 5.69) * 100));
+  });
+
+  it("reads the database's numeric string and treats null as none", () => {
+    const base = {
+      book_price: "69.99",
+      quantity: 1,
+      video_memory_total_cents: null,
+      shipping_price: "5.69",
+    };
+    expect(expectedOrderAmount({ ...base, credit_price: "14.99" })).toBe(6069);
+    expect(expectedOrderAmount({ ...base, credit_price: null })).toBe(7568);
+    expect(expectedOrderAmount(base)).toBe(7568);
+  });
+
+  it("never takes the books below nothing", () => {
+    expect(
+      booksAfterCredit({ book_price: 10, quantity: 1, credit_price: 14.99 }),
+    ).toBe(0);
+    expect(orderCredit({ credit_price: -5 })).toBe(0);
   });
 });

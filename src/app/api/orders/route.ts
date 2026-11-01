@@ -10,11 +10,13 @@ import {
   BASE_CHAPTERS,
   FIXED_INTERIOR_PAGES,
   MAX_CHAPTERS,
-  bookPrice,
+  chargedPrice,
   luluInteriorPages,
+  pdfCreditAmount,
   orderedInteriorPages,
 } from "@/lib/pricing";
 import { resolveDraft } from "@/lib/drafts/resolve";
+import { pdfCreditForDraft } from "@/lib/order/pdf-credit";
 import { mintOrderToken } from "@/lib/order/token";
 import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase/server";
@@ -35,8 +37,9 @@ const requestSchema = z.object({
 /**
  * Opens an order in `pending_payment`.
  *
- * The book price is always recomputed here from the chapter count; a price
- * sent by the browser is never trusted. The page count is the one thing the
+ * The book price is always recomputed here from the chapter count (with any
+ * sale that is on), and a PDF credit from the draft; a price sent by the
+ * browser is never trusted. The page count is the one thing the
  * browser knows better — a chapter is as long as its photographs are worth —
  * and it is clamped to the chapters bought, so it can only ever come out
  * shorter than what was paid for, never longer.
@@ -70,6 +73,13 @@ export async function POST(request: Request): Promise<Response> {
       interiorPages ?? luluInteriorPages(chapterCount),
       chapterCount,
     );
+    // The price is fixed here, sale and all, and kept on the order: a sale
+    // that ends while somebody is at checkout does not change their price.
+    const unitPrice = chargedPrice(chapterCount);
+    // A PDF of this same book bought in the last 30 days counts toward it,
+    // once. Only for a draft this caller holds the secret to.
+    const credit = ownedDraftId ? await pdfCreditForDraft(ownedDraftId) : null;
+    const creditPrice = credit ? pdfCreditAmount(credit.amount, unitPrice) : 0;
 
     const { error } = await supabaseAdmin().from("orders").insert({
       id: orderId,
@@ -78,7 +88,8 @@ export async function POST(request: Request): Promise<Response> {
       chapter_count: chapterCount,
       story_pages: totalPages - FIXED_INTERIOR_PAGES,
       total_pages: totalPages,
-      book_price: bookPrice(chapterCount),
+      book_price: unitPrice,
+      ...(creditPrice > 0 ? { credit_price: creditPrice } : {}),
       draft_id: ownedDraftId,
       status: "pending_payment",
     });
@@ -88,7 +99,8 @@ export async function POST(request: Request): Promise<Response> {
     await captureServerEvent(postHogDistinctId(request, orderId), "order_created", {
       chapters: chapterCount,
       total_pages: totalPages,
-      book_price: bookPrice(chapterCount),
+      book_price: unitPrice,
+      pdf_credit: creditPrice,
       has_draft: Boolean(draftId),
     });
 
@@ -96,7 +108,8 @@ export async function POST(request: Request): Promise<Response> {
       orderId,
       orderToken: mintOrderToken(orderId),
       totalPages,
-      bookPrice: bookPrice(chapterCount),
+      bookPrice: unitPrice,
+      creditPrice,
     });
   } catch (error) {
     await captureServerException(

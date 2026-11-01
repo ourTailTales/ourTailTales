@@ -80,7 +80,7 @@ export async function fulfillPaidIntent(
     // changed. The claim ends the order's unpaid state, so nothing can move
     // these columns after the row this returns.
     .select(
-      "id, archival_consent_at, book_snapshot, selected_video_count, interior_path, cover_path, frozen_interior_path, stripe_payment_intent_id, book_price, quantity, shipping_price, tax_price, tax_calculation_id, video_memory_total_cents, draft_id, chapter_count",
+      "id, archival_consent_at, book_snapshot, selected_video_count, interior_path, cover_path, frozen_interior_path, stripe_payment_intent_id, book_price, credit_price, quantity, shipping_price, tax_price, tax_calculation_id, video_memory_total_cents, draft_id, chapter_count",
     )
     .maybeSingle();
 

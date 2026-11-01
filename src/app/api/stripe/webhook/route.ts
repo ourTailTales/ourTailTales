@@ -344,10 +344,25 @@ async function revokeDigitalAccess(
   if (error) throw new Error(error.message);
   if (!draft) return false;
 
+  // A hardcover of this book may already have had this PDF's price taken
+  // off it. That discount stands; a person decides what, if anything, to do.
+  const { data: credited } = await supabase
+    .from("orders")
+    .select("id, credit_price")
+    .eq("draft_id", draft.id)
+    .not("paid_at", "is", null)
+    .gt("credit_price", 0);
+
   await alertOps(`A digital PDF purchase was ${kind}`, {
     draft: draft.id,
     paymentIntent: paymentIntentId,
     note: "Access to the clean PDF has been revoked.",
+    ...(credited && credited.length > 0
+      ? {
+          pdfCreditUsedBy: credited.map((order) => order.id).join(", "),
+          creditNote: "A hardcover of this book was discounted by this PDF's price. That discount was not taken back.",
+        }
+      : {}),
   });
   return true;
 }

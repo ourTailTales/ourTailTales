@@ -8,7 +8,7 @@ import { TooLongWarning } from "@/components/studio/controls/TooLongWarning";
 import { track } from "@/lib/analytics";
 import { useDialogA11y } from "@/lib/a11y/useDialog";
 import { CLOSING_LINE, MIN_PHOTO_PAGES_KEPT, PHOTO_PAGES_PER_CHAPTER, canAddPhotoPage, photoPageCount } from "@/lib/book/pagination";
-import { BASE_CHAPTERS, bookPrice, formatUsd } from "@/lib/pricing";
+import { BASE_CHAPTERS, chargedPrice, formatUsd } from "@/lib/pricing";
 import { useOurTailTalesStore } from "@/store/useOurTailTalesStore";
 import type { PhotoAsset } from "@/types/photo";
 
@@ -83,7 +83,7 @@ export function ChapterOrder({ chapterId }: { chapterId: string }) {
       {confirming ? (
         <Confirm
           title={`Delete chapter ${at + 1}?`}
-          body={`Its pages come out of the book; its photos stay in your album. The book becomes ${after} chapters, ${formatUsd(bookPrice(after))} instead of ${formatUsd(bookPrice(chapterCount))}. You can undo this.`}
+          body={`Its pages come out of the book; its photos stay in your album. The book becomes ${after} chapters, ${formatUsd(chargedPrice(after))} instead of ${formatUsd(chargedPrice(chapterCount))}. You can undo this.`}
           action="Delete chapter"
           onCancel={() => setConfirming(false)}
           onConfirm={() => {

@@ -32,7 +32,7 @@ describe("reusableOrder", () => {
     answer({ payable: false, open: true });
     expect(await reusableOrder("book-a")).toEqual({ orderId: "o1", orderToken: "tok" });
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("/api/orders/payable?orderId=o1");
+    expect(url).toBe("/api/orders/payable?orderId=o1&reuse=1");
     expect(init.headers).toEqual({ "x-order-token": "tok" });
   });
 

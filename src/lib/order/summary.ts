@@ -1,5 +1,6 @@
 import {
   bookPrice,
+  chargedPrice,
   orderedInteriorPages,
   priceBreakdown,
   type PriceLine,
@@ -11,8 +12,8 @@ import type { VideoMemoryPlacement } from "@/types/video-memory";
 /**
  * What the book being finished will cost, before shipping.
  *
- * Quoted from the same functions the order row is written from — `bookPrice`
- * and `orderedInteriorPages` in `pricing`, `videoMemoryQuote` for the packs —
+ * Quoted from the same functions the order row is written from (`chargedPrice`
+ * and `orderedInteriorPages` in `pricing`), `videoMemoryQuote` for the packs —
  * so the figures somebody reads before they commit are the figures the
  * checkout then charges. Shipping is the one number that cannot be known here:
  * it depends on an address nobody has given yet, and is quoted at checkout
@@ -22,7 +23,10 @@ export type OrderSummary = {
   chapterCount: number;
   /** Pages that will actually be printed, blank leaves at the back included. */
   interiorPages: number;
+  /** What one copy is charged at today, with any sale taken off. */
   bookPrice: number;
+  /** The same book at list price. Equal to `bookPrice` when no sale is on. */
+  listPrice: number;
   /** The book's price band by band, so the invoice can show the rate charged. */
   bookPriceLines: PriceLine[];
   /** Unique videos with at least one QR code in the book. */
@@ -39,7 +43,7 @@ export function orderSummary(args: {
   pageCount: number;
   placements: Pick<VideoMemoryPlacement, "videoAssetId">[];
 }): OrderSummary {
-  const book = bookPrice(args.chapterCount);
+  const book = chargedPrice(args.chapterCount);
   const videoMemoryCount = includedUniqueVideoCount(args.placements);
   const quote = videoMemoryQuote(videoMemoryCount);
   const memories = centsToUsd(quote.totalCents);
@@ -47,6 +51,7 @@ export function orderSummary(args: {
     chapterCount: args.chapterCount,
     interiorPages: orderedInteriorPages(args.pageCount, args.chapterCount),
     bookPrice: book,
+    listPrice: bookPrice(args.chapterCount),
     bookPriceLines: priceBreakdown(args.chapterCount),
     videoMemoryCount,
     videoMemoryPackCount: quote.packCount,

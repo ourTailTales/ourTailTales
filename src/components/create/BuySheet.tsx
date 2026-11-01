@@ -4,19 +4,25 @@ import { AlertTriangle, ArrowLeft, BookHeart, BookOpen, FileHeart, Gift, Loader2
 import { useMemo, useState } from "react";
 
 import { ClaimAndBuyDigital } from "@/components/ClaimAndBuyDigital";
+import { PdfCreditMath, creditDeadline } from "@/components/checkout/PdfCreditMath";
 import { Blossom, Sprig } from "@/components/create/Florals";
 import { possessive } from "@/components/create/labels";
 import styles from "@/components/create/warm.module.css";
 import { ThemePicker } from "@/components/studio/ThemePicker";
 import { track } from "@/lib/analytics";
 import { orderSummary } from "@/lib/order/summary";
+import { usePdfCredit } from "@/lib/order/use-pdf-credit";
 import {
   DIGITAL_PRICE,
   EXTRA_COPY_DISCOUNT,
+  LAUNCH_SALE,
+  LAUNCH_SALE_PERCENT,
+  PDF_CREDIT_DAYS,
   extraCopyPrice,
   formatUsd,
   lengthUpgrades,
   maxSupportedChapters,
+  pdfCreditAmount,
 } from "@/lib/pricing";
 import { selectablePhotos } from "@/lib/photo/dedupe";
 import { placedMemoriesReadyForCheckout } from "@/lib/video-memory/checkout-ready";
@@ -40,13 +46,24 @@ export function useHardcoverOffer() {
   const storedPlacements = useOurTailTalesStore((state) => state.placements);
   const videoMemoriesEnabled = useVideoMemoriesEnabled();
   const placements = videoMemoriesEnabled ? storedPlacements : NO_PLACEMENTS;
+  const draftId = useOurTailTalesStore((state) => state.draftId);
+  const draftSecret = useOurTailTalesStore((state) => state.draftSecret);
 
   const summary = useMemo(
     () => orderSummary({ chapterCount, pageCount: pages.length, placements }),
     [chapterCount, pages.length, placements],
   );
+  // A PDF of this book bought in the last 30 days comes off the hardcover.
+  // The order works it out again for itself; this is the quote, and both the
+  // sheet and the bar under the book show the price after it.
+  const pdf = usePdfCredit(draftId, draftSecret);
+  const credit = pdf.credit ? pdfCreditAmount(pdf.credit.amount, summary.bookPrice) : 0;
   return {
     summary,
+    pdf,
+    credit,
+    /** What the hardcover comes to before shipping, after any PDF credit. */
+    toPay: Math.round((summary.subtotal - credit) * 100) / 100,
     chapterCount,
     placements,
     exportMessage,
@@ -91,7 +108,9 @@ export function BuySheet({
   const draftId = useOurTailTalesStore((state) => state.draftId);
   const draftSecret = useOurTailTalesStore((state) => state.draftSecret);
   const leadEmail = useOurTailTalesStore((state) => state.leadEmail);
-  const { summary, chapterCount, preparing, memoriesReady, exportMessage } = useHardcoverOffer();
+  const { summary, pdf, credit, toPay: hardcoverToPay, chapterCount, preparing, memoriesReady, exportMessage } =
+    useHardcoverOffer();
+  const onSale = summary.listPrice > summary.bookPrice;
   // The hardcover's print files are made ahead by the buy bar (`BuyBar`),
   // which is on screen the whole time the book is, sheet or no sheet.
   const name = meta.petName.trim();
@@ -137,8 +156,30 @@ export function BuySheet({
                 8.5&Prime; square, printed and bound for you. The PDF is included.
               </p>
             </div>
-            <p className="font-display text-2xl text-(--ott-ink)">{formatUsd(summary.subtotal)}</p>
+            <p className="flex flex-col items-end font-display text-2xl leading-tight text-(--ott-ink)">
+              {onSale ? (
+                <span className="text-base text-(--ott-ink-soft) line-through decoration-(--ott-rose) decoration-2">
+                  {formatUsd(summary.subtotal + summary.listPrice - summary.bookPrice)}
+                </span>
+              ) : null}
+              {formatUsd(summary.subtotal)}
+            </p>
           </div>
+          {onSale ? (
+            <p className="mt-2 inline-flex w-fit rounded-full bg-(--ott-blush-wash) px-3 py-1 text-sm font-semibold text-(--ott-rose-deep)">
+              {LAUNCH_SALE.name}: {LAUNCH_SALE_PERCENT}% off until {LAUNCH_SALE.lastDayLabel}
+            </p>
+          ) : null}
+          {credit > 0 && pdf.credit ? (
+            <div className="mt-3">
+              <PdfCreditMath
+                hardcover={summary.bookPrice}
+                credit={credit}
+                caption={`Your PDF counts until ${creditDeadline(pdf.credit.expiresAt)}.`}
+                compact
+              />
+            </div>
+          ) : null}
           <button
             type="button"
             onClick={() => {
@@ -154,7 +195,7 @@ export function BuySheet({
                 Getting it ready&hellip;
               </>
             ) : (
-              `Order the hardcover · ${formatUsd(summary.subtotal)}`
+              `Order the hardcover · ${formatUsd(hardcoverToPay)}`
             )}
           </button>
           {preparing ? (
@@ -182,6 +223,20 @@ export function BuySheet({
             </div>
             <p className="font-display text-2xl text-(--ott-ink)">{formatUsd(DIGITAL_PRICE)}</p>
           </div>
+          {/* Only for a book whose PDF has not been bought: to anyone else
+              the promise would not hold. */}
+          {pdf.loaded && !pdf.purchased ? (
+            <div className="mt-3">
+              <PdfCreditMath
+                hardcover={summary.bookPrice}
+                credit={DIGITAL_PRICE}
+                creditLabel="PDF"
+                resultLabel="You'd pay"
+                caption={`Want it printed after all? Order the hardcover within ${PDF_CREDIT_DAYS} days and the ${formatUsd(DIGITAL_PRICE)} comes off.${onSale ? " Shown at today's sale price." : ""}`}
+                compact
+              />
+            </div>
+          ) : null}
           <ClaimAndBuyDigital
             draftId={draftId}
             secret={draftSecret}

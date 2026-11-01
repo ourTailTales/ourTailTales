@@ -202,7 +202,7 @@ export function BookReveal({
   // Past the free preview, the editor's wall on the page itself. Its order
   // button is the bar's: no account is needed to buy the book.
   const teaser = useMemo(() => summarizeTeaser(pages, chapters), [pages, chapters]);
-  const { summary, chapterCount } = useHardcoverOffer();
+  const { toPay, chapterCount } = useHardcoverOffer();
   const wall = unlocked ? null : (
     <LockedWall
       petName={meta.petName}
@@ -213,7 +213,7 @@ export function BookReveal({
         track("buy_option_chosen", { option: "hardcover", chapters: chapterCount, from: "reveal_wall" });
         onBuyHardcover();
       }}
-      price={summary.subtotal}
+      price={toPay}
       compact
     />
   );

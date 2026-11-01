@@ -13,6 +13,11 @@ export type PricedOrder = {
    * which is every order placed before tax was collected.
    */
   tax_price?: number | string | null;
+  /**
+   * What a PDF bought earlier for this same book takes off, once, in dollars.
+   * Null or absent means none.
+   */
+  credit_price?: number | string | null;
 };
 
 /**
@@ -37,11 +42,32 @@ export function expectedOrderAmount(order: PricedOrder): number | null {
   if (!Number.isFinite(tax) || tax < 0) return null;
 
   const total =
-    copiesTotal(unit, clampCopies(order.quantity)) +
+    booksAfterCredit(order) +
     Number(order.video_memory_total_cents ?? 0) / 100 +
     shipping +
     tax;
   return Math.round(total * 100);
+}
+
+/**
+ * The books on an order, every copy, less the PDF credit.
+ *
+ * The credit comes off once and can never take the books below nothing. Null
+ * is returned for a stored price that is not a number, like
+ * `expectedOrderAmount`.
+ */
+export function booksAfterCredit(
+  order: Pick<PricedOrder, "book_price" | "quantity" | "credit_price">,
+): number {
+  const unit = Number(order.book_price);
+  const books = copiesTotal(unit, clampCopies(order.quantity));
+  return Math.round(Math.max(0, books - orderCredit(order)) * 100) / 100;
+}
+
+/** The PDF credit stored on an order, in dollars; zero for none or nonsense. */
+export function orderCredit(order: Pick<PricedOrder, "credit_price">): number {
+  const credit = Number(order.credit_price ?? 0);
+  return Number.isFinite(credit) && credit > 0 ? credit : 0;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { resolveDraft } from "@/lib/drafts/resolve";
 import { routeError } from "@/lib/env";
+import { pdfCreditForDraft } from "@/lib/order/pdf-credit";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -27,7 +28,13 @@ export async function GET(request: Request): Promise<Response> {
       .maybeSingle();
     if (error) throw new Error(error.message);
 
+    // What a bought PDF still takes off the hardcover of this book, so the
+    // buy sheet can show the sum before the order is opened. The order works
+    // it out again for itself; this is only ever a quote.
+    const pdfCredit = data?.digital_purchased_at ? await pdfCreditForDraft(draft.id) : null;
+
     return Response.json({
+      pdfCredit,
       banked: Boolean(data?.pdf_stored_at),
       expiresAt: data?.digital_purchased_at ? null : (data?.expires_at ?? null),
       // Which book was bought on this draft, when one was. The browser reads

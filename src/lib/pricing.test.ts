@@ -33,12 +33,23 @@ import {
   clampCopies,
   copiesTotal,
   extraCopyPrice,
+  LAUNCH_SALE,
+  chargedPrice,
+  launchSaleActive,
+  onSale,
+  pdfCreditAmount,
+  storedSaleSaving,
 } from "@/lib/pricing";
+
+/** A moment after the launch sale, so list prices are what is charged. */
+const AFTER_SALE = Date.UTC(2027, 0, 1);
+/** A moment during it. */
+const DURING_SALE = Date.UTC(2026, 10, 15);
 
 describe("book pricing", () => {
   it("covers the first five chapters with the base price", () => {
     expect(BASE_CHAPTERS).toBe(5);
-    expect(BASE_PRICE).toBe(49.99);
+    expect(BASE_PRICE).toBe(69.99);
     expect(storyPages(5)).toBe(50);
     expect(luluInteriorPages(5)).toBe(54);
     expect(bookPrice(5)).toBe(BASE_PRICE);
@@ -50,10 +61,10 @@ describe("book pricing", () => {
   it("charges each chapter past the fifth at its own band's rate", () => {
     // Twelve is the last Chronicle chapter; only the thirteenth and beyond
     // are charged at the Archive rate.
-    expect(bookPrice(6)).toBe(54.98);
-    expect(bookPrice(12)).toBe(84.92);
-    expect(bookPrice(13)).toBe(88.91);
-    expect(bookPrice(MAX_CHAPTERS)).toBe(236.54);
+    expect(bookPrice(6)).toBe(75.98);
+    expect(bookPrice(12)).toBe(111.92);
+    expect(bookPrice(13)).toBe(116.91);
+    expect(bookPrice(MAX_CHAPTERS)).toBe(301.54);
   });
 
   it("quotes every rate in whole dollars and ninety-nine cents", () => {
@@ -93,8 +104,8 @@ describe("book pricing", () => {
     const lines = priceBreakdown(15);
     expect(lines.map((line) => [line.tier.id, line.chapters, line.subtotal])).toEqual([
       ["keepsake", 5, BASE_PRICE],
-      ["chronicle", 7, 34.93],
-      ["archive", 3, 11.97],
+      ["chronicle", 7, 41.93],
+      ["archive", 3, 14.97],
     ]);
     expect(lines.reduce((total, line) => total + line.subtotal, 0)).toBeCloseTo(
       bookPrice(15),
@@ -141,47 +152,47 @@ describe("the digital PDF's price", () => {
 
 describe("the length add-on at purchase", () => {
   it("offers two more, four more, and the longest the album can fill", () => {
-    const steps = lengthUpgrades(5, 20);
+    const steps = lengthUpgrades(5, 20, AFTER_SALE);
     expect(steps.map((step) => step.chapters)).toEqual([7, 9, 20]);
   });
 
   it("prices every step with the same bands as a book bought that long", () => {
-    for (const step of lengthUpgrades(5, MAX_CHAPTERS)) {
+    for (const step of lengthUpgrades(5, MAX_CHAPTERS, AFTER_SALE)) {
       expect(step.total).toBe(bookPrice(step.chapters));
       expect(step.extraPrice).toBe(Math.round((step.total - bookPrice(5)) * 100) / 100);
     }
     // Two Chronicle chapters on a Keepsake book.
-    expect(lengthUpgrades(5, 20)[0]).toEqual({ chapters: 7, extraPrice: 9.98, total: 59.97 });
+    expect(lengthUpgrades(5, 20, AFTER_SALE)[0]).toEqual({ chapters: 7, extraPrice: 11.98, total: 81.97 });
     // Across the band edge: two Chronicle chapters and two Archive ones.
-    expect(lengthUpgrades(10, 14)).toEqual([
-      { chapters: 12, extraPrice: 9.98, total: bookPrice(12) },
-      { chapters: 14, extraPrice: round(9.98 + 2 * 3.99), total: bookPrice(14) },
+    expect(lengthUpgrades(10, 14, AFTER_SALE)).toEqual([
+      { chapters: 12, extraPrice: 11.98, total: bookPrice(12) },
+      { chapters: 14, extraPrice: round(11.98 + 2 * 4.99), total: bookPrice(14) },
     ]);
   });
 
   it("never offers more than the album supports or the printer binds", () => {
-    expect(lengthUpgrades(5, 8).map((step) => step.chapters)).toEqual([7, 8]);
-    expect(lengthUpgrades(5, 6).map((step) => step.chapters)).toEqual([6]);
-    expect(lengthUpgrades(48, 200).map((step) => step.chapters)).toEqual([MAX_CHAPTERS]);
-    for (const step of lengthUpgrades(5, 200)) {
+    expect(lengthUpgrades(5, 8, AFTER_SALE).map((step) => step.chapters)).toEqual([7, 8]);
+    expect(lengthUpgrades(5, 6, AFTER_SALE).map((step) => step.chapters)).toEqual([6]);
+    expect(lengthUpgrades(48, 200, AFTER_SALE).map((step) => step.chapters)).toEqual([MAX_CHAPTERS]);
+    for (const step of lengthUpgrades(5, 200, AFTER_SALE)) {
       expect(step.chapters).toBeLessThanOrEqual(MAX_CHAPTERS);
     }
   });
 
   it("offers nothing to a book already as long as it can be", () => {
-    expect(lengthUpgrades(12, 12)).toEqual([]);
-    expect(lengthUpgrades(12, 9)).toEqual([]);
-    expect(lengthUpgrades(MAX_CHAPTERS, MAX_CHAPTERS + 5)).toEqual([]);
-    expect(lengthUpgrades(Number.NaN, 20)).toEqual([]);
+    expect(lengthUpgrades(12, 12, AFTER_SALE)).toEqual([]);
+    expect(lengthUpgrades(12, 9, AFTER_SALE)).toEqual([]);
+    expect(lengthUpgrades(MAX_CHAPTERS, MAX_CHAPTERS + 5, AFTER_SALE)).toEqual([]);
+    expect(lengthUpgrades(Number.NaN, 20, AFTER_SALE)).toEqual([]);
   });
 
   it("reads a book shorter than the base as the base book", () => {
-    expect(lengthUpgrades(3, 9).map((step) => step.chapters)).toEqual([7, 9]);
-    expect(lengthUpgrades(3, 9)[0]!.extraPrice).toBe(9.98);
+    expect(lengthUpgrades(3, 9, AFTER_SALE).map((step) => step.chapters)).toEqual([7, 9]);
+    expect(lengthUpgrades(3, 9, AFTER_SALE)[0]!.extraPrice).toBe(11.98);
   });
 
   it("only ever adds to the price, in the order offered", () => {
-    const steps = lengthUpgrades(6, 40);
+    const steps = lengthUpgrades(6, 40, AFTER_SALE);
     for (let index = 0; index < steps.length; index += 1) {
       expect(steps[index]!.extraPrice).toBeGreaterThan(index === 0 ? 0 : steps[index - 1]!.extraPrice);
     }
@@ -297,22 +308,22 @@ describe("the print margin these rates leave", () => {
    * every length does — it pins where the line actually falls, so that moving
    * a rate has to say what it did to the margin rather than passing silently.
    */
-  it("clears the floor up to thirty-two chapters", () => {
-    for (let chapters = BASE_CHAPTERS; chapters <= 32; chapters += 1) {
+  it("clears the floor at every length, at list price", () => {
+    for (let chapters = BASE_CHAPTERS; chapters <= MAX_CHAPTERS; chapters += 1) {
       expect(printMargin(chapters), `${chapters} chapters`).toBeGreaterThan(
         MARGIN_FLOOR,
       );
     }
+    expect(printMargin(BASE_CHAPTERS)).toBeCloseTo(0.677, 3);
+    expect(printMargin(MAX_CHAPTERS)).toBeCloseTo(0.605, 3);
   });
 
-  it("slides under it on the longest books, which is the open question", () => {
-    // Reachable only by choosing Archive on an album whose dates are wrong —
-    // the size step itself proposes a chapter per year of the album's span.
-    expect(printMargin(33)).toBeLessThan(MARGIN_FLOOR);
-    expect(printMargin(MAX_CHAPTERS)).toBeCloseTo(0.496, 3);
-    // Still well clear of printing at a loss, which is the line that matters
-    // most: the base and the early chapters carry the late ones.
-    expect(printMargin(MAX_CHAPTERS)).toBeGreaterThan(0.45);
+  it("stays well clear of a loss during the launch sale", () => {
+    // The sale's cost, pinned: the longest book is the thinnest.
+    for (let chapters = BASE_CHAPTERS; chapters <= MAX_CHAPTERS; chapters += 1) {
+      const price = chargedPrice(chapters, DURING_SALE);
+      expect((price - printCost(chapters)) / price, `${chapters} chapters`).toBeGreaterThan(0.45);
+    }
   });
 
   it("reproduces the quoted print cost", () => {
@@ -327,12 +338,12 @@ describe("the estimate shown before a word is written", () => {
     // this is the estimate: what it promises is what `prepareOrder` later
     // writes onto the order row.
     for (const [chapters, price] of [
-      [5, 49.99],
-      [6, 54.98],
-      [12, 84.92],
-      [13, 88.91],
-      [30, 156.74],
-      [50, 236.54],
+      [5, 69.99],
+      [6, 75.98],
+      [12, 111.92],
+      [13, 116.91],
+      [30, 201.74],
+      [50, 301.54],
     ] as const) {
       expect(bookPrice(chapters)).toBe(price);
       expect(luluInteriorPages(chapters)).toBe(chapters * 10 + FIXED_INTERIOR_PAGES);
@@ -361,5 +372,57 @@ describe("extra copies of one book", () => {
     for (const chapters of [5, 12, 30, MAX_CHAPTERS]) {
       expect(extraCopyPrice(bookPrice(chapters))).toBeGreaterThan(printCost(chapters));
     }
+  });
+});
+
+describe("the launch sale", () => {
+  it("takes a quarter off until the end of November 30, Central time", () => {
+    expect(LAUNCH_SALE.discount).toBe(0.25);
+    expect(launchSaleActive(DURING_SALE)).toBe(true);
+    expect(launchSaleActive(Date.parse("2026-11-30T23:59:00-06:00"))).toBe(true);
+    expect(launchSaleActive(Date.parse("2026-12-01T00:00:00-06:00"))).toBe(false);
+    expect(launchSaleActive(AFTER_SALE)).toBe(false);
+  });
+
+  it("charges the sale price during it and the list price after", () => {
+    expect(chargedPrice(5, DURING_SALE)).toBe(52.49);
+    expect(chargedPrice(10, DURING_SALE)).toBe(74.96);
+    expect(chargedPrice(5, AFTER_SALE)).toBe(bookPrice(5));
+    expect(onSale(100, AFTER_SALE)).toBe(100);
+  });
+
+  it("prices the length add-on at the sale price too", () => {
+    const [step] = lengthUpgrades(5, 20, DURING_SALE);
+    expect(step).toEqual({
+      chapters: 7,
+      total: chargedPrice(7, DURING_SALE),
+      extraPrice: round(chargedPrice(7, DURING_SALE) - chargedPrice(5, DURING_SALE)),
+    });
+  });
+
+  it("explains a sale price on a receipt as list price less the saving", () => {
+    const sale = chargedPrice(15, DURING_SALE);
+    expect(storedSaleSaving(15, sale)).toBe(round(bookPrice(15) - sale));
+    expect(storedPriceBreakdown(15, sale)).toHaveLength(3);
+    // The list price itself, or an old rate, is not a sale.
+    expect(storedSaleSaving(15, bookPrice(15))).toBeNull();
+    expect(storedSaleSaving(15, 999.99)).toBeNull();
+  });
+
+  it("keeps an extra copy above its print cost during the sale", () => {
+    for (const chapters of [5, 12, 30, MAX_CHAPTERS]) {
+      expect(extraCopyPrice(chargedPrice(chapters, DURING_SALE))).toBeGreaterThan(printCost(chapters));
+    }
+  });
+});
+
+describe("the PDF's credit amount", () => {
+  it("is what was paid, held to the PDF's price and to the book", () => {
+    expect(pdfCreditAmount(14.99, 52.49)).toBe(14.99);
+    expect(pdfCreditAmount(4.99, 52.49)).toBe(4.99);
+    expect(pdfCreditAmount(99, 52.49)).toBe(DIGITAL_PRICE);
+    expect(pdfCreditAmount(14.99, 10)).toBe(10);
+    expect(pdfCreditAmount(-1, 52.49)).toBe(0);
+    expect(pdfCreditAmount(Number.NaN, 52.49)).toBe(0);
   });
 });
