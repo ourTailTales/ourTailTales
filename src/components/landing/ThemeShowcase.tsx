@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useRef, useState, type KeyboardEvent } from "react";
 
+import { THEMES, designPage as page, designPageAlt } from "@/components/landing/designs";
 import { Orn } from "@/components/landing/Orn";
 
 /**
@@ -20,142 +21,8 @@ import { Orn } from "@/components/landing/Orn";
  * design's panel is in the page, so a visitor downloads two pages at a time
  * (about 60 KB each) and fifteen thumbnails of a few KB, not thirty spreads.
  * The renders are the real book engine's pages, made from the same chapter.
+ * The designs themselves are listed in `designs.ts`.
  */
-type Showcase = {
-  id: string;
-  name: string;
-  /** What fits under a thumbnail. */
-  short: string;
-  forWho: string;
-  blurb: string;
-  wash: string;
-};
-
-const THEMES: Showcase[] = [
-  {
-    id: "garden",
-    name: "Garden Party",
-    short: "Garden",
-    forWho: "for the sweet, gentle one",
-    blurb: "Watercolour peonies, daisies and gingham, with a bow on top.",
-    wash: "var(--color-blush-wash)",
-  },
-  {
-    id: "meadow",
-    name: "Wildflower Meadow",
-    short: "Meadow",
-    forWho: "for the garden explorer",
-    blurb: "Poppies, cornflowers and bees on linen and kraft paper.",
-    wash: "var(--color-butter-wash)",
-  },
-  {
-    id: "winter",
-    name: "Cozy Winter",
-    short: "Winter",
-    forWho: "for the blanket burrower",
-    blurb: "Snowflakes, fair-isle knits, mittens and cocoa.",
-    wash: "var(--color-sky-wash)",
-  },
-  {
-    id: "forgetmenot",
-    name: "Forget-Me-Not",
-    short: "Forget-me-not",
-    forWho: "for remembering, gently",
-    blurb: "Soft skies, forget-me-nots and little stars.",
-    wash: "var(--color-sky-wash)",
-  },
-  {
-    id: "dreams",
-    name: "Sweet Dreams",
-    short: "Dreams",
-    forWho: "for the champion napper",
-    blurb: "Moons, puffy clouds and soft stars, for nappers and cuddlers.",
-    wash: "var(--color-lilac-wash)",
-  },
-  {
-    id: "treats",
-    name: "Sweet Treats",
-    short: "Treats",
-    forWho: "for the little bundle of joy",
-    blurb: "Cupcakes, sprinkles, balloons and bunting. Pure joy.",
-    wash: "var(--color-pink-wash)",
-  },
-  {
-    id: "seaside",
-    name: "Seaside Summer",
-    short: "Seaside",
-    forWho: "for the beach lover",
-    blurb: "Postcards, ticket stubs and stamps, with shells in the sand.",
-    wash: "var(--color-sky-wash)",
-  },
-  {
-    id: "lake",
-    name: "Lake Days",
-    short: "Lake",
-    forWho: "for lazy days by the water",
-    blurb: "Dragonflies, cattails, lily pads and a red canoe.",
-    wash: "var(--color-sage-wash)",
-  },
-  {
-    id: "tropical",
-    name: "Tropical Getaway",
-    short: "Tropical",
-    forWho: "for the sun seeker",
-    blurb: "Hibiscus, palms, pineapples and a flamingo float.",
-    wash: "var(--color-peach-wash)",
-  },
-  {
-    id: "woodland",
-    name: "Cozy Woodland",
-    short: "Woodland",
-    forWho: "for the little explorer",
-    blurb: "Ferns, toadstools and trail passes, with a patch for every place.",
-    wash: "var(--color-butter-wash)",
-  },
-  {
-    id: "cafe",
-    name: "Café in the City",
-    short: "Café",
-    forWho: "for the city dweller",
-    blurb: "Striped awnings, café cups and metro tickets.",
-    wash: "var(--color-blush-wash)",
-  },
-  {
-    id: "desert",
-    name: "Desert Bloom",
-    short: "Desert",
-    forWho: "for the sun-warmed wanderer",
-    blurb: "Flowering cacti, red mesas, a big soft sun and hummingbirds.",
-    wash: "var(--color-peach-wash)",
-  },
-  {
-    id: "roadtrip",
-    name: "Road Trip",
-    short: "Road trip",
-    forWho: "for the co-pilot",
-    blurb: "A camper van, folded maps and a 70s sunset, for the well travelled.",
-    wash: "var(--color-butter-wash)",
-  },
-  {
-    id: "classic",
-    name: "Clean Classic",
-    short: "Classic",
-    forWho: "for letting the photos speak",
-    blurb: "Quiet type and white space. Just the photographs.",
-    wash: "var(--color-sage-wash)",
-  },
-  {
-    id: "bold",
-    name: "Clean Bold",
-    short: "Bold",
-    forWho: "for big, bright pictures",
-    blurb: "Photographs to the edge of the page and big graphic type.",
-    wash: "var(--color-sky-wash)",
-  },
-];
-
-const page = (id: string, which: "opener" | "photos" | "thumb") => `/marketing/book/themes/${id}-${which}.webp`;
-
 export function ThemeShowcase() {
   const [active, setActive] = useState(0);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -229,7 +96,7 @@ export function ThemeShowcase() {
                     selected ? "-translate-y-0.5 shadow-lift ring-rose" : "ring-line group-hover:-translate-y-0.5 group-hover:ring-blush"
                   }`}
                 >
-                  <Image src={page(t.id, "thumb")} alt="" width={128} height={128} sizes="64px" className="block size-16" />
+                  <Image src={page(t.id, "thumb")} alt={designPageAlt(t, "thumb")} width={128} height={128} sizes="64px" className="block size-16" />
                 </span>
                 <span className={`text-xs leading-tight ${selected ? "font-bold text-rose-deep" : "font-semibold text-ink-soft group-hover:text-ink"}`}>
                   {t.short}
@@ -256,11 +123,7 @@ export function ThemeShowcase() {
               >
                 <Image
                   src={page(theme.id, which)}
-                  alt={
-                    which === "opener"
-                      ? `${theme.name} chapter opener for Summers at Cannon Beach.`
-                      : `A ${theme.name} photo page from the same chapter.`
-                  }
+                  alt={designPageAlt(theme, which)}
                   width={880}
                   height={880}
                   sizes="(min-width: 1152px) 520px, 46vw"

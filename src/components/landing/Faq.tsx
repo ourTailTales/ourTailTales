@@ -43,8 +43,12 @@ const saleNote = () =>
     ? ` During our ${LAUNCH_SALE.name.toLowerCase()}, every hardcover is ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}, so it starts at ${formatUsd(chargedPrice(BASE_CHAPTERS))}.`
     : "";
 
-/** Video Memory copy only appears while `VIDEO_MEMORIES_ENABLED` is on. */
-const buildFaqs = (videoMemories: boolean) => [
+/**
+ * The questions the page shows. Video Memory copy only appears while
+ * `VIDEO_MEMORIES_ENABLED` is on. Exported so the home page's FAQPage
+ * structured data lists exactly the questions that render.
+ */
+export const buildFaqs = (videoMemories: boolean) => [
   {
     question: "Where do my photos go?",
     answer:

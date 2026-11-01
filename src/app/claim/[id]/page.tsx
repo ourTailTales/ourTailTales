@@ -10,7 +10,7 @@ import { draftLeadEmail } from "@/lib/drafts/lead";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
 export const metadata: Metadata = {
-  title: "Open your book | ourTailTales",
+  title: "Open your book",
   robots: { index: false, follow: false },
 };
 

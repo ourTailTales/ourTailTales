@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
 import { InstagramLink } from "@/components/InstagramLink";
 import { brand } from "@/lib/brand";
+import { LANDING_PAGES } from "@/lib/seo/landingPages";
 
 const linkClass =
   "inline-flex min-h-11 items-center underline decoration-line decoration-2 underline-offset-4 transition-colors hover:text-rose-deep hover:decoration-blush";
@@ -26,6 +27,17 @@ export function Footer() {
           </p>
         </div>
         <div className="flex flex-col gap-1 sm:items-end">
+          {/* The pages for each kind of book, so every page links to them. */}
+          <nav
+            aria-label="Books we make"
+            className="flex flex-wrap gap-x-5 text-sm font-medium text-ink-soft sm:justify-end"
+          >
+            {LANDING_PAGES.map((page) => (
+              <Link key={page.slug} href={`/${page.slug}`} className={linkClass}>
+                {page.label}
+              </Link>
+            ))}
+          </nav>
           <nav
             aria-label="Footer"
             className="flex flex-wrap gap-x-5 text-sm font-medium text-ink-soft"

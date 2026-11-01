@@ -49,13 +49,18 @@ export function LandingHero() {
 
         <div className="grid items-center gap-x-10 gap-y-12 pb-16 pt-8 sm:pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)] lg:pb-24 lg:pt-14">
           <div className="relative z-10 min-w-0">
-            <p className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-line bg-card/85 py-1.5 pl-2 pr-4 text-sm font-semibold text-ink-soft shadow-sm">
-              <Orn name="heart" className="size-6" />
-              A storybook made from your camera roll
-            </p>
-
+            {/* The page's one heading, in the pill: it says what the product
+                is in the words people search for. The big line under it is
+                the promise, styled as the headline but not a heading. */}
             <h1
               id="hero-heading"
+              className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-line bg-card/85 py-1.5 pl-2 pr-4 text-sm font-semibold text-ink-soft shadow-sm"
+            >
+              <Orn name="heart" className="size-6" />
+              A pet memory book made from your photos
+            </h1>
+
+            <p
               className="mt-5 text-balance font-display text-[2.4rem] font-bold leading-[1.14] tracking-tight text-ink sm:text-[3.4rem] lg:text-[4rem] lg:leading-[1.1]"
             >
               <Words from={0}>Their whole</Words>{" "}
@@ -70,7 +75,7 @@ export function LandingHero() {
                 <Words from={4}>,</Words>
               </span>{" "}
               <Words from={5}>in a book you can hold.</Words>
-            </h1>
+            </p>
 
             <p className="animate-fade-up-delay-2 mt-6 max-w-xl text-pretty text-lg leading-8 text-ink-soft sm:text-xl sm:leading-9">
               Drop in your dog&rsquo;s or cat&rsquo;s photos. We sort them into

@@ -8,7 +8,7 @@ import { salesTaxEnabled } from "@/lib/order/tax";
 import { checkoutAccess, stepHref } from "@/lib/order/checkout-access";
 
 export const metadata: Metadata = {
-  title: "Delivery address | ourTailTales",
+  title: "Delivery address",
   robots: { index: false, follow: false },
 };
 

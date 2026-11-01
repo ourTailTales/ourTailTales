@@ -10,7 +10,7 @@ import { checkoutAccess, stepHref } from "@/lib/order/checkout-access";
 import { readPaymentClientSecret } from "@/lib/order/payment-intent";
 
 export const metadata: Metadata = {
-  title: "Payment | ourTailTales",
+  title: "Payment",
   robots: { index: false, follow: false },
 };
 
