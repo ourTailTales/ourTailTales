@@ -83,7 +83,7 @@ const passedAway = (pet: "dog" | "cat"): LandingFaq => ({
 });
 
 const sampleNote =
-  "Sample pages from one chapter of a real book, shown with a dog's photos. Your book is made from your own photos.";
+  "Sample pages from one chapter of a sample book, shown with a dog's photos. Your book is made from your own photos.";
 
 export const LANDING_PAGES: readonly LandingPage[] = [
   {
@@ -152,7 +152,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
     ],
     designs: ["seaside", "woodland", "roadtrip", "garden"],
     designsHeading: "Designs that follow where they have been",
-    designsNote: "Sample pages from one chapter of a real book. Your book is made from your own photos.",
+    designsNote: "Sample pages from one chapter of a sample book. Your book is made from your own photos.",
     faqs: [
       photosNeeded,
       {
@@ -253,7 +253,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
     ],
     designs: ["treats"],
     designsHeading: "A design for the zoomy one",
-    designsNote: "Sample pages from one chapter of a real book. Your book is made from your own photos.",
+    designsNote: "Sample pages from one chapter of a sample book. Your book is made from your own photos.",
     faqs: [
       photosNeeded,
       {
@@ -281,7 +281,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       "Every ourTailTales book comes in one of 15 designs. The story and the photos stay the same. The design sets the paper, the flowers, the frames and the little details on every page.",
       "Some designs follow the places in your photos: shells at the beach, ferns on the trail, snow in winter. Some follow the pet: sleepy moons for the napper, cupcakes for the zoomy one. Two are simply quiet and let the photos speak.",
       "When you make a book, it suggests a design from your pet and the places in it. You see that suggestion first and can switch with one tap, as often as you like, before you order. Every design costs the same.",
-      "Below is one chapter from a real book, a dog's summer at the beach, shown in all 15 designs. For each one you will see the chapter's opening page and the photo page that follows it.",
+      "Below is one chapter from a sample book, a dog's summer at the beach, shown in all 15 designs. For each one you will see the chapter's opening page and the photo page that follows it.",
     ],
     designs: [
       "garden",
@@ -301,7 +301,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       "bold",
     ],
     designsHeading: "Every design, side by side",
-    designsNote: "Sample pages from one chapter of a real book. Your book is made from your own photos.",
+    designsNote: "Sample pages from one chapter of a sample book. Your book is made from your own photos.",
     faqs: [
       {
         question: "Which design will my book get?",
