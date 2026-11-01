@@ -678,3 +678,33 @@ describe("making the book again with photos added after it was made", () => {
     });
   });
 });
+
+describe("photos added to a made book", () => {
+  const processed = (id: string, usable = true) =>
+    ({
+      id,
+      fileName: `${id}.jpg`,
+      fileSize: 1000,
+      capturedAt: null,
+      dateSource: "file",
+      width: 3000,
+      height: 2000,
+      orientation: "landscape",
+      qualityScore: 0.9,
+      dHash: "0".repeat(16),
+      fingerprint: id,
+      usable,
+    }) as never;
+
+  it("are remembered as new, so the picker can show them first", () => {
+    useOurTailTalesStore.setState({ photos: [], chapters: [{ id: "c1" } as Chapter], recentPhotoIds: [] });
+    useOurTailTalesStore.getState().addProcessedPhotos([processed("n1"), processed("n2", false)]);
+    expect(useOurTailTalesStore.getState().recentPhotoIds).toEqual(["n1"]);
+  });
+
+  it("are not new while the album is first being read", () => {
+    useOurTailTalesStore.setState({ photos: [], chapters: [], recentPhotoIds: [] });
+    useOurTailTalesStore.getState().addProcessedPhotos([processed("a1")]);
+    expect(useOurTailTalesStore.getState().recentPhotoIds).toEqual([]);
+  });
+});

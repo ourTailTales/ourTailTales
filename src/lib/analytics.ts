@@ -24,6 +24,8 @@ export type FunnelEvent =
   /** Photos added to a finished book: kept in the album, or the book made again with them. */
   | "added_photos_choice"
   | "book_rebuilt"
+  /** A book already in the account's library was sent there again after edits. */
+  | "library_copy_synced"
   | "story_generated"
   // The screen the book is made on: seen, and how long it took to be ready.
   | "book_build_viewed"

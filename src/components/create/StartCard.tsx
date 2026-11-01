@@ -62,9 +62,7 @@ export function StartCard({
   onRemovePhoto,
   onRemoveVideo,
   action,
-  starting,
   notice,
-  onTypingChange,
 }: {
   onFiles: (files: File[]) => void;
   processing: boolean;
@@ -78,11 +76,7 @@ export function StartCard({
   onRemoveVideo: (id: string) => void;
   /** The one button, once there is anything to press it for. */
   action: StartAction | null;
-  /** Everything is in and the book is about to start by itself. */
-  starting: boolean;
   notice?: string | null;
-  /** Whether the name or the animal is being typed, so the book does not start mid-word. */
-  onTypingChange?: (typing: boolean) => void;
 }) {
   const meta = useOurTailTalesStore((state) => state.meta);
   const setMeta = useOurTailTalesStore((state) => state.setMeta);
@@ -237,11 +231,7 @@ export function StartCard({
             type="text"
             value={meta.petName}
             onChange={(event) => setMeta({ petName: event.target.value.slice(0, 60) })}
-            onFocus={() => onTypingChange?.(true)}
-            onBlur={() => {
-              setNameTouched(true);
-              onTypingChange?.(false);
-            }}
+            onBlur={() => setNameTouched(true)}
             autoComplete="off"
             autoCapitalize="words"
             enterKeyHint="done"
@@ -285,8 +275,6 @@ export function StartCard({
               type="text"
               value={meta.species ?? ""}
               onChange={(event) => setMeta({ species: event.target.value.slice(0, 40) })}
-              onFocus={() => onTypingChange?.(true)}
-              onBlur={() => onTypingChange?.(false)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}
@@ -460,15 +448,7 @@ export function StartCard({
           </p>
         )}
 
-        {starting ? (
-          <p
-            role="status"
-            className="mt-5 flex items-center justify-center gap-2 rounded-2xl bg-(--ott-sage-wash) px-4 py-3 text-base font-semibold text-(--ott-ink)"
-          >
-            <Sparkles aria-hidden className="size-5 text-(--ott-rose)" />
-            Starting {name ? possessive(name) : "their"} book&hellip;
-          </p>
-        ) : action && askSpecies ? (
+        {action && askSpecies ? (
           <div
             role="group"
             aria-labelledby="startSpeciesAsk"
@@ -479,10 +459,10 @@ export function StartCard({
             </p>
             <p className="mt-0.5 text-sm text-(--ott-ink-soft)">
               {processing
-                ? "Tap one now. We start as soon as your photos are read."
+                ? "Tap one while your photos are read."
                 : missing > 0
-                  ? `Then add ${missing} more photo${missing === 1 ? "" : "s"} and we start.`
-                  : `Tap one and we start ${possessive(name)} book.`}
+                  ? `Then add ${missing} more photo${missing === 1 ? "" : "s"}.`
+                  : `Tap one, then make ${possessive(name)} book.`}
             </p>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {KINDS.map(({ kind: option, label, Icon }) => (
