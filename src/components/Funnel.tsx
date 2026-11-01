@@ -500,7 +500,11 @@ export function Funnel({
   }, [save]);
 
   const handleFiles = useCallback(
-    (files: File[], target?: { chapterId: string; pageIndex: number }) => {
+    (
+      files: File[],
+      target?: { chapterId: string; pageIndex: number },
+      options?: { rebuild?: boolean },
+    ) => {
       const media = partitionMedia(files);
       const images = media.images;
       // With Video Memories off a video has nowhere to go, so it is left out
@@ -616,6 +620,18 @@ export function Funnel({
       void Promise.all([photosDone, videosDone]).then(() => {
         store.setProgressPhase("deduplicating");
         store.finishProcessing();
+
+        // The owner asked for the whole book again, with these in it, and
+        // agreed to lose their edits for it. Only once the new photographs
+        // are safely in: a read that failed leaves the book they have alone,
+        // rather than trading it for one made without the photos it was for.
+        if (options?.rebuild && !useOurTailTalesStore.getState().processingError) {
+          useOurTailTalesStore.getState().rebuildBook();
+          track("book_rebuilt", {
+            added: images.length + videos.length,
+            photos: useOurTailTalesStore.getState().photos.length,
+          });
+        }
 
         // Chosen while looking at a page, so that is where they go — and the
         // editor turns to whichever page the last of them landed on, which is
