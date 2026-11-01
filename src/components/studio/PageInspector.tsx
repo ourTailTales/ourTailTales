@@ -49,7 +49,7 @@ const SCENE_LABELS: Record<SceneId, string> = {
 };
 
 const inputClass =
-  "w-full rounded-lg border border-page-line bg-white px-3.5 py-2.5 text-base text-page-ink outline-none sm:text-sm transition-colors placeholder:text-page-ink-faint focus:border-periwinkle focus:ring-2 focus:ring-periwinkle/20";
+  "w-full rounded-lg border border-page-line bg-white px-3.5 py-2.5 text-base text-page-ink outline-none sm:text-sm transition-colors placeholder:text-page-ink-faint/60 focus:border-periwinkle focus:ring-2 focus:ring-periwinkle/20";
 
 /**
  * The tools for whichever page is selected — and only those.
@@ -283,7 +283,7 @@ function TitlePanel({ photos }: { photos: PhotoAsset[] }) {
             inputMode="numeric"
             value={meta.birthYear}
             onChange={(event) => setMeta({ birthYear: digitsOnly(event.target.value) })}
-            placeholder="2011"
+            placeholder="e.g. 2011"
             className={inputClass}
           />
         </Field>
@@ -293,7 +293,7 @@ function TitlePanel({ photos }: { photos: PhotoAsset[] }) {
             inputMode="numeric"
             value={meta.deathYear}
             onChange={(event) => setMeta({ deathYear: digitsOnly(event.target.value) })}
-            placeholder="2024"
+            placeholder="e.g. 2024"
             className={inputClass}
           />
         </Field>

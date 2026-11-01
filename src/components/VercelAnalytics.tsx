@@ -16,6 +16,10 @@ import { redactUrl } from "@/lib/analytics-redact";
  * cannot be handed from the server layout to these.
  */
 export function VercelAnalytics() {
+  // Their scripts are served by Vercel's edge at /_vercel/*, which does not
+  // exist under `next dev`: every page there logged two 404s and two refused
+  // scripts. `next build` sets production for both Vercel environments.
+  if (process.env.NODE_ENV !== "production") return null;
   return (
     <>
       <Analytics beforeSend={(event) => ({ ...event, url: redactUrl(event.url) })} />

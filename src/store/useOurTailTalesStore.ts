@@ -96,6 +96,12 @@ export type FunnelState =
 type State = {
   funnelState: FunnelState;
   photos: PhotoAsset[];
+  /**
+   * Photos added to a book that was already made, in this visit: they go to
+   * the album, and the photo picker shows them first, marked new, so they can
+   * be found among hundreds (`PhotoPicker`). Not persisted.
+   */
+  recentPhotoIds: string[];
   progress: ProcessingProgressState;
   processingError: string | null;
   meta: BookMeta;
@@ -597,6 +603,7 @@ const emptyMeta: BookMeta = {
 const initialState: State = {
   funnelState: "idle",
   photos: [],
+  recentPhotoIds: [],
   progress: emptyProgress,
   processingError: null,
   meta: emptyMeta,
@@ -674,6 +681,14 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
 
       return {
         photos: [...state.photos, ...added],
+        ...(state.chapters.length > 0
+          ? {
+              recentPhotoIds: [
+                ...state.recentPhotoIds,
+                ...added.filter((photo) => photo.usable).map((photo) => photo.id),
+              ],
+            }
+          : {}),
         progress: {
           ...advanceBatchProgress(state.progress, batch.length),
         },
@@ -991,6 +1006,8 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         sizeConfirmed: true,
         chapters: [],
         pages: [],
+        // Part of the album now, like every other photo the new book is made from.
+        recentPhotoIds: [],
         meta: rebuiltMeta(state.meta),
         customCover: null,
         originalBook: null,
@@ -1517,6 +1534,7 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       draftSecret: stored?.secret ?? null,
       funnelState: restored.funnelState,
       photos: restored.photos,
+      recentPhotoIds: [],
       progress: restored.progress,
       processingError: null,
       meta: restoredMeta,

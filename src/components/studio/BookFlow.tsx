@@ -20,6 +20,7 @@ import { MissingChaptersNotice, StoryNotWritten } from "@/components/studio/Stor
 import { UploadMedia } from "@/components/editor/UploadMedia";
 import { nextBookStep } from "@/lib/book/progress";
 import { filesFromDataTransfer, partitionMedia } from "@/lib/photo/process";
+import { nextRebuildAt, readRebuildTimes, rebuildsLeft } from "@/lib/book/rebuild-limit";
 import { BASE_CHAPTERS, MIN_PHOTOS_FOR_BOOK, bookSpec } from "@/lib/pricing";
 import { track } from "@/lib/analytics";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
@@ -36,13 +37,6 @@ import {
 const NO_ALBUM_VIDEOS: AlbumVideoPreview[] = [];
 
 /**
- * How long everything has to sit still before the book starts by itself:
- * long enough to see "36 lovely photos" land, and for a second folder to be
- * picked if one is coming, short enough not to feel like waiting.
- */
-const AUTO_START_MS = 1200;
-
-/**
  * How long "Biscuit's book is ready — 5 chapters, 28 pages" stays on the
  * screen the book was made on before the reveal takes over: long enough to
  * read, and no tap needed to move on.
@@ -56,7 +50,9 @@ const READY_HOLD_MS = 1800;
  * dog-or-cat screen with its own Confirm, an upload step that asked for the
  * email address again, a question about how long a book to buy, and a
  * spinner. Now the name, the animal and the photographs are one card, and the
- * book starts by itself as soon as it has all three. It is made at the base
+ * book starts when the owner presses "Make their book" with all three in
+ * place. It used to start by itself a second after the last of them landed,
+ * which left no time to add a second folder or fix a name. It is made at the base
  * length — five chapters, the book the base price covers — and a longer one
  * is offered where it belongs, when buying it (`BuySheet`), next to the book
  * it would be a longer version of.
@@ -164,8 +160,15 @@ export function BookFlow({
    * owner to say whether they join the album or the book is made again.
    */
   const [staged, setStaged] = useState<File[] | null>(null);
-  /** The name or the animal field has the cursor: they are still typing it. */
-  const [typing, setTyping] = useState(false);
+  /**
+   * How many more times this book may be made again today
+   * (`lib/book/rebuild-limit`), read from this browser's storage when the
+   * question opens.
+   */
+  const [rebuildAllowance, setRebuildAllowance] = useState<{ left: number; at: number | null }>({
+    left: 1,
+    at: null,
+  });
   const photoMap = useMemo(() => photoMapOf(photos), [photos]);
 
   const processing = funnelState === "processing" || dropping;
@@ -216,33 +219,16 @@ export function BookFlow({
       funnelState === "album_ready");
 
   /**
-   * The book starts by itself once it has a name, an animal and enough
-   * photographs — and nobody is still typing the name or the animal.
+   * The book starts when the owner says so, once it has a name, an animal and
+   * enough photographs.
    *
    * The length is not asked: every book is made at the base length, the
    * book the base price covers, and a longer one is an add-on at the moment
    * of buying (`BuySheet`). That is what `chooseBookSize` records here, and
    * it is what lets the chapters be written without a question in between.
-   * The pause is so the last batch of photographs can be seen landing, and so
-   * a name or an animal typed after the photographs is not taken after its
-   * first letter.
    */
   const name = petName.trim();
   const intakeReady = Boolean(name) && Boolean(species?.trim());
-  const autoStart = step === "chooseSize" && intakeReady && !typing;
-  useEffect(() => {
-    if (!autoStart) return;
-    const timer = window.setTimeout(() => {
-      track("book_size_chosen", {
-        chapters: BASE_CHAPTERS,
-        price: bookSpec(BASE_CHAPTERS).price,
-        tier: "keepsake",
-        automatic: true,
-      });
-      chooseBookSize(BASE_CHAPTERS);
-    }, AUTO_START_MS);
-    return () => window.clearTimeout(timer);
-  }, [autoStart, chooseBookSize]);
 
   const missingPhotos = Math.max(0, MIN_PHOTOS_FOR_BOOK - summary.placeable);
   const startAction: StartAction | null =
@@ -265,7 +251,6 @@ export function BookFlow({
               chapters: BASE_CHAPTERS,
               price: bookSpec(BASE_CHAPTERS).price,
               tier: "keepsake",
-              automatic: false,
             });
             chooseBookSize(BASE_CHAPTERS);
           },
@@ -344,6 +329,11 @@ export function BookFlow({
       return;
     }
     // Another drop while the question is open adds to the same batch.
+    if (!staged) {
+      const times = readRebuildTimes(useOurTailTalesStore.getState().localDraftId);
+      const now = Date.now();
+      setRebuildAllowance({ left: rebuildsLeft(times, now), at: nextRebuildAt(times, now) });
+    }
     setStaged((waiting) => [...(waiting ?? []), ...files]);
   };
   const stagedMedia = useMemo(() => (staged ? partitionMedia(staged) : null), [staged]);
@@ -355,6 +345,7 @@ export function BookFlow({
     setStaged(null);
     track("added_photos_choice", { choice, count: stagedCount });
     if (!files || choice === "cancel") return;
+    if (choice === "rebuild" && rebuildAllowance.left === 0) return;
     onFiles(files, undefined, choice === "rebuild" ? { rebuild: true } : undefined);
   };
 
@@ -475,9 +466,7 @@ export function BookFlow({
             onRemovePhoto={removeAlbumPhoto}
             onRemoveVideo={removeAlbumVideo}
             action={startAction}
-            starting={autoStart}
             notice={notice}
-            onTypingChange={setTyping}
           />
         ) : uploadOpen && !reading ? (
           <div className="flex flex-col justify-center py-10">
@@ -607,6 +596,8 @@ export function BookFlow({
           petName={petName}
           onAddToAlbum={() => settleStaged("album")}
           onRebuild={() => settleStaged("rebuild")}
+          rebuildsLeft={rebuildAllowance.left}
+          nextRebuildAt={rebuildAllowance.at}
           onCancel={() => settleStaged("cancel")}
         />
       ) : null}

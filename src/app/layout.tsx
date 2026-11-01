@@ -13,14 +13,14 @@ import "./globals.css";
 import { VercelAnalytics } from "@/components/VercelAnalytics";
 
 const display = Merienda({
-  variable: "--font-display",
+  variable: "--font-display-face",
   subsets: ["latin"],
   weight: ["400", "700"],
 });
 
 /** Literary cover titles — distinct from UI display. */
 const cover = Cormorant_Garamond({
-  variable: "--font-cover",
+  variable: "--font-cover-face",
   subsets: ["latin"],
   weight: ["500", "600", "700"],
   // Italic for the back cover's pull-quote.
@@ -28,7 +28,7 @@ const cover = Cormorant_Garamond({
 });
 
 const body = Inter({
-  variable: "--font-body",
+  variable: "--font-body-face",
   subsets: ["latin"],
 });
 
@@ -38,7 +38,7 @@ const body = Inter({
  * designs' headings, matching the faces the PDF embeds.
  */
 const playfair = Playfair_Display({
-  variable: "--font-playfair",
+  variable: "--font-playfair-face",
   subsets: ["latin"],
   weight: ["400", "600", "700"],
   // Only the book itself uses this face. Not preloaded, so the landing page,
@@ -47,7 +47,7 @@ const playfair = Playfair_Display({
 });
 
 const caveat = Caveat({
-  variable: "--font-caveat",
+  variable: "--font-caveat-face",
   subsets: ["latin"],
   // As above: a book face, fetched when a book is on screen.
   preload: false,

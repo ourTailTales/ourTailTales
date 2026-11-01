@@ -37,7 +37,14 @@ import {
   type OtherLocalBook,
 } from "@/lib/drafts/local";
 import { saveBookProject } from "@/lib/books/cloud";
-import { bankBook } from "@/lib/drafts/upload";
+import {
+  bookFingerprint,
+  nextSyncDelay,
+  readSyncedFingerprint,
+  writeSyncedFingerprint,
+} from "@/lib/books/library-sync";
+import { bankBook, type BankedBook } from "@/lib/drafts/upload";
+import { recordRebuild } from "@/lib/book/rebuild-limit";
 import { generateChapterStory } from "@/lib/story/client";
 import { withoutUsedCaptions } from "@/lib/story/lines";
 import { lookAtPet } from "@/lib/story/profile";
@@ -626,6 +633,7 @@ export function Funnel({
         // are safely in: a read that failed leaves the book they have alone,
         // rather than trading it for one made without the photos it was for.
         if (options?.rebuild && !useOurTailTalesStore.getState().processingError) {
+          recordRebuild(useOurTailTalesStore.getState().localDraftId);
           useOurTailTalesStore.getState().rebuildBook();
           track("book_rebuilt", {
             added: images.length + videos.length,
@@ -1058,15 +1066,15 @@ export function Funnel({
   }, []);
 
   /**
-   * What the account actually buys.
+   * Renders the whole book, keeps it in the local draft and banks it, so the
+   * emailed link and a later PDF purchase both resolve to a complete file.
    *
-   * The whole book is rendered, kept in the local draft, banked so the emailed
-   * link and a later PDF purchase both resolve to a complete file, and written
-   * into their library. Banking has to happen before anyone can buy the clean
-   * PDF — the checkout route refuses until it has.
+   * Shared by the first save to the account and every later refresh of the
+   * library copy. `"abandoned"` when the book on screen stopped being this
+   * one partway through; null when banking failed.
    */
-  const claimBook = useCallback(
-    async (draftId: string): Promise<ClaimOutcome> => {
+  const renderAndBank = useCallback(
+    async (draftId: string): Promise<BankedBook | null | "abandoned"> => {
       const state = useOurTailTalesStore.getState();
 
       // Everything below is slow, and the customer is free to start over or
@@ -1111,31 +1119,52 @@ export function Funnel({
         return null;
       });
       if (!stillThisBook()) return "abandoned";
+      if (banked) useOurTailTalesStore.getState().setBookUrl(banked.url);
+      return banked;
+    },
+    [save],
+  );
+
+  /**
+   * Writes the book as it now stands into the account's library, and records
+   * that this version is the one the library has (`lib/books/library-sync`).
+   */
+  const writeLibraryCopy = useCallback(
+    async (draftId: string, banked: BankedBook): Promise<void> => {
+      const saved = useOurTailTalesStore.getState();
+      const book = { meta: saved.meta, chapters: saved.chapters, pages: saved.pages };
+      await saveBookProject({ ...book, photos: saved.photos }, banked);
+      writeSyncedFingerprint(draftId, bookFingerprint(book));
+    },
+    [],
+  );
+
+  /**
+   * What the account actually buys.
+   *
+   * The whole book is rendered and banked (`renderAndBank`) — banking has to
+   * happen before anyone can buy the clean PDF, the checkout route refuses
+   * until it has — and written into their library.
+   */
+  const claimBook = useCallback(
+    async (draftId: string): Promise<ClaimOutcome> => {
+      const banked = await renderAndBank(draftId);
+      if (banked === "abandoned") return "abandoned";
       // The library copy is made on the server from the banked book, so a
       // book that did not bank has nothing to put in the library yet. It is
       // tried again when it is next opened signed in, and only once more:
       // see `exhaustedPartialClaims`.
       if (!banked) return "partial";
-      useOurTailTalesStore.getState().setBookUrl(banked.url);
 
-      const saved = useOurTailTalesStore.getState();
-      await saveBookProject(
-        {
-          meta: saved.meta,
-          chapters: saved.chapters,
-          pages: saved.pages,
-          photos: saved.photos,
-        },
-        banked,
-      );
-      track("free_book_saved", { chapters: saved.chapterCount });
-      if (!stillThisBook()) return "abandoned";
+      await writeLibraryCopy(draftId, banked);
+      track("free_book_saved", { chapters: useOurTailTalesStore.getState().chapterCount });
+      if (useOurTailTalesStore.getState().localDraftId !== draftId) return "abandoned";
 
       useOurTailTalesStore.getState().setClaimedAt(new Date().toISOString());
       await save();
       return "claimed";
     },
-    [save],
+    [renderAndBank, writeLibraryCopy, save],
   );
 
   /**
@@ -1247,6 +1276,83 @@ export function Funnel({
    * customer to a finish page whose button said "Preparing your book…" for
    * good. On arrival, an export nobody in this component started is over.
    */
+  /**
+   * Keeps the library copy of a book already saved to the account in step
+   * with the book (`lib/books/library-sync`).
+   *
+   * Only while the book sits open in the editor, signed in: not while it is
+   * being written, made again or ordered, each of which ends back here and
+   * is sent then. The send itself is the first save's render and bank,
+   * without the parts that only happen once.
+   */
+  const bookContent = useMemo(
+    () => ({ meta: store.meta, chapters: store.chapters, pages: store.pages }),
+    [store.meta, store.chapters, store.pages],
+  );
+  const librarySentAt = useRef<number | null>(null);
+  const librarySending = useRef(false);
+  const [libraryRetry, setLibraryRetry] = useState(0);
+  useEffect(() => {
+    if (!localReady || !isAuthenticated) return;
+    if (!claimedAt || !localDraftId || funnelState !== "editing") return;
+    if (bookContent.pages.length === 0) return;
+    const bookId = localDraftId;
+    const fingerprint = bookFingerprint(bookContent);
+    const synced = readSyncedFingerprint(bookId);
+    // Saved to the account before this browser kept a record: take the book
+    // as it is now to be the library's, and send changes from here on.
+    if (synced === null) {
+      writeSyncedFingerprint(bookId, fingerprint);
+      return;
+    }
+    const delay = nextSyncDelay({
+      fingerprint,
+      synced,
+      lastSentAt: librarySentAt.current,
+      now: Date.now(),
+    });
+    if (delay === null) return;
+    const timer = window.setTimeout(() => {
+      if (librarySending.current) {
+        setLibraryRetry((count) => count + 1);
+        return;
+      }
+      librarySending.current = true;
+      librarySentAt.current = Date.now();
+      void (async () => {
+        try {
+          const banked = await renderAndBank(bookId);
+          if (banked && banked !== "abandoned") {
+            await writeLibraryCopy(bookId, banked);
+            track("library_copy_synced", { chapters: useOurTailTalesStore.getState().chapterCount });
+          }
+        } catch (error) {
+          captureClientException(error);
+        } finally {
+          librarySending.current = false;
+          // Edits made while it was sending are sent next. A send that failed
+          // with nothing changed waits for the next edit rather than retrying
+          // on a timer for as long as the tab is open.
+          const now = useOurTailTalesStore.getState();
+          const changed =
+            bookFingerprint({ meta: now.meta, chapters: now.chapters, pages: now.pages }) !== fingerprint;
+          if (changed) setLibraryRetry((count) => count + 1);
+        }
+      })();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [
+    localReady,
+    isAuthenticated,
+    claimedAt,
+    localDraftId,
+    funnelState,
+    bookContent,
+    libraryRetry,
+    renderAndBank,
+    writeLibraryCopy,
+  ]);
+
   const checkoutRunning = useRef(false);
   useEffect(() => {
     if (!localReady || checkoutRunning.current) return;

@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 
 import { possessive } from "@/components/create/labels";
 import { useDialogA11y } from "@/lib/a11y/useDialog";
+import { MAX_REBUILDS_PER_DAY } from "@/lib/book/rebuild-limit";
 
 /**
  * Photographs arriving at a book that is already made, and what to do with
@@ -25,6 +26,8 @@ export function AddPhotosChoice({
   onAddToAlbum,
   onRebuild,
   onCancel,
+  rebuildsLeft,
+  nextRebuildAt,
 }: {
   /** How many photographs (and videos) are waiting to be added. */
   count: number;
@@ -34,6 +37,10 @@ export function AddPhotosChoice({
   /** Make the whole book again from every photo, new and old. Edits are lost. */
   onRebuild: () => void;
   onCancel: () => void;
+  /** How many more times the book may be made again today (`lib/book/rebuild-limit`). */
+  rebuildsLeft: number;
+  /** When one more becomes available, once none are left. */
+  nextRebuildAt: number | null;
 }) {
   const [step, setStep] = useState<"choose" | "confirm">("choose");
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -42,6 +49,13 @@ export function AddPhotosChoice({
   const name = petName.trim();
   const book = name ? `${possessive(name)} book` : "your book";
   const photos = `${count.toLocaleString()} new photo${count === 1 ? "" : "s"}`;
+  const canRebuild = rebuildsLeft > 0;
+  const freesUp =
+    nextRebuildAt === null
+      ? "tomorrow"
+      : `at ${new Date(nextRebuildAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${
+          new Date(nextRebuildAt).toDateString() === new Date().toDateString() ? "" : " tomorrow"
+        }`;
 
   return (
     <div
@@ -92,7 +106,8 @@ export function AddPhotosChoice({
                   </span>
                   <span className="mt-0.5 block text-sm leading-6 text-page-ink-soft">
                     The book and your edits stay exactly as they are. The new
-                    photos wait in the photo picker on every page, ready to place.
+                    photos wait at the front of the photo picker, marked New,
+                    ready to place.
                   </span>
                 </span>
               </button>
@@ -100,7 +115,9 @@ export function AddPhotosChoice({
               <button
                 type="button"
                 onClick={() => setStep("confirm")}
-                className="flex items-start gap-3 rounded-xl border border-page-line bg-white p-4 text-left transition-colors hover:border-periwinkle"
+                disabled={!canRebuild}
+                aria-describedby={canRebuild ? undefined : "rebuildLimitNote"}
+                className="flex items-start gap-3 rounded-xl border border-page-line bg-white p-4 text-left transition-colors enabled:hover:border-periwinkle disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RefreshCw aria-hidden className="mt-0.5 size-5 shrink-0 text-page-ink-soft" />
                 <span>
@@ -111,6 +128,12 @@ export function AddPhotosChoice({
                     Every photo, old and new, is sorted into fresh chapters and
                     the story is written again. This erases your edits.
                   </span>
+                  {canRebuild ? null : (
+                    <span id="rebuildLimitNote" className="mt-1.5 block text-sm font-medium text-periwinkle-deep">
+                      It&rsquo;s been made again {MAX_REBUILDS_PER_DAY} times today, the
+                      most a day allows. You can make it again {freesUp}.
+                    </span>
+                  )}
                 </span>
               </button>
             </div>

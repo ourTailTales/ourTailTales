@@ -100,12 +100,16 @@
   --color-editor-field: #f8ece8;
   --color-carousel-field: #f8e8e4;
 
-  --font-display: var(--font-display), "Merienda", ui-serif, Georgia, "Times New Roman", serif;
-  --font-cover: var(--font-cover), "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  /* next/font sets the *-face variables on <html> (layout.tsx). The names
+     differ on purpose: these used to point at themselves (--font-display:
+     var(--font-display), ...), which only worked while next/font's class won
+     the cascade, and left every heading in the body face whenever it did not. */
+  --font-display: var(--font-display-face), "Merienda", ui-serif, Georgia, "Times New Roman", serif;
+  --font-cover: var(--font-cover-face), "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: var(--font-body-face), ui-sans-serif, system-ui, sans-serif;
   /* Extra cover-font choices offered in the cover editor. */
-  --font-playfair: var(--font-playfair), Georgia, "Times New Roman", serif;
-  --font-caveat: var(--font-caveat), "Brush Script MT", cursive;
+  --font-playfair: var(--font-playfair-face), Georgia, "Times New Roman", serif;
+  --font-caveat: var(--font-caveat-face), "Brush Script MT", cursive;
   /* The scrapbook's handwriting: little notes, captions and arrows. An alias
      of Caveat, named for what it does, so the site can change face without a
      find-and-replace. Use it at 20px or larger. */
