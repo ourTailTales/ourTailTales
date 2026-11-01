@@ -14,11 +14,12 @@ import { BookReveal } from "@/components/create/BookReveal";
 import { StartCard, type StartAction } from "@/components/create/StartCard";
 import { possessive } from "@/components/create/labels";
 import styles from "@/components/create/warm.module.css";
+import { AddPhotosChoice } from "@/components/studio/AddPhotosChoice";
 import { BookStudio } from "@/components/studio/BookStudio";
 import { MissingChaptersNotice, StoryNotWritten } from "@/components/studio/StoryGaps";
 import { UploadMedia } from "@/components/editor/UploadMedia";
 import { nextBookStep } from "@/lib/book/progress";
-import { filesFromDataTransfer } from "@/lib/photo/process";
+import { filesFromDataTransfer, partitionMedia } from "@/lib/photo/process";
 import { BASE_CHAPTERS, MIN_PHOTOS_FOR_BOOK, bookSpec } from "@/lib/pricing";
 import { track } from "@/lib/analytics";
 import { useVideoMemoriesEnabled } from "@/lib/video-memory/flag-context";
@@ -89,7 +90,15 @@ export function BookFlow({
   onExtend,
   onEmail,
 }: {
-  onFiles: (files: File[], target?: { chapterId: string; pageIndex: number }) => void;
+  /**
+   * Photos to read into the album. With a `target` they go on that page;
+   * with `rebuild` the whole book is made again once they are in.
+   */
+  onFiles: (
+    files: File[],
+    target?: { chapterId: string; pageIndex: number },
+    options?: { rebuild?: boolean },
+  ) => void;
   onStartOver: () => void;
   onCreateStory: () => void;
   /** Gives up on the chapters still being written and opens what is done. */
@@ -150,6 +159,11 @@ export function BookFlow({
   const [dragOver, setDragOver] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  /**
+   * Photos dropped or picked for a book that is already made, waiting for the
+   * owner to say whether they join the album or the book is made again.
+   */
+  const [staged, setStaged] = useState<File[] | null>(null);
   /** The name or the animal field has the cursor: they are still typing it. */
   const [typing, setTyping] = useState(false);
   const photoMap = useMemo(() => photoMapOf(photos), [photos]);
@@ -275,6 +289,9 @@ export function BookFlow({
   const writingFor = useRef<string | null>(null);
   useEffect(() => {
     if (step === "build") {
+      // New chapters, so new work, even when they carry the ids and count of
+      // a book written before — which a book made again always does.
+      writingFor.current = null;
       confirmBookSize();
       track("book_size_confirmed", {
         chapters: chapterCount,
@@ -308,6 +325,39 @@ export function BookFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- driven by the book's condition, not by callback identity
   }, [step, chapterCount, chapters.length, unwritten, confirmBookSize, goToEditing]);
 
+  /**
+   * A finished book, sitting still: photos arriving now are asked about
+   * (`AddPhotosChoice`) before anything is read. Anywhere else they go
+   * straight in — on the first card that is the whole point, and while the
+   * book is being made `onFiles` says why it cannot take them yet.
+   */
+  const bookMade = chapters.length > 0 && funnelState === "editing";
+  const stageOrAdd = (files: File[]): void => {
+    if (!bookMade) {
+      onFiles(files);
+      return;
+    }
+    const media = partitionMedia(files);
+    // Nothing usable in them: no question to ask, and `onFiles` says so.
+    if (media.images.length === 0 && (!videoMemoriesEnabled || media.videos.length === 0)) {
+      onFiles(files);
+      return;
+    }
+    // Another drop while the question is open adds to the same batch.
+    setStaged((waiting) => [...(waiting ?? []), ...files]);
+  };
+  const stagedMedia = useMemo(() => (staged ? partitionMedia(staged) : null), [staged]);
+  const stagedCount = stagedMedia
+    ? stagedMedia.images.length + (videoMemoriesEnabled ? stagedMedia.videos.length : 0)
+    : 0;
+  const settleStaged = (choice: "album" | "rebuild" | "cancel"): void => {
+    const files = staged;
+    setStaged(null);
+    track("added_photos_choice", { choice, count: stagedCount });
+    if (!files || choice === "cancel") return;
+    onFiles(files, undefined, choice === "rebuild" ? { rebuild: true } : undefined);
+  };
+
   const handleDrop = (event: DragEvent<HTMLElement>): void => {
     event.preventDefault();
     event.stopPropagation();
@@ -321,7 +371,7 @@ export function BookFlow({
       setDropping(true);
       try {
         const files = await filesFromDataTransfer(event.dataTransfer);
-        if (files.length > 0) onFiles(files);
+        if (files.length > 0) stageOrAdd(files);
       } finally {
         setDropping(false);
       }
@@ -501,7 +551,9 @@ export function BookFlow({
               price={bookSpec(chapterCount).price}
               onUnlock={onUnlock}
               onRegenerate={onRegenerate}
-              onFiles={onFiles}
+              // Chosen for one page, they go on that page. Chosen for the
+              // album at large, the owner is asked what they are for.
+              onFiles={(files, target) => (target ? onFiles(files, target) : stageOrAdd(files))}
               processing={processing}
               onDownload={onDownload}
               onFinish={onFinish}
@@ -549,6 +601,15 @@ export function BookFlow({
           </>
         )}
       </div>
+      {staged && stagedCount > 0 ? (
+        <AddPhotosChoice
+          count={stagedCount}
+          petName={petName}
+          onAddToAlbum={() => settleStaged("album")}
+          onRebuild={() => settleStaged("rebuild")}
+          onCancel={() => settleStaged("cancel")}
+        />
+      ) : null}
     </section>
   );
 }

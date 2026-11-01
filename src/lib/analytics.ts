@@ -21,6 +21,9 @@ export type FunnelEvent =
   | "processing_complete"
   | "book_size_chosen"
   | "book_size_confirmed"
+  /** Photos added to a finished book: kept in the album, or the book made again with them. */
+  | "added_photos_choice"
+  | "book_rebuilt"
   | "story_generated"
   // The screen the book is made on: seen, and how long it took to be ready.
   | "book_build_viewed"

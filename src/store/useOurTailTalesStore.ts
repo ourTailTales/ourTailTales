@@ -374,6 +374,15 @@ type Actions = {
    * and only the chapters that changed are written again.
    */
   extendBook: (chapters: number) => void;
+  /**
+   * Starts the book again from the whole album, old photos and new.
+   *
+   * Every chapter is grouped and written afresh and every edit the owner made
+   * is dropped. Only what they told us at the start is kept — the name, the
+   * animal, the years, the note — along with the album itself and the length
+   * they settled on.
+   */
+  rebuildBook: () => void;
   dismissReveal: () => void;
   /** Shows a finished book as it was first revealed, opened from the library. */
   revisitBook: () => void;
@@ -967,6 +976,35 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
         // Not `editing`: from here the flow sees chapters with nothing in
         // them and writes exactly those, on the same screen as the first time.
         funnelState: "organizing",
+      };
+    }),
+
+  rebuildBook: () =>
+    set((state) => {
+      // A custom print-ready cover was made for the old book's spine, and the
+      // new one may not have the same number of pages.
+      clearCustomCoverFile();
+      const supported = maxSupportedChapters(selectablePhotos(state.photos).length);
+      return {
+        chapterCount: clamp(state.chapterCount, BASE_CHAPTERS, Math.max(BASE_CHAPTERS, Math.min(supported, MAX_CHAPTERS))),
+        // The length was agreed long ago; the flow goes straight to grouping.
+        sizeConfirmed: true,
+        chapters: [],
+        pages: [],
+        meta: rebuiltMeta(state.meta),
+        customCover: null,
+        originalBook: null,
+        coverPickedByOwner: false,
+        // A new book is revealed like the first one was.
+        revealPending: null,
+        revealShown: false,
+        revealPageId: null,
+        revealSpreadKey: null,
+        revealEditing: false,
+        editsNotice: null,
+        storyClock: EMPTY_STORY_CLOCK,
+        // From here the flow sees an album with no chapters and builds them.
+        funnelState: "album_ready",
       };
     }),
 
@@ -1678,6 +1716,25 @@ export function photoMapOf(photos: PhotoAsset[]): Map<string, PhotoAsset> {
 }
 
 /** True once the customer has work that closing the tab would destroy. */
+/**
+ * What survives `rebuildBook`: what the owner told us at the start, and the
+ * look at the pet, which is about the animal rather than the book. Everything
+ * else on the meta is a choice made about the old book — its cover, its look,
+ * its colours, every moved or restyled word — and goes with it.
+ */
+function rebuiltMeta(meta: BookMeta): BookMeta {
+  return {
+    petName: meta.petName,
+    birthYear: meta.birthYear,
+    deathYear: meta.deathYear,
+    coverPhotoId: null,
+    ...(meta.species !== undefined ? { species: meta.species } : {}),
+    ...(meta.stillHere !== undefined ? { stillHere: meta.stillHere } : {}),
+    ...(meta.notes !== undefined ? { notes: meta.notes } : {}),
+    ...(meta.petProfile !== undefined ? { petProfile: meta.petProfile } : {}),
+  };
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }

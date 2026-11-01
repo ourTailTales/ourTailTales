@@ -621,3 +621,60 @@ describe("a new opener", () => {
     expect(printed.every((page) => Boolean(page.caption))).toBe(true);
   });
 });
+
+describe("making the book again with photos added after it was made", () => {
+  it("keeps the album, the intake and the length, and drops the book and every edit", () => {
+    const photos = outings();
+    const written = proposeChapters(photos, 5).map((chapter) => ({
+      ...chapter,
+      aiStatus: "done" as const,
+      title: `Written ${chapter.index + 1}`,
+    }));
+    useOurTailTalesStore.setState({
+      photos,
+      chapters: written,
+      chapterCount: 6,
+      sizeConfirmed: false,
+      funnelState: "editing",
+      revealShown: true,
+      coverPickedByOwner: true,
+      originalBook: { meta: useOurTailTalesStore.getState().meta, chapters: written, pages: [] },
+      meta: {
+        petName: "Biscuit",
+        birthYear: "2012",
+        deathYear: "",
+        species: "dog",
+        stillHere: true,
+        notes: "Loved the beach.",
+        coverPhotoId: photos[3]!.id,
+        themeId: "seaside" as never,
+        paletteIndex: 2,
+        closingPhotoId: photos[4]!.id,
+        pageEdits: { cover: { elements: { "t:name": { dx: 0.1 } } } },
+      },
+    });
+
+    useOurTailTalesStore.getState().rebuildBook();
+    const state = useOurTailTalesStore.getState();
+
+    expect(state.photos).toBe(photos);
+    expect(state.chapters).toEqual([]);
+    expect(state.pages).toEqual([]);
+    expect(state.originalBook).toBeNull();
+    expect(state.coverPickedByOwner).toBe(false);
+    expect(state.revealShown).toBe(false);
+    // Straight on to grouping at the length already settled.
+    expect(state.sizeConfirmed).toBe(true);
+    expect(state.chapterCount).toBe(6);
+    expect(state.funnelState).toBe("album_ready");
+    expect(state.meta).toEqual({
+      petName: "Biscuit",
+      birthYear: "2012",
+      deathYear: "",
+      species: "dog",
+      stillHere: true,
+      notes: "Loved the beach.",
+      coverPhotoId: null,
+    });
+  });
+});
