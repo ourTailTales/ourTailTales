@@ -8,6 +8,8 @@ import { Orn } from "@/components/landing/Orn";
 import { PaperCard, PaperPage } from "@/components/landing/PaperPage";
 import { SavedBookSignIn } from "@/components/auth/SavedBookSignIn";
 import { BookViewAnalytics } from "@/components/create/BookViewAnalytics";
+import { ShareImages } from "@/components/share/ShareImages";
+import { shareCoverUrlForDraft } from "@/lib/share/cover-source";
 import { PdfFrame } from "./PdfFrame";
 import { UpgradeActions } from "./UpgradeActions";
 import { grantDigitalAccess, type GrantOutcome } from "@/lib/drafts/grant-digital";
@@ -86,7 +88,11 @@ export default async function BookPage({
     const knownEmail = await draftLeadEmail(id);
     // A bought PDF counts toward the hardcover for 30 days; the page says so
     // with the sum, where somebody reading their book decides on paper.
-    const pdfCredit = draft.purchased ? await pdfCreditForDraft(id) : null;
+    // A bought book also gets its share images, made from the cover photo
+    // saved with it, when it was saved to an account with one.
+    const [pdfCredit, shareCover] = draft.purchased
+      ? await Promise.all([pdfCreditForDraft(id), shareCoverUrlForDraft(id)])
+      : [null, null];
     return (
       <FreeBookPreview
         draft={draft}
@@ -95,6 +101,7 @@ export default async function BookPage({
         held={grant === "held"}
         knownEmail={knownEmail}
         pdfCredit={pdfCredit}
+        shareCover={shareCover}
       />
     );
   }
@@ -234,6 +241,10 @@ async function SavedBookProject({ id, elsewhere }: { id: string; elsewhere: bool
           <PdfFrame title={title} src={`${pdf.url}#view=FitH`} />
         </div>
       </section>
+
+      {!pdf.watermarked && coverUrl ? (
+        <ShareImages coverUrl={coverUrl} petName={book.pet_name} className="mt-8" />
+      ) : null}
     </PaperPage>
   );
 }
@@ -335,6 +346,7 @@ function FreeBookPreview({
   held,
   knownEmail,
   pdfCredit,
+  shareCover,
 }: {
   draft: DraftPreview;
   secret: string;
@@ -344,6 +356,8 @@ function FreeBookPreview({
   knownEmail: string | null;
   /** What the bought PDF still takes off the hardcover, if anything. */
   pdfCredit: PdfCredit | null;
+  /** The saved cover photo, for the share images, once bought. */
+  shareCover: string | null;
 }) {
   // Stripe redirects the moment it takes the money, which can beat the webhook
   // that actually grants access. Showing the upgrade CTA to someone who has
@@ -478,6 +492,10 @@ function FreeBookPreview({
           />
         </section>
       )}
+
+      {draft.purchased && shareCover ? (
+        <ShareImages coverUrl={shareCover} petName={draft.petName} className="mt-8" />
+      ) : null}
 
       {draft.purchased && pdfCredit ? (
         <HardcoverCredit

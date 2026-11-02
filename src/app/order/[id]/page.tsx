@@ -9,6 +9,8 @@ import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
 import { includedPdfUrl, pdfCopyExpected } from "@/lib/order/included-pdf";
 import { readPaymentState, type PaymentState } from "@/lib/order/payment-intent";
 import { orderTokenValid } from "@/lib/order/token";
+import { ShareImages } from "@/components/share/ShareImages";
+import { shareCoverUrlForOrder } from "@/lib/share/cover-source";
 import {
   LAUNCH_SALE,
   LAUNCH_SALE_PERCENT,
@@ -86,6 +88,9 @@ export default async function OrderPage({
   const payment: PaymentState =
     order?.status === "pending_payment" ? await readPaymentState(order.id) : "none";
   const pdfUrl = order ? await includedPdfUrl(order.id, order.status) : null;
+  // The share images come with the PDF: a paid order whose book was saved
+  // with a cover photo.
+  const shareCover = order && pdfUrl ? await shareCoverUrlForOrder(order.id) : null;
   // Stripe's return from a card check (3D Secure) says how it went. A failed
   // one used to land here as a plain "hasn't been paid yet", with no word
   // about why.
@@ -122,6 +127,7 @@ export default async function OrderPage({
           token={token ?? ""}
           payment={payment}
           pdfUrl={pdfUrl}
+          shareCover={shareCover}
           cardCheckFailed={cardCheckFailed}
         />
       )}
@@ -140,6 +146,7 @@ function OrderDetail({
   token,
   payment,
   pdfUrl,
+  shareCover,
   cardCheckFailed,
 }: {
   order: OrderView;
@@ -147,6 +154,8 @@ function OrderDetail({
   payment: PaymentState;
   /** A short-lived link to the clean PDF that comes with the hardcover. */
   pdfUrl: string | null;
+  /** The book's saved cover photo, for the share images. */
+  shareCover: string | null;
   /** Stripe sent the customer back from a card check that did not pass. */
   cardCheckFailed: boolean;
 }) {
@@ -352,6 +361,10 @@ function OrderDetail({
           </a>
         </section>
       )}
+
+      {pdfUrl && shareCover ? (
+        <ShareImages coverUrl={shareCover} petName={order.petName ?? ""} className="mt-8" />
+      ) : null}
 
       {!pdfUrl && order.hasDraft && pdfCopyExpected(order.status) && (
         <p className="mt-8 text-sm leading-6 text-ink-faint">
