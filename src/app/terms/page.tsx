@@ -6,8 +6,9 @@ import { brand } from "@/lib/brand";
 import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
 
 export const metadata: Metadata = {
-  title: `Terms of Service | ${brand.name}`,
+  title: "Terms of Service",
   description: `Terms for using ${brand.name} to create and order hardcover pet books.`,
+  alternates: { canonical: "/terms" },
 };
 
 const UPDATED = "October 3, 2026";

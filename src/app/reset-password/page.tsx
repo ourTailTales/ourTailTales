@@ -6,7 +6,7 @@ import { ResetPasswordForm } from "@/app/reset-password/ResetPasswordForm";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
 export const metadata: Metadata = {
-  title: "Reset your password | ourTailTales",
+  title: "Reset your password",
   robots: { index: false, follow: false },
 };
 

@@ -41,7 +41,7 @@ const SAVED_BOOK_URL_TTL_SECONDS = 60 * 60;
 
 
 export const metadata: Metadata = {
-  title: "Your book | ourTailTales",
+  title: "Your book",
   robots: { index: false, follow: false },
 };
 

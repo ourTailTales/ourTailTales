@@ -7,6 +7,7 @@ import {
   Playfair_Display,
 } from "next/font/google";
 import { brand } from "@/lib/brand";
+import { TEASER_PAGE_COUNT } from "@/lib/book/teaser";
 import { SkipLink } from "@/components/SkipLink";
 import { bookFontVariables } from "@/components/book-viewer/bookFonts";
 import "./globals.css";
@@ -56,20 +57,36 @@ const caveat = Caveat({
   weight: ["500", "600", "700"],
 });
 
+/** The home page's title and description, also used when a page is shared. */
+const DEFAULT_TITLE = "Pet Memory Book From Your Photos, Hardcover | ourTailTales";
+const DEFAULT_DESCRIPTION =
+  `Drop in your dog or cat's photos. We sort them into chapters, write their story and print a hardcover. See a free ${TEASER_PAGE_COUNT}-page preview first.`;
+
+/**
+ * Every page's title is "<its own title> | ourTailTales" unless it says
+ * otherwise; the home page takes the default. The share image comes from
+ * `opengraph-image.tsx` and `twitter-image.tsx` beside this file.
+ */
 export const metadata: Metadata = {
-  title: `${brand.name} | ${brand.line}`,
-  description:
-    "Drop in your pet's photo album. ourTailTales organizes the years, builds the chapters, and creates a hardcover book you can keep forever.",
+  title: {
+    default: DEFAULT_TITLE,
+    template: `%s | ${brand.name}`,
+  },
+  description: DEFAULT_DESCRIPTION,
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL ?? `https://${brand.domain}`,
   ),
   openGraph: {
-    title: `${brand.name} | ${brand.line}`,
-    description:
-      "Turn their camera roll into the story of their life. A hardcover keepsake from the moments you shared.",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
     siteName: brand.name,
     type: "website",
-    images: [{ url: brand.logo.src, width: 512, height: 512, alt: brand.name }],
+    locale: "en_US",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
   },
 };
 

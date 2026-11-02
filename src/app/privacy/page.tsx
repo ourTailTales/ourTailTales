@@ -6,8 +6,9 @@ import { DRAFT_TTL_DAYS } from "@/lib/drafts/expiry";
 import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
 
 export const metadata: Metadata = {
-  title: `Privacy Policy | ${brand.name}`,
+  title: "Privacy Policy",
   description: `How ${brand.name} handles photos, emails, payments, and analytics.`,
+  alternates: { canonical: "/privacy" },
 };
 
 const UPDATED = "October 31, 2026";

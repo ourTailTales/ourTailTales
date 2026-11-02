@@ -9,7 +9,7 @@ import { ShippingStep } from "@/components/checkout/ShippingStep";
 import { checkoutAccess, stepHref } from "@/lib/order/checkout-access";
 
 export const metadata: Metadata = {
-  title: "Delivery | ourTailTales",
+  title: "Delivery",
   robots: { index: false, follow: false },
 };
 

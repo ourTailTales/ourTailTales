@@ -13,7 +13,7 @@ import { CoverImage } from "./CoverImage";
 import { LibraryHeading, ShelfGrid, ShelfSkeleton } from "./shelf";
 
 export const metadata: Metadata = {
-  title: "Your books | ourTailTales",
+  title: "Your books",
   robots: { index: false, follow: false },
 };
 

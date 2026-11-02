@@ -10,7 +10,7 @@ import {
 import { readPaymentClientSecret } from "@/lib/order/payment-intent";
 
 export const metadata: Metadata = {
-  title: "Checkout | ourTailTales",
+  title: "Checkout",
   robots: { index: false, follow: false },
 };
 
