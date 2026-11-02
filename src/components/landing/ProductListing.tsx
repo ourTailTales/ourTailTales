@@ -5,16 +5,20 @@ import { CtaButton } from "@/components/landing/CtaButton";
 import { Orn } from "@/components/landing/Orn";
 import { DIGITAL_PRICE, HARDCOVER_FROM, formatPrice, hardcoverFromNow } from "@/components/landing/prices";
 import {
+  DELIVERY_LINE,
+  OFFER_NAME,
+  OFFER_PROMISE,
+  REPRINT_WINDOW_DAYS,
+  VALUE_STACK,
+} from "@/lib/offer";
+import {
   BASE_CHAPTERS,
   CHAPTER_TIERS,
-  EXTRA_COPY_DISCOUNT,
   LAUNCH_SALE,
   LAUNCH_SALE_PERCENT,
   PDF_CREDIT_DAYS,
   formatUsd,
 } from "@/lib/pricing";
-
-const EXTRA_COPY_PERCENT = Math.round(EXTRA_COPY_DISCOUNT * 100);
 
 /**
  * "$4.99 each, $3.99 after chapter 12": every paid band's real rate, so the
@@ -36,7 +40,9 @@ const extraChapterRates = CHAPTER_TIERS.filter((tier) => tier.ratePerChapter > 0
  * answers before anything else: "what will this cost me?" and "what if it
  * goes wrong?" So this is three cards (free to make, the hardcover, the PDF)
  * and four short promises, then the same button as the top of the page.
- * Every number comes from `src/lib/pricing.ts` (see `prices.ts`).
+ * Every number comes from `src/lib/pricing.ts` (see `prices.ts`), and the
+ * hardcover's promise, what comes with it and when it arrives come from
+ * `src/lib/offer.ts`.
  */
 export function ProductListing() {
   const hardcoverNow = hardcoverFromNow();
@@ -77,14 +83,10 @@ export function ProductListing() {
             wasPrice={onSale ? formatPrice(HARDCOVER_FROM) : undefined}
             pricePrefix="from"
             badge={onSale ? `${LAUNCH_SALE.name}: ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}` : undefined}
-            note="the digital PDF is included"
-            points={[
-              "8.5 × 8.5 in hardcover, matte cover",
-              `${BASE_CHAPTERS} chapters included. Longer story? Extra chapters ${extraChapterRates}`,
-              "The digital PDF, included free",
-              `Extra copies for family, ${EXTRA_COPY_PERCENT}% off`,
-              "Shipping added at checkout",
-            ]}
+            delivery={DELIVERY_LINE}
+            promise={{ name: OFFER_NAME, line: OFFER_PROMISE }}
+            points={VALUE_STACK}
+            footnote={`${BASE_CHAPTERS} chapters included. Longer story? Extra chapters ${extraChapterRates}. Shipping is added at checkout.`}
           />
           <PriceCard
             icon={<FileHeart aria-hidden className="size-6" />}
@@ -108,7 +110,7 @@ export function ProductListing() {
             Every page is yours to read and change before you pay.
           </Promise>
           <Promise icon={<RefreshCcw aria-hidden className="size-5" />} title="Free reprint">
-            If it arrives damaged or misprinted, we reprint it free within 30 days.
+            If it arrives damaged or misprinted, we reprint it free within {REPRINT_WINDOW_DAYS} days.
           </Promise>
           <Promise icon={<Truck aria-hidden className="size-5" />} title="Ships in the US">
             Printed to order and sent to your door, anywhere in the United States.
@@ -132,7 +134,10 @@ function PriceCard({
   pricePrefix,
   badge,
   note,
+  delivery,
+  promise,
   points,
+  footnote,
   featured = false,
 }: {
   icon: ReactNode;
@@ -144,8 +149,14 @@ function PriceCard({
   pricePrefix?: string;
   /** A short line above the price, for a sale. */
   badge?: string;
-  note: string;
-  points: string[];
+  note?: string;
+  /** When it arrives, shown beside the price. */
+  delivery?: string;
+  /** The offer's promise, shown straight under the price. */
+  promise?: { name: string; line: string };
+  points: readonly string[];
+  /** A small line under the points, for the fine print. */
+  footnote?: string;
   featured?: boolean;
 }) {
   return (
@@ -179,7 +190,22 @@ function PriceCard({
         ) : null}
         <span className="font-display text-4xl font-bold tracking-tight">{price}</span>
       </p>
-      <p className="ott-hand mt-1 text-xl text-rose">{note}</p>
+      {delivery ? (
+        <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-ink-soft">
+          <Truck aria-hidden className="size-4 shrink-0 text-sage-deep" />
+          {delivery}
+        </p>
+      ) : null}
+      {promise ? (
+        <div className="mt-3 rounded-2xl border border-blush bg-blush-wash/70 px-4 py-3">
+          <p className="flex items-center gap-1.5 font-display text-lg font-bold text-rose-deep">
+            <BookOpenCheck aria-hidden className="size-5 shrink-0" />
+            {promise.name}
+          </p>
+          <p className="mt-1 text-[0.95rem] leading-6 text-ink">{promise.line}</p>
+        </div>
+      ) : null}
+      {note ? <p className="ott-hand mt-1 text-xl text-rose">{note}</p> : null}
       <ul className="mt-5 grid gap-2.5 border-t border-dashed border-line pt-5">
         {points.map((point) => (
           <li key={point} className="flex gap-2.5 text-[0.95rem] leading-6 text-ink-soft">
@@ -188,6 +214,7 @@ function PriceCard({
           </li>
         ))}
       </ul>
+      {footnote ? <p className="mt-4 text-sm leading-6 text-ink-faint">{footnote}</p> : null}
     </li>
   );
 }
