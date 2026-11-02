@@ -1,5 +1,6 @@
 import { brand } from "@/lib/brand";
 import { SITE_URL } from "@/lib/env";
+import { REPRINT_WINDOW_DAYS } from "@/lib/offer";
 
 /**
  * Transactional email templates.
@@ -134,6 +135,36 @@ export function shippingNotificationEmailHtml(args: {
   });
 }
 
+/**
+ * The one ask for a review, about five days after the book should have
+ * arrived (`lib/review/request.ts`). Three things, all by reply, nothing
+ * offered in return, and no hurry.
+ */
+export function reviewRequestEmailHtml(args: { petName: string }): string {
+  const name = args.petName.trim();
+  const book = name ? `${possessive(name)} book` : "your book";
+  const heading = name ? `How is ${possessive(name)} book?` : "How is your book?";
+
+  return layout({
+    preheader: "We would love to hear what you think.",
+    heading,
+    body: `
+      ${paragraph(`By now ${book} should be home with you. We hope it was worth the wait.`)}
+      ${paragraph("We would love to hear what you think. Just reply to this email with:")}
+      ${list([
+        "A rating out of 5",
+        "A few sentences in your own words",
+        "A photo of you holding the book, if you like",
+      ])}
+      ${paragraph("Your reply comes straight to us. We only share your words or your photo if you tell us we may.")}
+      ${paragraph(
+        `If anything is wrong with the book, tell us. If it arrived damaged or misprinted, we reprint it free within ${REPRINT_WINDOW_DAYS} days of delivery.`,
+        colors.inkSoft,
+      )}
+    `,
+  });
+}
+
 /* --------------------------------- pieces --------------------------------- */
 
 function layout(args: {
@@ -185,6 +216,16 @@ function layout(args: {
 
 function paragraph(text: string, color: string = colors.ink): string {
   return `<p style="margin:0 0 16px 0;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:${color};">${escapeHtml(text)}</p>`;
+}
+
+function list(items: readonly string[]): string {
+  const rows = items
+    .map(
+      (item) =>
+        `<li style="margin:0 0 6px 0;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:${colors.ink};">${escapeHtml(item)}</li>`,
+    )
+    .join("");
+  return `<ul style="margin:0 0 16px 0;padding:0 0 0 22px;">${rows}</ul>`;
 }
 
 function button(label: string, href: string): string {
