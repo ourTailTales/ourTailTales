@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { CtaButton } from "@/components/landing/CtaButton";
 import { Orn } from "@/components/landing/Orn";
 import { SiteHeader } from "@/components/SiteHeader";
+import { OFFER_HERO_LINE } from "@/lib/offer";
 import { LAUNCH_SALE, LAUNCH_SALE_PERCENT, launchSaleActive } from "@/lib/pricing";
 
 /**
@@ -20,13 +21,14 @@ import { LAUNCH_SALE, LAUNCH_SALE_PERCENT, launchSaleActive } from "@/lib/pricin
  * close enough that the top of it already shows above the fold.
  */
 export function LandingHero() {
-  // The free book is the offer, so it is said first; the sale, while it runs,
-  // is the reason to print it now.
+  // The free book is the offer, and the line above the button says so
+  // (`OFFER_HERO_LINE`), so these only add what it leaves out; the sale,
+  // while it runs, is the reason to print it now.
   const promises = [
-    "Free to make and read",
-    launchSaleActive()
-      ? `Hardcovers ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}`
-      : "No card needed",
+    "No card needed",
+    ...(launchSaleActive()
+      ? [`Hardcovers ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}`]
+      : []),
     "Ready in minutes",
   ];
   return (
@@ -81,6 +83,10 @@ export function LandingHero() {
               Drop in your dog&rsquo;s or cat&rsquo;s photos. We sort them into
               chapters by the times and places of their life, write their
               story, and print it as a hardcover keepsake.
+            </p>
+
+            <p className="animate-fade-up-delay-2 mt-4 max-w-xl text-pretty font-display text-xl font-bold leading-8 text-rose-deep sm:text-2xl">
+              {OFFER_HERO_LINE}
             </p>
 
             <div className="animate-fade-up-delay-3 mt-8 flex flex-col items-stretch gap-4 sm:items-start">

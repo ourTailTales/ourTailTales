@@ -11,15 +11,10 @@ import { Orn } from "@/components/landing/Orn";
  * second step ("we sort them by place") is the part nobody else does and it
  * only lands when you can see the map it makes.
  */
-export function HowItWorks({
-  videoMemoriesEnabled = false,
-}: {
-  /** The server-side flag, read by the server component that renders this. */
-  videoMemoriesEnabled?: boolean;
-}) {
+export function HowItWorks() {
   const steps: { title: string; body: string; art: ReactNode; badge: string }[] = [
     {
-      title: videoMemoriesEnabled ? "Drop in their photos & videos" : "Drop in their photos",
+      title: "Drop in their photos",
       body: "Straight from your phone or computer. Any album, any order, blurry favourites welcome.",
       art: <PhotoPile />,
       badge: "var(--color-blush)",

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   digitalPurchaseEmailHtml,
   orderConfirmationEmailHtml,
+  reviewRequestEmailHtml,
   shippingNotificationEmailHtml,
   teaserEmailHtml,
 } from "@/lib/email/templates";
@@ -169,5 +170,36 @@ describe("shippingNotificationEmailHtml", () => {
     });
     expect(html).toContain("/order/order-1");
     expect(html).toContain("See your order");
+  });
+});
+
+describe("reviewRequestEmailHtml", () => {
+  const html = reviewRequestEmailHtml({ petName: "Biscuit" });
+  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+  it("asks for a rating out of 5, a few sentences and a photo holding the book", () => {
+    expect(text).toContain("How is Biscuit\u2019s book?");
+    expect(text).toContain("A rating out of 5");
+    expect(text).toContain("A few sentences in your own words");
+    expect(text).toContain("A photo of you holding the book");
+    expect(text).toContain("reply to this email");
+  });
+
+  it("offers nothing in return and keeps the reprint promise", () => {
+    expect(text).not.toMatch(/discount|coupon|code|gift|reward|free copy|% off/i);
+    expect(text).toContain("we reprint it free within 30 days of delivery");
+  });
+
+  it("keeps to the copy rules", () => {
+    expect(text).not.toMatch(/[\u2013\u2014]|\s-\s/);
+    expect(text).not.toMatch(/hurry|today only|last chance|video|QR/i);
+    // The domain and the Instagram handle are lowercase by nature.
+    const prose = text.replace(/officialourtailtales|[\w.]*ourtailtales\.com/gi, "");
+    for (const name of prose.match(/our\s?tail\s?tales/gi) ?? []) expect(name).toBe("ourTailTales");
+  });
+
+  it("reads properly without a pet name, and escapes one that has markup", () => {
+    expect(reviewRequestEmailHtml({ petName: " " })).toContain("How is your book?");
+    expect(reviewRequestEmailHtml({ petName: "<b>Rex</b>" })).not.toContain("<b>Rex</b>");
   });
 });

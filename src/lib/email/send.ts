@@ -1,6 +1,7 @@
 import {
   digitalPurchaseEmailHtml,
   orderConfirmationEmailHtml,
+  reviewRequestEmailHtml,
   shippingNotificationEmailHtml,
   teaserEmailHtml,
 } from "@/lib/email/templates";
@@ -125,6 +126,22 @@ export async function sendShippingNotificationEmail(args: {
       orderUrl: orderPageUrl(args.orderId),
       trackingUrl: args.trackingUrl,
     }),
+  });
+}
+
+/**
+ * The one review ask, about five days after the book should have arrived.
+ * Replies go to `REPLY_TO`, like every mail here.
+ */
+export async function sendReviewRequestEmail(args: {
+  to: string;
+  petName: string;
+}): Promise<SendResult> {
+  const name = args.petName.trim();
+  return send({
+    to: args.to,
+    subject: name ? `How is ${name}${/s$/i.test(name) ? "’" : "’s"} book?` : "How is your book?",
+    html: reviewRequestEmailHtml({ petName: args.petName }),
   });
 }
 

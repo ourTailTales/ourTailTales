@@ -4,7 +4,6 @@ import { LandingPage } from "@/components/LandingPage";
 import { buildFaqs } from "@/components/landing/Faq";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { faqPageLd, organizationLd, productLd } from "@/lib/seo/jsonLd";
-import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
 
 /**
  * The landing page used to open on a dark photo, so it set a dark status bar
@@ -42,7 +41,7 @@ export default function Home() {
             description:
               "A hardcover book of your pet's life, made from your photos. We sort them into chapters by the times and places of their life and write their story. 8.5 x 8.5 inches, the digital PDF included.",
           }),
-          faqPageLd(buildFaqs(videoMemoriesEnabled())),
+          faqPageLd(buildFaqs()),
         ]}
       />
       <LandingPage />

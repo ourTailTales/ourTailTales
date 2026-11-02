@@ -177,6 +177,25 @@ export async function rasterizeForPlacement(
   }
 }
 
+/**
+ * The long edge of the cover photo saved with a book. Big enough for the
+ * share images (a 1080px square, a phone wallpaper) to be made from it
+ * sharply, small enough for the library shelf. The browsing thumbnail
+ * (`BROWSE_THUMB_EDGE`) was what used to be saved, and is too small for that.
+ */
+export const SAVED_COVER_EDGE = 1200;
+
+/** The cover photo saved with a book, from the original file. */
+export async function renderSavedCover(file: Blob): Promise<Blob> {
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    return await renderThumbnail(bitmap, SAVED_COVER_EDGE, 0.82);
+  } finally {
+    bitmap?.close();
+  }
+}
+
 /** Generates a larger thumbnail on demand, then leaves it to the caller. */
 export async function renderAiThumbnail(file: File): Promise<Blob> {
   let bitmap: ImageBitmap | null = null;

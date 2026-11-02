@@ -8,7 +8,6 @@ import { LandingHero } from "@/components/landing/LandingHero";
 import { ProductListing } from "@/components/landing/ProductListing";
 import { ReelSection } from "@/components/landing/ReelSection";
 import { ThemeShowcase } from "@/components/landing/ThemeShowcase";
-import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
 
 /**
  * The landing page, in the order a visitor's questions come up:
@@ -42,7 +41,7 @@ export function LandingPage() {
       <LandingHero />
       <ReelSection />
       <BookPeek />
-      <HowItWorks videoMemoriesEnabled={videoMemoriesEnabled()} />
+      <HowItWorks />
       <ThemeShowcase />
       <ProductListing />
       <Faq />
