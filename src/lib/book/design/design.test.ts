@@ -19,7 +19,7 @@ import {
 } from "@/lib/book/design";
 import { COVER_LAYOUTS } from "@/lib/book/coverLayouts";
 import { coverContext, designBackCover, designFrontCover } from "@/lib/book/design/cover";
-import { pagePlaceName } from "@/lib/book/design/common";
+import { IMPRINT_SHARE_LINE, pagePlaceName } from "@/lib/book/design/common";
 import { FACES } from "@/lib/book/design/faces";
 import {
   arcPolygon,
@@ -227,6 +227,22 @@ describe("every theme", () => {
         expect(words("chapter-opener")).toMatch(/Summer 2019/i);
         expect(words("closing")).toMatch(/Always part of the story/i);
         expect(words("imprint")).toMatch(/Biscuit's own photographs/);
+      });
+
+      it("says where to share the book on the imprint, on one line inside the page", () => {
+        const { pages, contextFor } = book(theme);
+        const imprint = pages.find((entry) => entry.kind === "imprint")!;
+        // The imprint is the book's last page, so the line adds no page.
+        expect(pages.at(-1)).toBe(imprint);
+        const design = designPage(imprint, contextFor(imprint));
+        const block = design.texts.find((text) =>
+          text.paragraphs.some((paragraph) => paragraph.text === IMPRINT_SHARE_LINE),
+        );
+        expect(block, "the share line").toBeDefined();
+        expect(IMPRINT_SHARE_LINE).toBe("Made with ourTailTales. Show us yours: @officialourtailtales");
+        const { lines } = layoutTextBlock(block!);
+        expect(lines).toHaveLength(1);
+        expect(block!.y + block!.h).toBeLessThan(1 - SAFE);
       });
 
       it("never sets a face smaller than it reads at", () => {

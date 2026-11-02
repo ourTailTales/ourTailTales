@@ -11,6 +11,7 @@ import { FACES } from "@/lib/book/design/faces";
 import { faceFor, layoutTextBlock, measure, wrap } from "@/lib/book/design/text";
 import { isPhotoLayout, layoutNoteCount } from "@/lib/book/layouts";
 import { CLOSING_LINE, possessivePetName } from "@/lib/book/pagination";
+import { brand } from "@/lib/brand";
 import type { BookMeta, BookPage, Chapter, DesignId, PlaceLabel } from "@/types/book";
 
 /**
@@ -308,7 +309,18 @@ export function captionWords(args: {
   };
 }
 
-/** The imprint's three quiet lines, centred near the foot of the page. */
+/**
+ * The small line under the imprint that says where the book came from and
+ * where to show it off. On a page every book already has, so it adds no page
+ * and changes no price.
+ */
+export const IMPRINT_SHARE_LINE = `Made with ${brand.name}. Show us yours: @${brand.instagram.handle}`;
+
+/**
+ * The imprint's quiet lines, centred near the foot of the page: the name, where
+ * the photographs came from, how it was printed, and, a little apart, where to
+ * share it.
+ */
 export function imprintTexts(
   context: DesignContext,
   options: { font?: FontRole; size?: number; color?: string; top?: number } = {},
@@ -335,6 +347,10 @@ export function imprintTexts(
     lineAt({
       baseline: top + fromPt(31.5 + size * 1.55),
       paragraph: { text: "Printed and bound on demand.", font, size, color, align: "center" },
+    }),
+    lineAt({
+      baseline: top + fromPt(31.5 + size * 1.55 * 2 + size * 1.2),
+      paragraph: { text: IMPRINT_SHARE_LINE, font, size, color, align: "center" },
     }),
   ];
 }

@@ -1,4 +1,4 @@
-import { chapterPlace, closingLineOf, pageNotes, whenAndWhere } from "@/lib/book/design/common";
+import { IMPRINT_SHARE_LINE, chapterPlace, closingLineOf, pageNotes, whenAndWhere } from "@/lib/book/design/common";
 import { SCRAPBOOK_THEMES, isScrapbookTheme } from "@/lib/book/design/designs/registry";
 import { FACES, FACE_IDS, type FaceId } from "@/lib/book/design/faces";
 import {
@@ -285,6 +285,7 @@ function candidatesFor(args: EditArgs): Candidate[] {
   }
   add("brand", "Imprint", brand.name);
   add("brand", "Imprint", brand.domain);
+  add("brand", "Imprint", IMPRINT_SHARE_LINE);
   return out;
 }
 
