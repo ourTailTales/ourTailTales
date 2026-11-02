@@ -21,11 +21,7 @@ import {
   PHOTOS_PER_CHAPTER_TARGET,
   formatUsd,
 } from "@/lib/pricing";
-import {
-  VIDEO_MEMORIES_PER_PACK,
-  VIDEO_MEMORY_PACK_PRICE_CENTS,
-} from "@/lib/video-memory/config";
-import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
+import { FAQ_WHAT_IF_I_DONT_LOVE_IT, FAQ_WHEN_WILL_IT_ARRIVE, REPRINT_WINDOW_DAYS } from "@/lib/offer";
 
 const EXTRA_COPY_PERCENT = Math.round(EXTRA_COPY_DISCOUNT * 100);
 
@@ -44,11 +40,13 @@ const saleNote = () =>
     : "";
 
 /**
- * The questions the page shows. Video Memory copy only appears while
- * `VIDEO_MEMORIES_ENABLED` is on. Exported so the home page's FAQPage
+ * The questions the page shows. Exported so the home page's FAQPage
  * structured data lists exactly the questions that render.
+ *
+ * Nothing here mentions videos or QR codes: only photos go in the book, and
+ * the page never suggests otherwise, whatever `VIDEO_MEMORIES_ENABLED` says.
  */
-export const buildFaqs = (videoMemories: boolean) => [
+export const buildFaqs = () => [
   {
     question: "Where do my photos go?",
     answer:
@@ -62,35 +60,30 @@ export const buildFaqs = (videoMemories: boolean) => [
   {
     question: "How many photos do I need?",
     answer:
-      `At least ${MIN_PHOTOS_FOR_BOOK} usable ${videoMemories ? "photos or videos" : "photos"} for the hardcover. Each chapter uses ${PHOTOS_PER_CHAPTER_TARGET.min} to ${PHOTOS_PER_CHAPTER_TARGET.max} photos, so a larger album can fill more chapters without repeating images.`,
+      `At least ${MIN_PHOTOS_FOR_BOOK} usable photos for the hardcover. Each chapter uses ${PHOTOS_PER_CHAPTER_TARGET.min} to ${PHOTOS_PER_CHAPTER_TARGET.max} photos, so a larger album can fill more chapters without repeating images.`,
   },
   {
     question: "What does the book cost?",
     answer:
-      `${formatUsd(BASE_PRICE)} covers the hardcover and its first ${BASE_CHAPTERS} chapters. Extra chapters are ${extraChapterRates}.${saleNote()} Every chapter runs ${MIN_STORY_PAGES_PER_CHAPTER} to ${MAX_STORY_PAGES_PER_CHAPTER} pages. Shipping is added at checkout, and we ship within the United States. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off, and the digital PDF comes free with the hardcover. The digital PDF on its own is ${formatPrice(DIGITAL_PRICE)}, and if you order the hardcover of the same book within ${PDF_CREDIT_DAYS} days, what you paid for the PDF comes off.${
-        videoMemories
-          ? ` Optional Video Memories come in packs of ${VIDEO_MEMORIES_PER_PACK} QR-linked videos for ${formatUsd(VIDEO_MEMORY_PACK_PRICE_CENTS / 100)}.`
-          : ""
-      }`,
+      `${formatUsd(BASE_PRICE)} covers the hardcover and its first ${BASE_CHAPTERS} chapters. Extra chapters are ${extraChapterRates}.${saleNote()} Every chapter runs ${MIN_STORY_PAGES_PER_CHAPTER} to ${MAX_STORY_PAGES_PER_CHAPTER} pages. Shipping is added at checkout, and we ship within the United States. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off, and the digital PDF comes free with the hardcover. The digital PDF on its own is ${formatPrice(DIGITAL_PRICE)}, and if you order the hardcover of the same book within ${PDF_CREDIT_DAYS} days, what you paid for the PDF comes off.`,
   },
   {
     question: "Can I edit the story?",
     answer:
       "Yes. After we draft the chapters from your album, you can change titles, opening words, photo order, and the cover photo before you order.",
   },
-  ...(videoMemories
-    ? [
-        {
-          question: "What is a Video Memory?",
-          answer:
-            "A short video you place in the book. In print it appears as a page with a QR code so you can watch that moment again from your phone.",
-        },
-      ]
-    : []),
+  {
+    question: "When will it arrive?",
+    answer: FAQ_WHEN_WILL_IT_ARRIVE,
+  },
+  {
+    question: "What if I don't love it?",
+    answer: FAQ_WHAT_IF_I_DONT_LOVE_IT,
+  },
   {
     question: "What if my book arrives damaged or misprinted?",
     answer:
-      "Email us within 30 days of delivery with a photo. We reprint it and send a new copy at no cost. You can read the whole book before you order, so the reprint covers printing and shipping damage, not changes to the story.",
+      `Email us within ${REPRINT_WINDOW_DAYS} days of delivery with a photo. We reprint it and send a new copy at no cost. You can read the whole book before you order, so the reprint covers printing and shipping damage, not changes to the story.`,
   },
   {
     question: "Can I get a free version before I pay anything?",
@@ -105,7 +98,7 @@ export const buildFaqs = (videoMemories: boolean) => [
  * scripting off.
  */
 export function Faq() {
-  const faqs = buildFaqs(videoMemoriesEnabled());
+  const faqs = buildFaqs();
   return (
     <section aria-labelledby="faq-heading" className="relative w-full overflow-x-clip bg-lilac-wash/50">
       <div aria-hidden className="ott-scallop-edge text-[rgb(241_235_248/0.5)]" />
