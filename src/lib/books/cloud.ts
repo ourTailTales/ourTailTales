@@ -1,5 +1,6 @@
 import * as assetStore from "@/lib/photo/assetStore";
 import { createBookProjectSnapshot } from "@/lib/books/snapshot";
+import { renderSavedCover } from "@/lib/photo/pipeline";
 import { getLocalDraftId } from "@/lib/drafts/local";
 import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 import { draftHeaders, type StoredDraft } from "@/lib/video-memory/client";
@@ -58,7 +59,7 @@ export async function saveBookProject(
 
   const coverId =
     state.meta.coverPhotoId ?? state.chapters[0]?.heroPhotoId ?? null;
-  const coverBlob = coverId ? assetStore.getThumbBlob(coverId) : undefined;
+  const coverBlob = coverId ? await savedCoverBlob(coverId) : undefined;
   let coverPath: string | null = null;
   if (coverBlob) {
     const extension = coverBlob.type === "image/webp" ? "webp" : "jpg";
@@ -90,4 +91,21 @@ export async function saveBookProject(
   if (projectError) throw projectError;
 
   return bookId;
+}
+
+/**
+ * The cover photo to save with the book: a larger copy made from the
+ * original file, so the share images a buyer gets are sharp, or the
+ * browsing thumbnail when the original is not in this browser.
+ */
+async function savedCoverBlob(photoId: string): Promise<Blob | undefined> {
+  const file = assetStore.getFile(photoId);
+  if (file) {
+    try {
+      return await renderSavedCover(file);
+    } catch (error) {
+      console.warn("[ourTailTales] Larger cover could not be made; saving the thumbnail", error);
+    }
+  }
+  return assetStore.getThumbBlob(photoId);
 }
