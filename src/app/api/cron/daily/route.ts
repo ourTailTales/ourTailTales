@@ -5,6 +5,7 @@ import { fulfillOrders } from "@/lib/cron/fulfill-orders";
 import { processVideos } from "@/lib/cron/process-videos";
 import { reapAbandonedUploads } from "@/lib/cron/reap-uploads";
 import { reconcileLulu } from "@/lib/cron/reconcile-lulu";
+import { sendReviewRequests } from "@/lib/cron/review-requests";
 import { isConfigured, routeError } from "@/lib/env";
 import { videoMemoriesEnabled } from "@/lib/video-memory/flag";
 
@@ -73,6 +74,9 @@ const JOBS: {
   { name: "expire-drafts", run: expireDrafts },
   { name: "cleanup-assets", run: (deadline) => cleanupAssets(deadline) },
   { name: "reap-uploads", run: reapAbandonedUploads },
+  // One review ask per order, about five days after the book should have
+  // arrived. Skips itself, with a log line, until its column exists.
+  { name: "review-requests", run: (deadline) => sendReviewRequests(deadline) },
   {
     name: "process-videos",
     run: processVideos,
