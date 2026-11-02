@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { BookHeart, ChevronRight, Plus } from "lucide-react";
+import { ArrowRight, BookHeart, ChevronRight, Plus } from "lucide-react";
 
 import { SiteHeader } from "@/components/SiteHeader";
 import { CtaButton } from "@/components/landing/CtaButton";
@@ -19,7 +19,13 @@ import {
   LAUNCH_SALE_PERCENT,
   launchSaleActive,
 } from "@/lib/pricing";
-import { LANDING_PAGES, type LandingFaq, type LandingPage } from "@/lib/seo/landingPages";
+import {
+  LANDING_PAGES,
+  designStartPath,
+  startPath,
+  type LandingFaq,
+  type LandingPage,
+} from "@/lib/seo/landingPages";
 
 /**
  * The one template behind every page in `src/lib/seo/landingPages.ts`: the
@@ -52,6 +58,8 @@ export function pageFaqs(page: LandingPage): LandingFaq[] {
 export function SearchLandingPage({ page }: { page: LandingPage }) {
   const faqs = pageFaqs(page);
   const [lead, ...rest] = page.intro;
+  // Every "Make their book" button starts the book in the design this page leads with.
+  const start = startPath(page);
   return (
     // `main-content` is where the skip link points.
     <main id="main-content" className="relative w-full flex-1 overflow-x-clip">
@@ -81,7 +89,7 @@ export function SearchLandingPage({ page }: { page: LandingPage }) {
               </h1>
               <p className="mt-6 max-w-xl text-pretty text-lg leading-8 text-ink-soft sm:text-xl sm:leading-9">{lead}</p>
               <div className="mt-8 flex flex-col items-stretch gap-3 sm:items-start">
-                <CtaButton className="w-full sm:w-auto" />
+                <CtaButton className="w-full sm:w-auto" href={start} />
                 <PriceLine />
               </div>
             </div>
@@ -101,11 +109,11 @@ export function SearchLandingPage({ page }: { page: LandingPage }) {
       ) : null}
 
       <Designs page={page} />
-      <Steps />
+      <Steps start={start} />
       <Price />
       <Questions faqs={faqs} />
       <MorePages current={page.slug} />
-      <FinalCta />
+      <FinalCta href={start} />
       <Footer />
     </main>
   );
@@ -181,10 +189,16 @@ function Washes() {
   );
 }
 
-/** Each design the page is about: its chapter opener and the photo page after it, and who it suits. */
+/**
+ * Each design the page is about: its chapter opener and the photo page after
+ * it, who it suits, and (where there is more than one to choose from) a link
+ * that starts a book in it.
+ */
 function Designs({ page }: { page: LandingPage }) {
   const designs = page.designs.map(designById);
   const all = page.slug === "designs";
+  const samples = page.samples ?? "dog";
+  const ownLinks = designs.length > 1;
   return (
     <section aria-labelledby="designs-heading" className="relative w-full py-14 sm:py-20">
       <div className="relative mx-auto max-w-6xl px-4 sm:px-8">
@@ -211,8 +225,8 @@ function Designs({ page }: { page: LandingPage }) {
                     className={`overflow-hidden rounded-[4px] bg-card shadow-book ${i ? "rotate-[1.5deg]" : "-rotate-[1.5deg]"}`}
                   >
                     <Image
-                      src={designPage(design.id, which)}
-                      alt={designPageAlt(design, which)}
+                      src={designPage(design.id, which, samples)}
+                      alt={designPageAlt(design, which, samples)}
                       width={880}
                       height={880}
                       sizes="(min-width: 1152px) 520px, 46vw"
@@ -227,6 +241,17 @@ function Designs({ page }: { page: LandingPage }) {
                 </h3>
                 <p className="ott-hand mt-1 text-2xl text-rose sm:text-[1.75rem]">{design.forWho}</p>
                 <p className="mx-auto mt-1 max-w-lg text-base leading-7 text-ink-soft">{design.blurb}</p>
+                {ownLinks ? (
+                  <p className="mt-4">
+                    <Link
+                      href={designStartPath(page, design.id)}
+                      className="ott-btn-soft px-4 text-sm"
+                    >
+                      Start with {design.name}
+                      <ArrowRight aria-hidden className="size-4" />
+                    </Link>
+                  </p>
+                ) : null}
               </div>
             </section>
           ))}
@@ -268,7 +293,7 @@ const STEPS = [
   },
 ] as const;
 
-function Steps() {
+function Steps({ start }: { start: string }) {
   return (
     <section aria-labelledby="steps-heading" className="relative w-full bg-blush-wash/60">
       <div aria-hidden className="ott-scallop-edge text-[rgb(251_234_230/0.6)]" />
@@ -298,7 +323,7 @@ function Steps() {
           ))}
         </ol>
         <div className="mt-12 flex justify-center">
-          <CtaButton className="w-full sm:w-auto" />
+          <CtaButton className="w-full sm:w-auto" href={start} />
         </div>
       </div>
     </section>

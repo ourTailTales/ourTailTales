@@ -45,6 +45,16 @@ import {
 } from "@/lib/books/library-sync";
 import { bankBook, type BankedBook } from "@/lib/drafts/upload";
 import { recordRebuild } from "@/lib/book/rebuild-limit";
+import {
+  DESIGN_PARAM,
+  SPECIES_PARAM,
+  hasStartPresetParams,
+  isNewBook,
+  parseStartPreset,
+  presetPatch,
+  stashStartPreset,
+  takeStartPreset,
+} from "@/lib/book/startPreset";
 import { generateChapterStory } from "@/lib/story/client";
 import { withoutUsedCaptions } from "@/lib/story/lines";
 import { lookAtPet } from "@/lib/story/profile";
@@ -348,6 +358,45 @@ export function Funnel({
       scroll: false,
     });
   }, [embedded, emailParam, bookParam, givenEmail, localReady, pathname, router]);
+
+  /**
+   * A new book that starts in the design the visitor came for: the search
+   * pages link here as `?design=meadow` (and `&species=cat`). See
+   * `lib/book/startPreset` for the whole story.
+   *
+   * Read on arrival and kept for the visit, because the book it is for does
+   * not exist yet: the restore above may still be running, and may open a
+   * book the visitor already had. A link to one particular book (`?book=`) is
+   * a book being resumed, so nothing is kept for it. The words are taken off
+   * the address either way, as `view` is, so a reload does not ask again.
+   */
+  const presetInLink = hasStartPresetParams(searchParams);
+  useEffect(() => {
+    if (embedded || !presetInLink) return;
+    const preset = parseStartPreset(searchParams);
+    if (preset && !bookParam) stashStartPreset(preset);
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete(DESIGN_PARAM);
+    rest.delete(SPECIES_PARAM);
+    const search = rest.toString();
+    router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
+  }, [embedded, presetInLink, searchParams, bookParam, pathname, router]);
+
+  // Applied once, the first time the editor holds a new, empty book: pinned as
+  // the owner's own pick, exactly as if it had been chosen in the picker, so
+  // the book's suggestion never replaces it. A restored book has photographs
+  // or an id, so it is never this; the preset waits for "Start over" instead.
+  const newBookOnScreen = localReady && isNewBook(store);
+  useEffect(() => {
+    if (embedded || !newBookOnScreen) return;
+    const preset = takeStartPreset();
+    if (!preset) return;
+    const state = useOurTailTalesStore.getState();
+    const patch = presetPatch(state.meta, preset);
+    if (!patch) return;
+    if (patch.themeId) state.setTheme(patch.themeId);
+    if (patch.species) state.setMeta({ species: patch.species });
+  }, [embedded, newBookOnScreen]);
 
   /**
    * A book opened from the library (`?view=book`): shown as it was first

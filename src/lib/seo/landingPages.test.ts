@@ -1,10 +1,11 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { THEMES, designById } from "@/components/landing/designs";
-import { LANDING_PAGES } from "@/lib/seo/landingPages";
+import { THEMES, designById, designPage, designPageAlt, hasSamples } from "@/components/landing/designs";
+import { parseStartPreset } from "@/lib/book/startPreset";
+import { LANDING_PAGES, designStartPath, landingPageBySlug, startPath } from "@/lib/seo/landingPages";
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
@@ -73,6 +74,55 @@ describe("search landing pages", () => {
         // Nothing the brand avoids.
         expect(text.toLowerCase(), page.slug).not.toMatch(/rainbow bridge|angel|funeral|\bai\b|artificial intelligence|algorithm|\breviews?\b|\bratings?\b|\bstars? out of/);
       }
+    }
+  });
+
+  it("start the book in the design each page leads with", () => {
+    const starts = Object.fromEntries(LANDING_PAGES.map((page) => [page.slug, startPath(page)]));
+    expect(starts).toEqual({
+      "dog-memorial-book": "/create?design=forgetmenot&species=dog",
+      "cat-memorial-book": "/create?design=meadow&species=cat",
+      "dog-photo-book": "/create?design=seaside&species=dog",
+      "cat-photo-book": "/create?design=cafe&species=cat",
+      "pet-loss-gift": "/create?design=forgetmenot",
+      "puppy-first-year-book": "/create?design=treats&species=dog",
+      designs: "/create",
+    });
+    // Every link a page makes is one the create page reads back.
+    for (const page of LANDING_PAGES) {
+      for (const id of page.designs) {
+        const path = designStartPath(page, id);
+        const preset = parseStartPreset(new URL(path, "https://example.com").searchParams);
+        expect(preset?.design, `${page.slug} ${id}`).toBe(id);
+      }
+    }
+  });
+
+  it("show cats' sample pages on the pages about cats, and the dog's everywhere else", () => {
+    for (const page of LANDING_PAGES) {
+      const samples = page.samples ?? "dog";
+      expect(samples === "cat", page.slug).toBe(page.slug.startsWith("cat-"));
+      for (const id of page.designs) {
+        expect(hasSamples(id, samples), `${page.slug} ${id}`).toBe(true);
+        for (const which of ["opener", "photos"] as const) {
+          const src = designPage(id, which, samples);
+          expect(existsSync(join(process.cwd(), "public", src)), src).toBe(true);
+          if (samples === "cat") {
+            expect(src).toMatch(/\/themes\/cat\//);
+            expect(designPageAlt(designById(id), which, samples)).toMatch(/\bcat\b/);
+            expect(designPageAlt(designById(id), which, samples)).not.toMatch(/\bdog\b/);
+          }
+        }
+      }
+    }
+  });
+
+  it("never say the samples show a dog on the pages about cats", () => {
+    for (const slug of ["cat-memorial-book", "cat-photo-book"]) {
+      const page = landingPageBySlug(slug)!;
+      const copy = copyOf(page).join(" ");
+      expect(copy, slug).not.toMatch(/show a dog|dog's book|dog's photos/i);
+      expect(page.designsNote, slug).toMatch(/sample cat's book/);
     }
   });
 });

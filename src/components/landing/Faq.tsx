@@ -152,7 +152,7 @@ export function Faq() {
  * The last word on the page: the line the brand has always opened with, now
  * used to close, under a garland, with the button one more time.
  */
-export function FinalCta() {
+export function FinalCta({ href }: { href?: string } = {}) {
   return (
     <section aria-labelledby="final-heading" className="relative w-full overflow-hidden">
       <div className="mx-auto max-w-4xl px-4 pb-20 pt-16 text-center sm:px-8 sm:pb-28 sm:pt-20">
@@ -164,7 +164,7 @@ export function FinalCta() {
           Let&rsquo;s get it out and onto paper, where it belongs.
         </p>
         <div className="mt-8 flex justify-center">
-          <CtaButton className="w-full sm:w-auto" />
+          <CtaButton className="w-full sm:w-auto" href={href} />
         </div>
       </div>
     </section>

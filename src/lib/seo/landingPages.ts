@@ -1,3 +1,6 @@
+import type { SampleSet } from "@/components/landing/designs";
+import { isThemeId } from "@/lib/book/design/theme";
+import { createPath, type PresetSpecies } from "@/lib/book/startPreset";
 import { TEASER_PAGE_COUNT } from "@/lib/book/teaser";
 import {
   EXTRA_COPY_DISCOUNT,
@@ -42,8 +45,16 @@ export type LandingPage = {
   h1: string;
   /** The copy under the heading, one paragraph each: 150 to 300 words in all. */
   intro: readonly string[];
-  /** The designs shown, by id from `src/components/landing/designs.ts`, in order. */
+  /**
+   * The designs shown, by id from `src/components/landing/designs.ts`, in
+   * order. On a page about one kind of book the first is the one its buttons
+   * start a book in (`startPath`).
+   */
   designs: readonly string[];
+  /** Whose sample pages the designs show: the dog's book (the default) or a cat's. */
+  samples?: SampleSet;
+  /** The kind of pet the page is about, preselected on the book its buttons start. */
+  species?: PresetSpecies;
   designsHeading: string;
   /** Under the designs: what the sample pages are. */
   designsNote: string;
@@ -85,6 +96,9 @@ const passedAway = (pet: "dog" | "cat"): LandingFaq => ({
 const sampleNote =
   "Sample pages from one chapter of a sample book, shown with a dog's photos. Your book is made from your own photos.";
 
+const catSampleNote =
+  "Each design shows pages from a sample cat's book, made with that cat's photos. Your book is made from your own photos.";
+
 export const LANDING_PAGES: readonly LandingPage[] = [
   {
     slug: "dog-memorial-book",
@@ -102,6 +116,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       "It can be a dog memorial gift, too. If a friend has lost their dog and you have photos of them, you can make the book and have the hardcover sent to their door. There is no rush. Save the free preview to an account and come back to it when you are ready.",
     ],
     designs: ["forgetmenot", "meadow"],
+    species: "dog",
     designsHeading: "Two designs for remembering them",
     designsNote: sampleNote,
     faqs: [passedAway("dog"), photosNeeded, editTheStory, freePreview],
@@ -122,18 +137,11 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       "A cat memorial gift or cat loss gift can be hard to choose. A book of their own photos is personal without being heavy. If a friend has lost their cat and you have photos of them, you can make the book for them and have the hardcover sent to their door.",
     ],
     designs: ["meadow", "dreams"],
+    samples: "cat",
+    species: "cat",
     designsHeading: "Two designs that suit a cat",
-    designsNote: sampleNote,
-    faqs: [
-      passedAway("cat"),
-      {
-        question: "The sample pages show a dog. Will my book be about my cat?",
-        answer:
-          "Yes. The samples here come from one dog's book, to show each design. When you start, you tell us they are a cat, and their story is written about them, from your photos.",
-      },
-      photosNeeded,
-      freePreview,
-    ],
+    designsNote: catSampleNote,
+    faqs: [passedAway("cat"), photosNeeded, freePreview],
   },
   {
     slug: "dog-photo-book",
@@ -151,6 +159,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       "It makes a good gift for any dog lover, too, as long as you have the photos.",
     ],
     designs: ["seaside", "woodland", "roadtrip", "garden"],
+    species: "dog",
     designsHeading: "Designs that follow where they have been",
     designsNote: "Sample pages from one chapter of a sample book. Your book is made from your own photos.",
     faqs: [
@@ -184,13 +193,15 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       `It makes a lovely cat mom gift, too. If your sister, partner or friend has a phone full of their cat, borrow the photos and make the book for them. Extra copies of the same book are ${EXTRA_COPY_PERCENT}% off, so the whole family can have one.`,
     ],
     designs: ["cafe", "dreams"],
+    samples: "cat",
+    species: "cat",
     designsHeading: "Two designs that suit a cat",
-    designsNote: sampleNote,
+    designsNote: catSampleNote,
     faqs: [
       {
         question: "Is it just for dogs?",
         answer:
-          "No. It works just as well for cats. When you start, you tell us they are a cat, and their story is written about them. The sample pages here come from one dog's book, to show the designs.",
+          "No. It works just as well for cats. When you start, you tell us they are a cat, and their story is written about them.",
       },
       photosNeeded,
       {
@@ -252,6 +263,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       `It makes a lovely new puppy gift, too. Make it for a friend from the photos they send you, or give it at the one-year mark when there is a full year to fill. You need at least ${MIN_PHOTOS_FOR_BOOK} usable photos for the hardcover, and you can read a free preview before you order.`,
     ],
     designs: ["treats"],
+    species: "dog",
     designsHeading: "A design for the zoomy one",
     designsNote: "Sample pages from one chapter of a sample book. Your book is made from your own photos.",
     faqs: [
@@ -324,6 +336,22 @@ export const LANDING_PAGES: readonly LandingPage[] = [
     ],
   },
 ];
+
+/**
+ * Where the page's "Make their book" buttons go. A page about one kind of
+ * book starts it in the first design it shows, with the kind of pet it is
+ * about; the designs page, which favours none, opens the create page as it is.
+ */
+export function startPath(page: LandingPage): string {
+  if (page.slug === "designs") return createPath();
+  const first = page.designs[0];
+  return createPath({ design: isThemeId(first) ? first : undefined, species: page.species });
+}
+
+/** Where a design's own "Start with" link goes: a book in that design, with the page's kind of pet. */
+export function designStartPath(page: LandingPage, designId: string): string {
+  return createPath({ design: isThemeId(designId) ? designId : undefined, species: page.species });
+}
 
 /** A page by its slug, or undefined. */
 export function landingPageBySlug(slug: string): LandingPage | undefined {
