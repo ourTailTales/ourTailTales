@@ -28,7 +28,7 @@
     "next": "^16.4.3",
     "pdf-lib": "^1.17.1",
     "pngjs": "^7.0.0",
-    "posthog-js": "^1.430.3",
+    "posthog-js": "^1.447.7",
     "posthog-node": "^5.52.1",
     "qrcode": "^1.5.4",
     "react": "19.2.8",
