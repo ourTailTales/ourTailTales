@@ -345,6 +345,8 @@ export const LAUNCH_SALE = {
   name: "Launch sale",
   /** The share taken off the list price. */
   discount: 0.25,
+  /** When the sale began: midnight at the start of 1 November, US Central (still CDT that night). */
+  startsAt: Date.UTC(2026, 10, 1, 5, 0, 0),
   /** The first moment the sale is over: midnight at the end of 30 November, US Central. */
   endsAt: Date.UTC(2026, 11, 1, 6, 0, 0),
   /** The last day, as it is shown to customers. */
