@@ -57,8 +57,38 @@ export const REPRINT_WINDOW_DAYS = 30;
  * count made no difference. The range quoted here is the slowest default so
  * the promise holds for every address; re-check it against production Lulu
  * quotes, which can differ from the sandbox.
+ *
+ * CHECKED against production on 17 November 2026: Lulu's public pricing
+ * calculator (lulu.com/pricing), same pod package, one copy, destination US
+ * (country only, no street address), gave MAIL as 11 to 13 days. The upper
+ * bound the promise rests on holds; the lower one is a day later there than
+ * in the sandbox's California quote, which "about" covers.
  */
 export const DELIVERY_BUSINESS_DAYS = { min: 10, max: 13 } as const;
+
+/**
+ * Of those days, how many the printer takes before the book leaves it.
+ *
+ * SOURCE: Lulu's stated production time of 3 to 5 business days, with
+ * hardcovers at the long end (lulu.com/create, blog.lulu.com/fast-book-printing).
+ * The rest of `DELIVERY_BUSINESS_DAYS` is the carrier's, which is how the
+ * product's structured data splits the delivery time Google asks for.
+ */
+export const PRINT_BUSINESS_DAYS = { min: 3, max: 5 } as const;
+
+/**
+ * What the cheapest delivery costs, in US dollars, for one hardcover to
+ * anywhere in the United States, before any sales tax.
+ *
+ * SOURCE: Lulu's public pricing calculator (lulu.com/pricing, its
+ * `dispatcherShippingMethods` quote) on 17 November 2026, for this book's pod
+ * package (0850X0850.FC.PRE.CW.080CW444.MXX), one copy, destination US: "Mail"
+ * at $5.69, the same at 54 and 124 interior pages. Checkout charges Lulu's own
+ * shipping figure unchanged (`customerShippingPrice`), so this is the lowest
+ * a customer pays. Faster options started at $13.74. Re-check it if Lulu
+ * changes its rates; it is only quoted in the structured data.
+ */
+export const SHIPPING_FROM_USD = 5.69;
 
 /** "At your door in about 10 to 13 business days" */
 export const DELIVERY_LINE = `At your door in about ${DELIVERY_BUSINESS_DAYS.min} to ${DELIVERY_BUSINESS_DAYS.max} business days`;

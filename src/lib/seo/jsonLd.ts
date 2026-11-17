@@ -1,6 +1,7 @@
 import { hardcoverFromNow } from "@/components/landing/prices";
 import { brand } from "@/lib/brand";
 import { SITE_URL } from "@/lib/env";
+import { DELIVERY_BUSINESS_DAYS, PRINT_BUSINESS_DAYS, SHIPPING_FROM_USD } from "@/lib/offer";
 import { LAUNCH_SALE, launchSaleActive } from "@/lib/pricing";
 
 /**
@@ -38,14 +39,64 @@ export function organizationLd(): JsonLdObject {
   };
 }
 
-/** The last day of the sale as a date (YYYY-MM-DD), in the US Central time the sale is set in. */
-function saleLastDay(): string {
-  return new Date(LAUNCH_SALE.endsAt - 1).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+/** A moment as a date (YYYY-MM-DD) in US Central, the time zone the sale is set in. */
+function centralDate(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+}
+
+/**
+ * Delivery to anywhere in the US on the cheapest option (Lulu's "Mail"), and
+ * how long it takes: printing as handling, the carrier as transit, which add
+ * up to the delivery estimate the page quotes. Faster options cost more and
+ * are chosen at checkout.
+ */
+function shippingDetailsLd(): JsonLdObject {
+  const businessDays = {
+    "@type": "OpeningHoursSpecification",
+    dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].map((day) => `https://schema.org/${day}`),
+  };
+  return {
+    "@type": "OfferShippingDetails",
+    shippingDestination: { "@type": "DefinedRegion", addressCountry: "US" },
+    shippingRate: { "@type": "MonetaryAmount", value: SHIPPING_FROM_USD.toFixed(2), currency: "USD" },
+    deliveryTime: {
+      "@type": "ShippingDeliveryTime",
+      businessDays,
+      handlingTime: {
+        "@type": "QuantitativeValue",
+        minValue: PRINT_BUSINESS_DAYS.min,
+        maxValue: PRINT_BUSINESS_DAYS.max,
+        unitCode: "DAY",
+      },
+      transitTime: {
+        "@type": "QuantitativeValue",
+        minValue: DELIVERY_BUSINESS_DAYS.min - PRINT_BUSINESS_DAYS.min,
+        maxValue: DELIVERY_BUSINESS_DAYS.max - PRINT_BUSINESS_DAYS.max,
+        unitCode: "DAY",
+      },
+    },
+  };
+}
+
+/**
+ * Every book is made to order, so it cannot be sent back for a change of mind
+ * (terms, section 6). A book that arrives damaged or misprinted is reprinted
+ * free, which is a replacement, not a return, and has no schema.org category.
+ */
+function returnPolicyLd(): JsonLdObject {
+  return {
+    "@type": "MerchantReturnPolicy",
+    applicableCountry: "US",
+    returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
+  };
 }
 
 /**
  * The hardcover, offered from its starting price: five chapters, with any
  * sale taken off, shipped within the United States only.
+ *
+ * While the sale is on, the price is valid from its first day to its last;
+ * after it, the list price is valid from the day the sale ended.
  */
 export function productLd({ path, description }: { path: string; description: string }): JsonLdObject {
   const onSale = launchSaleActive();
@@ -62,14 +113,13 @@ export function productLd({ path, description }: { path: string; description: st
       url: absoluteUrl(path),
       priceCurrency: "USD",
       price: hardcoverFromNow().toFixed(2),
-      ...(onSale ? { priceValidUntil: saleLastDay() } : {}),
+      validFrom: centralDate(onSale ? LAUNCH_SALE.startsAt : LAUNCH_SALE.endsAt),
+      ...(onSale ? { priceValidUntil: centralDate(LAUNCH_SALE.endsAt - 1) } : {}),
       availability: "https://schema.org/InStock",
       itemCondition: "https://schema.org/NewCondition",
       eligibleRegion: { "@type": "Country", name: "US" },
-      shippingDetails: {
-        "@type": "OfferShippingDetails",
-        shippingDestination: { "@type": "DefinedRegion", addressCountry: "US" },
-      },
+      shippingDetails: shippingDetailsLd(),
+      hasMerchantReturnPolicy: returnPolicyLd(),
       seller: { "@type": "Organization", name: brand.name },
     },
   };
