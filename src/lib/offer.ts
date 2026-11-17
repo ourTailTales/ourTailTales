@@ -57,6 +57,12 @@ export const REPRINT_WINDOW_DAYS = 30;
  * count made no difference. The range quoted here is the slowest default so
  * the promise holds for every address; re-check it against production Lulu
  * quotes, which can differ from the sandbox.
+ *
+ * CHECKED against production on 17 November 2026: Lulu's public pricing
+ * calculator (lulu.com/pricing), same pod package, one copy, destination US
+ * (country only, no street address), gave MAIL as 11 to 13 days. The upper
+ * bound the promise rests on holds; the lower one is a day later there than
+ * in the sandbox's California quote, which "about" covers.
  */
 export const DELIVERY_BUSINESS_DAYS = { min: 10, max: 13 } as const;
 
