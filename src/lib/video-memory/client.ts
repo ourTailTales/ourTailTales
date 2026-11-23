@@ -173,7 +173,27 @@ function migrateLegacyDraft(): void {
   }
 }
 
-export async function createDraft(email?: string | null): Promise<StoredDraft> {
+/** Drafts being created now, by the storage key each one is written to. */
+const draftsInFlight = new Map<string, Promise<StoredDraft>>();
+
+/**
+ * Callers that ask at the same moment share one new draft.
+ *
+ * Banking the teaser and loading the video library both ask for a draft when
+ * the page has none. Each used to make its own, and the second one written
+ * replaced the first in storage, so the book was banked on one draft and the
+ * sample email asked about the other, which had no PDF.
+ */
+export function createDraft(email?: string | null): Promise<StoredDraft> {
+  const key = draftStorageKey(email);
+  const running = draftsInFlight.get(key);
+  if (running) return running;
+  const created = requestDraft(email).finally(() => draftsInFlight.delete(key));
+  draftsInFlight.set(key, created);
+  return created;
+}
+
+async function requestDraft(email?: string | null): Promise<StoredDraft> {
   const response = await fetch("/api/drafts", { method: "POST" });
   const data = (await response.json()) as {
     draftId?: string;

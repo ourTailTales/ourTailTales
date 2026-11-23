@@ -2293,13 +2293,11 @@ async function deliverTeaserOnce(): Promise<TeaserOutcome> {
   const to = normalizedEmail(email);
   if (!email || !to) return { sent: false, to: null };
 
-  const draft = loadStoredDraft(email);
-  if (!draft) return { sent: false, to };
-
   const response = await fetch("/api/email/send-sample", {
     method: "POST",
     headers: {
-      ...draftHeaders(draft.draftId, draft.secret),
+      // The draft the PDF was banked on. Storage may hold a newer one by now.
+      ...draftHeaders(banked.draftId, banked.secret),
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
