@@ -1,5 +1,7 @@
 import { PostHog } from "posthog-node";
 
+import { deploymentEnvironment } from "@/lib/stripe";
+
 let posthogClient: PostHog | null = null;
 
 export function getPostHogClient(): PostHog | null {
@@ -24,6 +26,15 @@ export function getPostHogClient(): PostHog | null {
     }
     return null;
   }
+
+  // The browser drops every event on localhost (`instrumentation-client.ts`),
+  // but the server sent its own events from a local run straight to the same
+  // project: a local test book reached production as a burst of
+  // `ai_generation` calls under people nobody else ever saw, and a test-mode
+  // checkout as a real `order_completed`. Only a deployment is recorded.
+  // `VERCEL_ENV` decides that, not `NODE_ENV`, for the reason in
+  // `deploymentEnvironment`.
+  if (deploymentEnvironment() === "development") return null;
 
   posthogClient ??= new PostHog(token, {
     host,
