@@ -218,6 +218,13 @@ export type BookPage = {
   kind: PageKind;
   /** 1-based position in the interior PDF. */
   pageNumber: number;
+  /**
+   * Inches added to this page's margin on the side bound into the spine, by
+   * how thick the printed book is (`lib/book/gutter`). Odd pages are bound on
+   * the left, even pages on the right. Missing on pages from before it was
+   * set; read as none.
+   */
+  gutter?: number;
   layoutId: LayoutId | null;
   photoIds: string[];
   chapterId?: string;

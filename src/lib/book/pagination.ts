@@ -28,6 +28,7 @@ import type {
   PlannedPage,
 } from "@/types/book";
 import type { Orientation } from "@/types/photo";
+import { withGutters } from "@/lib/book/gutter";
 import { keepWordsOnly, withPageEditsList } from "@/lib/book/page-edits";
 import { hammingHex } from "@/lib/photo/dedupe";
 
@@ -211,7 +212,9 @@ export function paginateBook(
     photoIds: [],
   });
 
-  return pages;
+  // How much more inside margin the bound edge of each page needs, by how
+  // thick the printed book will be.
+  return withGutters(pages, chapters.length);
 }
 
 /** Bits of perceptual hash under which two photographs are the same picture to a reader. */
