@@ -1,7 +1,8 @@
 import { closingLineOf, fittedWords, lineAt } from "@/lib/book/design/common";
 import { placesVisited } from "@/lib/book/design/designs/scrapbook";
 import { aspectOfPhoto, themeOf } from "@/lib/book/design/index";
-import { emptyDesign, photoCaption, type DesignContext, type PageDesign, type Shape } from "@/lib/book/design/primitives";
+import { PAGE_PT, emptyDesign, photoCaption, type DesignContext, type PageDesign, type Shape } from "@/lib/book/design/primitives";
+import { rectPath } from "@/lib/book/design/paths";
 import { applyEdits, hasPageEdits, withSpineSpace, type EditedPage } from "@/lib/book/design/overrides";
 import { designStyledBack, designStyledFront, designStyledSpine, dressFor, type CoverSpine } from "@/lib/book/design/covers";
 import { subjectZone } from "@/lib/book/design/covers/parts";
@@ -139,24 +140,41 @@ function onTheBoard(design: PageDesign, surface: "cover" | "back", context: Desi
     if (bottom >= 1 - near) bottom += OVERHANG;
     return { ...print, cx: (left + right) / 2, cy: (top + bottom) / 2, w: right - left, h: bottom - top };
   });
+  // A rectangle drawn as a path ("M0 0L643 0L643 643L0 643Z"), the way a
+  // patterned paper covering the whole board is (`themes/backgrounds.ts`).
+  const PLAIN_RECTANGLE = /^M0 0L[\d.]+ 0L[\d.]+ [\d.]+L0 [\d.]+Z$/;
   const ground = (shape: Shape): Shape => {
-    if (shape.kind !== "rect" && shape.kind !== "gradient") return shape;
-    if (shape.kind === "rect" && (shape.rotation ?? 0) !== 0) return shape;
+    const turned = shape.kind === "rect" || shape.kind === "path" ? (shape.rotation ?? 0) !== 0 : false;
+    if (turned) return shape;
+    if (shape.kind === "path" && !PLAIN_RECTANGLE.test(shape.d)) return shape;
+    if (shape.kind !== "rect" && shape.kind !== "gradient" && shape.kind !== "path") return shape;
     const box =
-      shape.kind === "rect"
-        ? { left: shape.cx - shape.w / 2, right: shape.cx + shape.w / 2, top: shape.cy - shape.h / 2, bottom: shape.cy + shape.h / 2 }
-        : { left: shape.x, right: shape.x + shape.w, top: shape.y, bottom: shape.y + shape.h };
-    const crosses = box.left < -near || box.right > 1 + near || box.top < -near || box.bottom > 1 + near;
-    if (!crosses) return shape;
-    const next = {
-      left: box.left < -near ? Math.min(box.left, -PAST_THE_WRAP) : box.left,
-      right: box.right > 1 + near ? Math.max(box.right, 1 + PAST_THE_WRAP) : box.right,
-      top: box.top < -near ? Math.min(box.top, -PAST_THE_WRAP) : box.top,
-      bottom: box.bottom > 1 + near ? Math.max(box.bottom, 1 + PAST_THE_WRAP) : box.bottom,
+      shape.kind === "gradient"
+        ? { left: shape.x, right: shape.x + shape.w, top: shape.y, bottom: shape.y + shape.h }
+        : { left: shape.cx - shape.w / 2, right: shape.cx + shape.w / 2, top: shape.cy - shape.h / 2, bottom: shape.cy + shape.h / 2 };
+    // Reaching the trim, or past it: a ground meant to cover to the edge.
+    const reaches = {
+      left: box.left <= near,
+      right: box.right >= 1 - near,
+      top: box.top <= near,
+      bottom: box.bottom >= 1 - near,
     };
-    return shape.kind === "rect"
-      ? { ...shape, cx: (next.left + next.right) / 2, cy: (next.top + next.bottom) / 2, w: next.right - next.left, h: next.bottom - next.top }
-      : { ...shape, x: next.left, y: next.top, w: next.right - next.left, h: next.bottom - next.top };
+    // A plain path only when it is the whole board's paper.
+    if (shape.kind === "path" && !(reaches.left && reaches.right && reaches.top && reaches.bottom)) return shape;
+    if (!reaches.left && !reaches.right && !reaches.top && !reaches.bottom) return shape;
+    const next = {
+      left: reaches.left ? Math.min(box.left, -PAST_THE_WRAP) : box.left,
+      right: reaches.right ? Math.max(box.right, 1 + PAST_THE_WRAP) : box.right,
+      top: reaches.top ? Math.min(box.top, -PAST_THE_WRAP) : box.top,
+      bottom: reaches.bottom ? Math.max(box.bottom, 1 + PAST_THE_WRAP) : box.bottom,
+    };
+    const w = next.right - next.left;
+    const h = next.bottom - next.top;
+    if (shape.kind === "gradient") return { ...shape, x: next.left, y: next.top, w, h };
+    const cx = (next.left + next.right) / 2;
+    const cy = (next.top + next.bottom) / 2;
+    if (shape.kind === "path") return { ...shape, cx, cy, w, h, d: rectPath(w * PAGE_PT, h * PAGE_PT) };
+    return { ...shape, cx, cy, w, h };
   };
   return { ...roomy, prints, under: roomy.under.map(ground) };
 }
