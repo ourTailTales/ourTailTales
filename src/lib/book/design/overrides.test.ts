@@ -392,3 +392,103 @@ describe("the menus", () => {
     expect(colors.every((color) => /^#[0-9a-f]{6}$/.test(color))).toBe(true);
   });
 });
+
+describe("words retyped longer than the design planned", () => {
+  // What the owner can type into a label that comes from no field (a date, a
+  // place): up to 600 characters (`editor/actions.ts`). Measured before this
+  // was fixed: a 60-character date on a Tropical photo page ran to 624pt of
+  // a 630pt page, past the 621pt trim, with nothing said.
+  const LONG = "We walked all the way down to the harbour and back before breakfast";
+  const LONGER = `${LONG}, and then we did it all again after lunch because it was such a lovely day`;
+
+  /** Inside the safe line, or no further out than the design put this group's words. */
+  function placed(edited: ReturnType<typeof applyEdits>, base: PageDesign, args: EditArgs, id: string) {
+    const now = element(edited.elements, (entry) => entry.id === id);
+    const before = identifyElements(base, args).find((entry) => entry.id === id)!;
+    const safe = SAFE_EDGE[args.space];
+    const was = polygonBounds(before.polygon);
+    const is = polygonBounds(now.polygon);
+    const tolerance = 0.002;
+    const inside =
+      is.minX >= Math.min(safe, was.minX) - tolerance &&
+      is.minY >= Math.min(safe, was.minY) - tolerance &&
+      is.maxX <= Math.max(1 - safe, was.maxX) + tolerance &&
+      is.maxY <= Math.max(1 - safe, was.maxY) + tolerance;
+    const said = edited.problems.some(
+      (problem) => problem.id === id && problem.severity === "warn" && (problem.kind === "past-trim" || problem.kind === "words-cut"),
+    );
+    return { inside, said, is };
+  }
+
+  for (const theme of THEMES) {
+    it(`are kept inside the page, or warned about, on every page of ${theme}`, () => {
+      const { pages, contextFor } = book(theme);
+      let checked = 0;
+      for (const page of pages.slice(0, 14)) {
+        const context = contextFor(page);
+        const args = argsFor(page, context, theme);
+        const base = designBasePage(page, context);
+        for (const entry of identifyElements(base, args)) {
+          if (entry.kind !== "text") continue;
+          const block = base.texts[entry.ref.index]!;
+          for (const words of [LONG, LONGER]) {
+            const edits = setElementEdit(undefined, entry.id, { text: block.paragraphs.map(() => words) }, theme);
+            const edited = applyEdits(base, edits, args);
+            const result = placed(edited, base, args, entry.id);
+            // Either it fits where it prints safely, or the order will ask first.
+            expect(result.inside || result.said, `${theme} page ${page.pageNumber} ${entry.id}`).toBe(true);
+            // And never off the paper altogether without a word.
+            if (!result.said) {
+              expect(result.is.minX, `${theme} ${entry.id}`).toBeGreaterThanOrEqual(0);
+              expect(result.is.maxX, `${theme} ${entry.id}`).toBeLessThanOrEqual(1);
+            }
+            checked += 1;
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(10);
+    });
+
+    it(`are kept inside the cover, or warned about, in ${theme}`, () => {
+      const { meta, chapters } = book(theme);
+      for (const surface of ["cover", "back"] as const) {
+        const context = coverContext({ meta, chapters });
+        const plain = surface === "cover" ? editableFrontCover(context) : editableBackCover(context);
+        for (const entry of plain.elements) {
+          if (entry.kind !== "text") continue;
+          const edits = setElementEdit(undefined, entry.id, { text: [LONGER, LONGER, LONGER] }, theme);
+          const edited = coverContext({ meta: { ...meta, pageEdits: { [surface]: edits } }, chapters });
+          const page = surface === "cover" ? editableFrontCover(edited) : editableBackCover(edited);
+          const now = element(page.elements, (candidate) => candidate.id === entry.id);
+          const is = polygonBounds(now.polygon);
+          const was = polygonBounds(entry.polygon);
+          const safe = SAFE_EDGE.cover;
+          const inside =
+            is.minX >= Math.min(safe, was.minX) - 0.002 &&
+            is.minY >= Math.min(safe, was.minY) - 0.002 &&
+            is.maxX <= Math.max(1 - safe, was.maxX) + 0.002 &&
+            is.maxY <= Math.max(1 - safe, was.maxY) + 0.002;
+          const said = page.problems.some((problem) => problem.id === entry.id && problem.severity === "warn");
+          expect(inside || said, `${theme} ${surface} ${entry.id}`).toBe(true);
+        }
+      }
+    });
+  }
+
+  it("moves the Tropical photo-page date back inside the trim", () => {
+    const theme: ThemeId = "tropical";
+    const { pages, contextFor } = book(theme);
+    for (const page of pages.filter((candidate) => candidate.kind === "photos").slice(0, 6)) {
+      const context = contextFor(page);
+      const args = argsFor(page, context, theme);
+      const base = designBasePage(page, context);
+      const date = identifyElements(base, args).find((entry) => entry.id.startsWith("t:date"));
+      if (!date) continue;
+      const edited = applyEdits(base, setElementEdit(undefined, date.id, { text: [LONG] }, theme), args);
+      const result = placed(edited, base, args, date.id);
+      expect(result.inside || result.said).toBe(true);
+      // 630pt page, trim at 9pt from each edge.
+      expect(result.is.maxX * 630).toBeLessThan(621);
+    }
+  });
+});

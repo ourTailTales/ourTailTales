@@ -41,6 +41,7 @@ export function ClaimAndBuyDigital({
   className = "",
   buttonClassName,
   inlineAuth = false,
+  disabled = false,
 }: {
   /**
    * The server draft the PDF is sold against. May be missing on the buy
@@ -63,6 +64,8 @@ export function ClaimAndBuyDigital({
    * for the PDF, but asking for it should not hide the book being bought.
    */
   inlineAuth?: boolean;
+  /** Held, with the reason said by the caller: a book with chapters still to be written. */
+  disabled?: boolean;
 }) {
   const [prepared, setPrepared] = useState<{ draftId: string; secret: string } | null>(null);
   const draftId = givenDraftId ?? prepared?.draftId ?? null;
@@ -186,7 +189,7 @@ export function ClaimAndBuyDigital({
       <button
         type="button"
         onClick={() => void buy()}
-        disabled={busy}
+        disabled={busy || disabled}
         className={
           buttonClassName ??
           "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-page-line bg-white px-5 py-3 text-sm font-semibold text-page-ink transition-colors hover:border-periwinkle hover:text-periwinkle-deep disabled:opacity-60"

@@ -156,7 +156,13 @@ export type EditProblem = {
     | "kept-legible"
     | "off-face"
     /** Words too long for their place even at the smallest they read at: printed as they are, they end cut short. */
-    | "words-cut";
+    | "words-cut"
+    /**
+     * Words the owner changed that still reach past the print-safe line after
+     * being moved back and set as small as they read: as they are, they print
+     * into the trim or off the page.
+     */
+    | "past-trim";
   /** `warn` is worth a look before printing; `info` is what the layer did about it. */
   severity: "warn" | "info";
   message: string;
@@ -1033,6 +1039,13 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
   }
 
   const before = new Map(elements.map((element) => [element.id, takeGroup(base, element)]));
+  /**
+   * Words set again in a new length or face. They take the room they need
+   * (below), which can be more than the design gave them, so they go through
+   * the same keeping-inside as words the owner moved: retyped as a longer
+   * date or place, a label grew past the trim and nothing put it back.
+   */
+  const relaid = new Set<string>();
   const hiddenRefs = new Set<string>();
   const hidden: PageElement[] = [];
   const moved = new Set<string>();
@@ -1071,6 +1084,7 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
         }
       }
       if (next !== block) {
+        relaid.add(element.id);
         // Longer words, or a wider face, take the room they need rather than running out of the block.
         const used = layoutTextBlock(next).used / 630;
         if (used > next.h + 1e-6 && !next.paragraphs.some((paragraph) => paragraph.fill)) {
@@ -1110,7 +1124,9 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     }
 
     const wantsMove =
-      element.added || Boolean(edit && (edit.dx || edit.dy || (edit.scale && edit.scale !== 1) || edit.rotate));
+      element.added ||
+      relaid.has(element.id) ||
+      Boolean(edit && (edit.dx || edit.dy || (edit.scale && edit.scale !== 1) || edit.rotate));
     if (!wantsMove) continue;
 
     // Moved, grown and turned about its own middle — and everything that goes with it.
@@ -1355,6 +1371,43 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
         .map((index) => block.paragraphs[index]?.text ?? "")
         .map((text) => candidates.find((candidate) => matches(text, candidate.text))?.role ?? element.role);
       problems.push({ id: element.id, kind: "words-cut", severity: "warn", message: WORDS_CUT_MESSAGE, roles: [...new Set(roles)] });
+    }
+  }
+
+  // Words the owner changed that are still past the print-safe line: moved
+  // back as far as they go and set as small as they read, and too long for
+  // the room even so. As they are they would print into the trim, so it is
+  // said, and the order asks first (`edit-check.ts`). Never for the design's
+  // own words: the line is the safe area or wherever the design put them.
+  for (const element of visible) {
+    if (!element.edited || element.kind !== "text") continue;
+    if (problems.some((problem) => problem.id === element.id && problem.kind === "words-cut")) continue;
+    const now = boundsOf([element.polygon]);
+    // The same allowance the keeping-inside gives (above): the safe line, or
+    // as far out as the design itself put this group's words and photographs.
+    const designed = element.added ? null : before.get(element.id);
+    const designedPolygons = designed
+      ? designed.items
+          .map((item, index) => {
+            const ref = designed.refs[index]!;
+            return ref.layer === "texts" || ref.layer === "prints" || ref.layer === "arcs" ? itemPolygon(ref, item) : null;
+          })
+          .filter((polygon): polygon is Polygon => Boolean(polygon))
+      : [];
+    const was = designedPolygons.length > 0 ? boundsOf(designedPolygons) : { minX: 1, minY: 1, maxX: 0, maxY: 0 };
+    const tolerance = 0.002;
+    const past =
+      now.minX < Math.min(safe, was.minX) - tolerance ||
+      now.minY < Math.min(safe, was.minY) - tolerance ||
+      now.maxX > Math.max(1 - safe, was.maxX) + tolerance ||
+      now.maxY > Math.max(1 - safe, was.maxY) + tolerance;
+    if (past) {
+      problems.push({
+        id: element.id,
+        kind: "past-trim",
+        severity: "warn",
+        message: "These words reach past where the page is trimmed. Shorten them or make them smaller, or they will print cut off.",
+      });
     }
   }
 

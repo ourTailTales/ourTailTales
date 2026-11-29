@@ -1,7 +1,13 @@
 import { z } from "zod";
 
 import { routeError } from "@/lib/env";
-import { PO_BOX_LEVELS, customerShippingPrice, isPostOfficeBox, usAddressSchema } from "@/lib/order/address-rules";
+import {
+  PO_BOX_LEVELS,
+  addressRequestError,
+  customerShippingPrice,
+  isPostOfficeBox,
+  usAddressSchema,
+} from "@/lib/order/address-rules";
 import {
   calculatePrintJobCost,
   fetchShippingOptions,
@@ -43,7 +49,7 @@ export async function POST(request: Request): Promise<Response> {
     const parsed = requestSchema.safeParse(await request.json());
     if (!parsed.success) {
       return Response.json(
-        { error: "Please check the delivery address." },
+        { error: addressRequestError(parsed.error, "Please check the delivery address.") },
         { status: 400 },
       );
     }

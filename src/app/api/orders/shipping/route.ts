@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { routeError } from "@/lib/env";
-import { deliveryProblem, usAddressSchema } from "@/lib/order/address-rules";
+import { addressRequestError, deliveryProblem, usAddressSchema } from "@/lib/order/address-rules";
 import { isOfferedShippingLevel } from "@/lib/lulu/client";
 import { MAX_COPIES } from "@/lib/pricing";
 import {
@@ -52,7 +52,7 @@ export async function POST(request: Request): Promise<Response> {
     const parsed = requestSchema.safeParse(await request.json());
     if (!parsed.success) {
       return Response.json(
-        { error: "Please check your details and try again." },
+        { error: addressRequestError(parsed.error, "Please check your details and try again.") },
         { status: 400 },
       );
     }

@@ -12,6 +12,7 @@ import {
   isOfferedShippingLevel,
 } from "@/lib/lulu/client";
 import {
+  addressRequestError,
   customerShippingPrice,
   deliveryProblem,
   usAddressSchema,
@@ -70,7 +71,7 @@ export async function POST(request: Request): Promise<Response> {
     const parsed = requestSchema.safeParse(await request.json());
     if (!parsed.success) {
       return Response.json(
-        { error: "Please check your details and try again." },
+        { error: addressRequestError(parsed.error, "Please check your details and try again.") },
         { status: 400 },
       );
     }
