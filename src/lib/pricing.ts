@@ -347,10 +347,13 @@ export const LAUNCH_SALE = {
   discount: 0.25,
   /** When the sale began: midnight at the start of 1 November, US Central (still CDT that night). */
   startsAt: Date.UTC(2026, 10, 1, 5, 0, 0),
-  /** The first moment the sale is over: midnight at the end of 30 November, US Central. */
-  endsAt: Date.UTC(2026, 11, 1, 6, 0, 0),
+  /**
+   * The first moment the sale is over: midnight at the end of 31 December,
+   * US Central (CST, six hours behind UTC). Extended from 30 November.
+   */
+  endsAt: Date.UTC(2027, 0, 1, 6, 0, 0),
   /** The last day, as it is shown to customers. */
-  lastDayLabel: "November 30",
+  lastDayLabel: "December 31",
 } as const;
 
 /** Whether the launch sale is on at this moment. */

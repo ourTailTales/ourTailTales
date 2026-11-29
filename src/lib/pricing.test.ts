@@ -42,7 +42,7 @@ import {
 } from "@/lib/pricing";
 
 /** A moment after the launch sale, so list prices are what is charged. */
-const AFTER_SALE = Date.UTC(2027, 0, 1);
+const AFTER_SALE = Date.UTC(2027, 0, 2);
 /** A moment during it. */
 const DURING_SALE = Date.UTC(2026, 10, 15);
 
@@ -376,11 +376,14 @@ describe("extra copies of one book", () => {
 });
 
 describe("the launch sale", () => {
-  it("takes a quarter off until the end of November 30, Central time", () => {
+  it("takes a quarter off until the end of December 31, Central time", () => {
     expect(LAUNCH_SALE.discount).toBe(0.25);
+    expect(LAUNCH_SALE.lastDayLabel).toBe("December 31");
     expect(launchSaleActive(DURING_SALE)).toBe(true);
-    expect(launchSaleActive(Date.parse("2026-11-30T23:59:00-06:00"))).toBe(true);
-    expect(launchSaleActive(Date.parse("2026-12-01T00:00:00-06:00"))).toBe(false);
+    // The day it was first meant to end, and the month it now runs through.
+    expect(launchSaleActive(Date.parse("2026-12-01T00:00:00-06:00"))).toBe(true);
+    expect(launchSaleActive(Date.parse("2026-12-31T23:59:00-06:00"))).toBe(true);
+    expect(launchSaleActive(Date.parse("2027-01-01T00:00:00-06:00"))).toBe(false);
     expect(launchSaleActive(AFTER_SALE)).toBe(false);
   });
 

@@ -44,12 +44,12 @@ describe("the product's structured data", () => {
   it("dates the sale price from the sale's first day to its last", () => {
     const offer = offerAt(LAUNCH_SALE.startsAt + 1000);
     expect(offer.validFrom).toBe("2026-11-01");
-    expect(offer.priceValidUntil).toBe("2026-11-30");
+    expect(offer.priceValidUntil).toBe("2026-12-31");
   });
 
   it("dates the list price from the day the sale ended, with no end of its own", () => {
     const offer = offerAt(LAUNCH_SALE.endsAt + 1000);
-    expect(offer.validFrom).toBe("2026-12-01");
+    expect(offer.validFrom).toBe("2027-01-01");
     expect(offer.priceValidUntil).toBeUndefined();
   });
 });

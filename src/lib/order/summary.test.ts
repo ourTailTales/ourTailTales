@@ -16,7 +16,7 @@ describe("what the finished book costs before shipping", () => {
   // After the launch sale, so the quote is the list price.
   beforeAll(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.UTC(2027, 0, 1));
+    vi.setSystemTime(Date.UTC(2027, 0, 2));
   });
   afterAll(() => {
     vi.useRealTimers();
