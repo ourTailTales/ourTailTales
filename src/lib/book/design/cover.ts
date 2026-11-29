@@ -1,12 +1,15 @@
 import { closingLineOf, fittedWords, lineAt } from "@/lib/book/design/common";
 import { placesVisited } from "@/lib/book/design/designs/scrapbook";
 import { aspectOfPhoto, themeOf } from "@/lib/book/design/index";
-import { emptyDesign, photoCaption, type DesignContext, type PageDesign } from "@/lib/book/design/primitives";
-import { applyEdits, hasPageEdits, type EditedPage } from "@/lib/book/design/overrides";
+import { PAGE_PT, emptyDesign, photoCaption, type DesignContext, type PageDesign, type Shape } from "@/lib/book/design/primitives";
+import { rectPath } from "@/lib/book/design/paths";
+import { applyEdits, hasPageEdits, withSpineSpace, type EditedPage } from "@/lib/book/design/overrides";
 import { designStyledBack, designStyledFront, designStyledSpine, dressFor, type CoverSpine } from "@/lib/book/design/covers";
+import { subjectZone } from "@/lib/book/design/covers/parts";
 import type { FaceId } from "@/lib/book/design/faces";
+import { BOARD_OVERHANG_INCHES } from "@/lib/book/coverGeometry";
 import { coverStyleOf } from "@/lib/book/coverLayouts";
-import { resolvePalette } from "@/lib/book/palette";
+import { contrastRatio, parseHex, resolvePalette } from "@/lib/book/palette";
 import { brand } from "@/lib/brand";
 import { cameraDate } from "@/lib/photo/dates";
 import type { BookMeta, Chapter, CoverLettering } from "@/types/book";
@@ -87,17 +90,123 @@ export function editableBackCover(context: DesignContext): EditedPage {
 
 /** The front cover before the owner's edits. */
 export function baseFrontCover(context: DesignContext): PageDesign {
-  return designStyledFront(coverStyleOf(context.meta), context);
+  return onTheBoard(designStyledFront(coverStyleOf(context.meta), context), "cover", context);
 }
 
 /** The back cover before the owner's edits: in the front's style, on its ground. */
 export function baseBackCover(context: DesignContext): PageDesign {
-  return designStyledBack(coverStyleOf(context.meta), context, cleanBack);
+  return onTheBoard(designStyledBack(coverStyleOf(context.meta), context, cleanBack), "back", context);
 }
 
-/** What the spine is printed in, in the front's style (`design/covers`). */
+/** How far past the trim the board shows, as a share of the 8.5in square (`coverGeometry.ts`). */
+const OVERHANG = BOARD_OVERHANG_INCHES / 8.5;
+/** Past the board wrap altogether (0.875in past the trim is the sheet's edge). */
+const PAST_THE_WRAP = 0.15;
+
+/**
+ * A board as it is bound: room at the hinge, and its face carried out to
+ * the edge of the board that shows.
+ *
+ * - What sits on the board keeps Lulu's 0.625in from the spine
+ *   (`withSpineSpace`).
+ * - A photograph that runs to the edge reaches a quarter inch past the trim
+ *   on the head, tail and fore-edge, the part of the board that shows on the
+ *   closed book (`BOARD_OVERHANG_INCHES`). The print file mirrors a picture
+ *   only past that, into the wrap that folds under the board; it used to
+ *   mirror from the trim, so the reflection showed along three edges.
+ * - A plain or graded ground that already runs past the trim runs on past
+ *   the wrap, so no line of paper shows between it and the board's edge.
+ *
+ * Applied before the owner's edits, to screen and print alike. The screen
+ * shows the trim, so on screen only the crop of an edge-to-edge photograph
+ * changes, a little, and it changes in print the same way.
+ */
+function onTheBoard(design: PageDesign, surface: "cover" | "back", context: DesignContext): PageDesign {
+  // The pet in an edge-to-edge photograph stays clear of anything moved.
+  const pets = design.prints.filter((print) => print.edgeToEdge).map((print) => subjectZone(print));
+  const roomy = withSpineSpace(design, { surface, context, theme: themeOf(context) }, pets);
+  const near = 1e-3;
+  // The spine is on the front's left and the back's right; the board does not overhang there.
+  const spineLeft = surface === "cover";
+  const prints = roomy.prints.map((print) => {
+    if (!print.edgeToEdge || (print.rotation ?? 0) !== 0) return print;
+    let left = print.cx - print.w / 2;
+    let right = print.cx + print.w / 2;
+    let top = print.cy - print.h / 2;
+    let bottom = print.cy + print.h / 2;
+    if (left <= near && !spineLeft) left -= OVERHANG;
+    if (right >= 1 - near && spineLeft) right += OVERHANG;
+    if (top <= near) top -= OVERHANG;
+    if (bottom >= 1 - near) bottom += OVERHANG;
+    return { ...print, cx: (left + right) / 2, cy: (top + bottom) / 2, w: right - left, h: bottom - top };
+  });
+  // A rectangle drawn as a path ("M0 0L643 0L643 643L0 643Z"), the way a
+  // patterned paper covering the whole board is (`themes/backgrounds.ts`).
+  const PLAIN_RECTANGLE = /^M0 0L[\d.]+ 0L[\d.]+ [\d.]+L0 [\d.]+Z$/;
+  const ground = (shape: Shape): Shape => {
+    const turned = shape.kind === "rect" || shape.kind === "path" ? (shape.rotation ?? 0) !== 0 : false;
+    if (turned) return shape;
+    if (shape.kind === "path" && !PLAIN_RECTANGLE.test(shape.d)) return shape;
+    if (shape.kind !== "rect" && shape.kind !== "gradient" && shape.kind !== "path") return shape;
+    const box =
+      shape.kind === "gradient"
+        ? { left: shape.x, right: shape.x + shape.w, top: shape.y, bottom: shape.y + shape.h }
+        : { left: shape.cx - shape.w / 2, right: shape.cx + shape.w / 2, top: shape.cy - shape.h / 2, bottom: shape.cy + shape.h / 2 };
+    // Reaching the trim, or past it: a ground meant to cover to the edge.
+    const reaches = {
+      left: box.left <= near,
+      right: box.right >= 1 - near,
+      top: box.top <= near,
+      bottom: box.bottom >= 1 - near,
+    };
+    // A plain path only when it is the whole board's paper.
+    if (shape.kind === "path" && !(reaches.left && reaches.right && reaches.top && reaches.bottom)) return shape;
+    if (!reaches.left && !reaches.right && !reaches.top && !reaches.bottom) return shape;
+    const next = {
+      left: reaches.left ? Math.min(box.left, -PAST_THE_WRAP) : box.left,
+      right: reaches.right ? Math.max(box.right, 1 + PAST_THE_WRAP) : box.right,
+      top: reaches.top ? Math.min(box.top, -PAST_THE_WRAP) : box.top,
+      bottom: reaches.bottom ? Math.max(box.bottom, 1 + PAST_THE_WRAP) : box.bottom,
+    };
+    const w = next.right - next.left;
+    const h = next.bottom - next.top;
+    if (shape.kind === "gradient") return { ...shape, x: next.left, y: next.top, w, h };
+    const cx = (next.left + next.right) / 2;
+    const cy = (next.top + next.bottom) / 2;
+    if (shape.kind === "path") return { ...shape, cx, cy, w, h, d: rectPath(w * PAGE_PT, h * PAGE_PT) };
+    return { ...shape, cx, cy, w, h };
+  };
+  return { ...roomy, prints, under: roomy.under.map(ground) };
+}
+
+/**
+ * What the spine is printed in, in the front's style (`design/covers`): on
+ * the back cover's own ground, with the theme's ink that reads best on it.
+ *
+ * Lulu's guide: "Keep the spine the same color/graphic as the rest of the
+ * cover", because the folds can land up to an eighth of an inch off. A
+ * photograph cover was bound in the theme's deep colour between a cream
+ * back and the photograph, so a shift showed as a dark sliver on a board or
+ * a pale one on the spine. On the back's ground the back fold has no edge
+ * to show at all.
+ */
 export function designSpine(context: DesignContext): CoverSpine {
-  return designStyledSpine(coverStyleOf(context.meta), context);
+  const layout = coverStyleOf(context.meta);
+  const styled = designStyledSpine(layout, context);
+  const paper = baseBackCover(context).paper;
+  if (paper.toLowerCase() === styled.paper.toLowerCase()) return styled;
+  const { style } = dressFor(context, layout);
+  const ground = parseHex(paper);
+  if (!ground) return styled;
+  const inks = [styled.ink, style.colors.title, style.colors.ink, style.colors.deep, style.colors.inkSoft];
+  const ink = inks.reduce((best, candidate) => {
+    const a = parseHex(candidate);
+    const b = parseHex(best);
+    if (!a) return best;
+    if (!b) return candidate;
+    return contrastRatio(a, ground) > contrastRatio(b, ground) ? candidate : best;
+  }, styled.ink);
+  return { ...styled, paper, ink };
 }
 
 /** A cover board is laid out on its trim square, so it keeps the cover's own safe margin (`overrides.ts`). */

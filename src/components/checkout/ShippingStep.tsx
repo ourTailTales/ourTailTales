@@ -275,7 +275,7 @@ export function ShippingStep({
         <p className="mt-5 text-sm text-ink-soft">
           No delivery option came back for that address.{" "}
           <Link href={addressHref} className={linkButton}>
-            Check the address
+            Check the address and phone number
           </Link>
           .
         </p>

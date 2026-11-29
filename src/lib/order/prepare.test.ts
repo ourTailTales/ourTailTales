@@ -306,6 +306,35 @@ describe("preparing an order", () => {
     }
   });
 
+  it("refuses a book with a chapter that has no words, before rendering or ordering anything", async () => {
+    const calls = serverStub();
+    const { chapters, pages, photos } = book();
+    storeAll(photos);
+    // The AI could not write chapter 3, and nobody wrote it by hand.
+    const gap = chapters.map((chapter, index) =>
+      index === 2 ? { ...chapter, aiStatus: "error" as const, aiError: "The story service is busy." } : chapter,
+    );
+    const error = await run({ chapters: gap }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PrintFileProblem);
+    const problem = error as PrintFileProblem;
+    expect(problem.kind).toBe("unwritten_chapters");
+    expect(problem.message).toMatch(/^Chapter 3 isn't written yet/);
+    const opener = pages.find((page) => page.chapterId === "chapter-3" && page.kind === "chapter-opener")!;
+    expect(problem.pages).toEqual([opener.pageNumber]);
+    expect(calls).toEqual([]);
+  });
+
+  it("orders a chapter the AI could not write once the customer has written it", async () => {
+    serverStub();
+    const { chapters, photos } = book();
+    storeAll(photos);
+    const own = chapters.map((chapter, index) =>
+      index === 2 ? { ...chapter, aiStatus: "error" as const, blurb: "The week of the big snow." } : chapter,
+    );
+    const prepared = await run({ chapters: own });
+    expect(prepared.orderId).toBe("order-1");
+  });
+
   it("refuses a file without its fonts, before rendering or ordering anything", async () => {
     setFontLoader(async () => {
       throw new Error("offline");

@@ -1,14 +1,16 @@
 import { z } from "zod";
 
 import { US_STATE_CODES } from "@/components/checkout/us-states";
-import { LULU_ADDRESS_LIMITS } from "@/lib/order/address-limits";
+import { LULU_ADDRESS_LIMITS, phoneProblem } from "@/lib/order/address-limits";
 import { salesTaxEnabled } from "@/lib/order/tax";
 
 export {
   LULU_ADDRESS_LIMITS,
+  PHONE_EXAMPLE,
   PO_BOX_LEVELS,
   deliveryProblem,
   isPostOfficeBox,
+  phoneProblem,
 } from "@/lib/order/address-limits";
 
 /**
@@ -26,7 +28,16 @@ export {
  */
 export const usAddressSchema = z.object({
   name: z.string().trim().min(1).max(LULU_ADDRESS_LIMITS.name),
-  phone: z.string().trim().min(7).max(LULU_ADDRESS_LIMITS.phone),
+  // Lulu's own pattern, and a US number with its area code (`phoneProblem`).
+  // Looser than that, the quote failed after the form had said yes.
+  phone: z
+    .string()
+    .trim()
+    .max(LULU_ADDRESS_LIMITS.phone)
+    .superRefine((value, context) => {
+      const problem = phoneProblem(value);
+      if (problem) context.addIssue({ code: "custom", message: problem });
+    }),
   street1: z.string().trim().min(1).max(LULU_ADDRESS_LIMITS.street1),
   street2: z.string().trim().max(LULU_ADDRESS_LIMITS.street2).optional().default(""),
   city: z.string().trim().min(1).max(LULU_ADDRESS_LIMITS.city),
@@ -41,6 +52,21 @@ export const usAddressSchema = z.object({
     .regex(/^\d{5}(-?\d{4})?$/, "A US ZIP code is five digits."),
   country: z.literal("US"),
 });
+
+/**
+ * The customer's words for a request whose address did not pass, or the
+ * route's own fallback.
+ *
+ * A route answered every failed address with one line ("Please check your
+ * details"), so a phone number Lulu would refuse looked like a problem with
+ * the address. The phone check writes its own sentence; this hands it back.
+ */
+export function addressRequestError(error: z.ZodError, fallback: string): string {
+  const phone = error.issues.find(
+    (issue) => issue.path.includes("phone") && issue.code === "custom" && issue.message,
+  );
+  return phone?.message ?? fallback;
+}
 
 /**
  * What the customer pays for delivery, from Lulu's cost calculation, or null

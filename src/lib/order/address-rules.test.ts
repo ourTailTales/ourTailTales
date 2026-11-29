@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  addressRequestError,
   customerShippingPrice,
   deliveryProblem,
   isPostOfficeBox,
+  phoneProblem,
   usAddressSchema,
 } from "@/lib/order/address-rules";
 
@@ -93,5 +95,69 @@ describe("customerShippingPrice", () => {
   it("never turns a missing figure into free shipping", () => {
     expect(customerShippingPrice({})).toBeNull();
     expect(customerShippingPrice({ shipping_cost: { total_cost_incl_tax: "0.00" } })).toBeNull();
+  });
+});
+
+describe("the delivery phone number", () => {
+  // Lulu's published pattern for `phone_number`, on the cost calculation and the print job.
+  const lulu = /^\+?[\d\s\-.\/()]{8,20}$/;
+
+  it("takes a US number with its area code, written any usual way", () => {
+    for (const phone of [
+      "415-554-4000",
+      "(415) 554-4000",
+      "415.554.4000",
+      "415 554 4000",
+      "4155544000",
+      "+1 415 554 4000",
+      "1-415-554-4000",
+    ]) {
+      expect(phoneProblem(phone), phone).toBeNull();
+      expect(lulu.test(phone), phone).toBe(true);
+      expect(usAddressSchema.safeParse({ ...address, phone }).success, phone).toBe(true);
+    }
+  });
+
+  it("refuses the number Lulu refused on the live site, and others without an area code", () => {
+    // "5541234" passed the old seven-character rule; Lulu's quote then failed.
+    // Also a short number padded out by the country code, and area codes no US number has.
+    for (const phone of ["5541234", "554-1234", "415-554-400", "", "   ", "+1 415 554 400", "1415554400", "015-554-4000", "415-054-4000", "+1 015 554 4000"]) {
+      expect(phoneProblem(phone), phone).toMatch(/area code/);
+      expect(usAddressSchema.safeParse({ ...address, phone }).success, phone).toBe(false);
+    }
+  });
+
+  it("refuses an extension or letters, which Lulu's pattern does not allow", () => {
+    for (const phone of ["415-554-4000 x2", "415-554-4000 ext 12", "415-CALL-NOW", "415-554-4000#"]) {
+      expect(phoneProblem(phone), phone).toMatch(/digits only/);
+      expect(usAddressSchema.safeParse({ ...address, phone }).success, phone).toBe(false);
+    }
+  });
+
+  it("takes a full international number, as Lulu does", () => {
+    expect(phoneProblem("+44 20 7946 0000")).toBeNull();
+    expect(phoneProblem("+49 30 1234567")).toBeNull();
+    expect(phoneProblem("+44 12")).toMatch(/international/);
+  });
+
+  it("never passes a number Lulu's own pattern would refuse", () => {
+    for (const phone of ["415_554_4000", "+1 (415) 554-4000 [home]", "415/554/4000/0000/1111/2"]) {
+      if (phoneProblem(phone) === null) expect(lulu.test(phone), phone).toBe(true);
+    }
+  });
+
+  it("tells the customer what is wrong with the phone, not to check their details", () => {
+    const parsed = usAddressSchema.safeParse({ ...address, phone: "5541234" });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      const message = addressRequestError(parsed.error, "Please check your details and try again.");
+      expect(message).toMatch(/phone number/);
+    }
+    const otherwise = usAddressSchema.safeParse({ ...address, postcode: "7870" });
+    if (!otherwise.success) {
+      expect(addressRequestError(otherwise.error, "Please check the delivery address.")).toBe(
+        "Please check the delivery address.",
+      );
+    }
   });
 });

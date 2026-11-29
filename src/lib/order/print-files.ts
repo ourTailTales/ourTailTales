@@ -63,12 +63,15 @@ export type PrintFiles = {
  *   `pages` lists them, 1-based as the book numbers them; 0 is the cover.
  * - `fonts_not_embedded`: the book's typefaces could not be loaded, and the
  *   file would name fonts it does not carry, which the printer flags.
+ * - `unwritten_chapters`: a chapter has no words yet, by the AI or the
+ *   customer, and would print as photographs under "Chapter 3"
+ *   (`lib/book/unwritten`). `pages` are where those chapters open.
  *
  * `message` is a plain sentence the customer can be shown as it is.
  */
 export class PrintFileProblem extends Error {
   constructor(
-    readonly kind: "missing_photos" | "fonts_not_embedded",
+    readonly kind: "missing_photos" | "fonts_not_embedded" | "unwritten_chapters",
     message: string, // customer-facing plain sentence
     readonly pages: number[] = [], // 1-based print page numbers affected (cover = 0)
   ) {

@@ -12,6 +12,7 @@ import { isLikelyEmail } from "@/components/editor/email-shape";
 import { BookFlow } from "@/components/studio/BookFlow";
 import { PrintCheck, type PrintCheckState } from "@/components/studio/PrintCheck";
 import { editedLayoutFindings, type LayoutFinding } from "@/lib/book/edit-check";
+import { unwrittenChapters } from "@/lib/book/unwritten";
 import { SiteHeader } from "@/components/SiteHeader";
 import { captureClientException, identifyLead, track } from "@/lib/analytics";
 import { previewFileName, teaserFileName } from "@/lib/book/pdf-file-names";
@@ -1604,6 +1605,17 @@ export function Funnel({
     setNotice(null);
     checkoutRunning.current = true;
     const state = useOurTailTalesStore.getState();
+
+    // A chapter with no words yet, by the AI or by the customer, would print
+    // as photographs under "Chapter 3". Said before anything is rendered,
+    // with the pages to go to; `prepareOrder` holds the same line.
+    const unwritten = unwrittenChapters(state.chapters, state.pages);
+    if (unwritten) {
+      endCheckout();
+      setPrintCheck({ kind: "problem", message: unwritten.message, pages: unwritten.pages });
+      return;
+    }
+
     // The print files take minutes to render on a phone, longer than most
     // screens stay on untouched. A locked screen suspends the page and the
     // render with it, so the order never reaches checkout.

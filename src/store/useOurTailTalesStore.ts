@@ -18,6 +18,7 @@ import {
   withoutDedicationPages,
   type PhotoLookup,
 } from "@/lib/book/pagination";
+import { withGutters } from "@/lib/book/gutter";
 import { isPhotoLayout } from "@/lib/book/layouts";
 import {
   photoFactsOf as plannableOf,
@@ -1542,7 +1543,8 @@ export const useOurTailTalesStore = create<OurTailTalesStore>((set, get) => ({
       // Chapters exist, so this album was sized and grouped long ago.
       sizeConfirmed: restored.chapters.length > 0,
       chapters: restoredChapters,
-      pages: withoutDedicationPages(restored.pages),
+      // Pages saved before the gutter was set, or with a length since changed, get it now.
+      pages: withGutters(withoutDedicationPages(restored.pages), restored.chapters.length),
       leadEmail: restored.leadEmail,
       albumVideos: restored.albumVideos,
       freePreviewReady: Boolean(restored.previewPdf),

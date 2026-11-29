@@ -218,6 +218,13 @@ export type BookPage = {
   kind: PageKind;
   /** 1-based position in the interior PDF. */
   pageNumber: number;
+  /**
+   * Inches added to this page's margin on the side bound into the spine, by
+   * how thick the printed book is (`lib/book/gutter`). Odd pages are bound on
+   * the left, even pages on the right. Missing on pages from before it was
+   * set; read as none.
+   */
+  gutter?: number;
   layoutId: LayoutId | null;
   photoIds: string[];
   chapterId?: string;
@@ -444,6 +451,14 @@ export type AddedOrnament = {
   flip?: boolean;
   /** Drawn with the white die-cut edge. */
   sticker?: boolean;
+  /**
+   * How large the page's own content was drawn when this was put where it
+   * is (`EditedPage.contentScale`): below 1 on a page made room for the
+   * binding (`withGutterSpace`) or the hinge (`withSpineSpace`). Absent
+   * means 1, before either existed. If the page is later drawn at another
+   * scale (the book grew past 60 or 150 pages), this moves with it.
+   */
+  placedScale?: number;
 };
 
 /** Everything the owner changed on one page. */

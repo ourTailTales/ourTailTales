@@ -10,6 +10,7 @@ import { possessive } from "@/components/create/labels";
 import styles from "@/components/create/warm.module.css";
 import { ThemePicker } from "@/components/studio/ThemePicker";
 import { track } from "@/lib/analytics";
+import { unwrittenChapters } from "@/lib/book/unwritten";
 import { orderSummary } from "@/lib/order/summary";
 import { usePdfCredit } from "@/lib/order/use-pdf-credit";
 import {
@@ -104,6 +105,10 @@ export function BuySheet({
 }) {
   const meta = useOurTailTalesStore((state) => state.meta);
   const chapters = useOurTailTalesStore((state) => state.chapters);
+  const pages = useOurTailTalesStore((state) => state.pages);
+  // A chapter with no words yet would print, and sell as a PDF, as photographs
+  // under "Chapter 3". Both buttons wait, and the sheet says which chapters.
+  const unwritten = useMemo(() => unwrittenChapters(chapters, pages), [chapters, pages]);
   const photos = useOurTailTalesStore((state) => state.photos);
   const draftId = useOurTailTalesStore((state) => state.draftId);
   const draftSecret = useOurTailTalesStore((state) => state.draftSecret);
@@ -139,6 +144,23 @@ export function BuySheet({
       <p className="mt-1 text-center text-base text-(--ott-ink-soft)">
         {summary.chapterCount} chapters &middot; yours to change until you order
       </p>
+
+      {unwritten ? (
+        <div role="status" className="mt-5 rounded-2xl border border-(--ott-blush) bg-(--ott-blush-wash) px-4 py-3 text-sm leading-6 text-(--ott-ink)">
+          <p>{unwritten.message}</p>
+          {/* Offered even while a chapter says it is being written: a run
+              that stopped part way leaves it saying so. */}
+          {unwritten.chapters.length > 0 ? (
+            <button
+              type="button"
+              onClick={onMakeChanges}
+              className="mt-2 font-semibold text-(--ott-rose-deep) underline decoration-(--ott-blush) underline-offset-4"
+            >
+              Go to the book
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mt-6 grid items-start gap-3 sm:grid-cols-2">
         {/* The hardcover */}
@@ -186,7 +208,7 @@ export function BuySheet({
               track("buy_option_chosen", { option: "hardcover", chapters: chapterCount });
               onBuyHardcover();
             }}
-            disabled={preparing || !memoriesReady}
+            disabled={preparing || !memoriesReady || Boolean(unwritten)}
             className={`mt-4 inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-(--ott-rose) px-5 text-base font-semibold text-white transition-colors hover:enabled:bg-(--ott-rose-deep) disabled:opacity-70 ${styles.sticker}`}
           >
             {preparing ? (
@@ -245,6 +267,7 @@ export function BuySheet({
             knownEmail={leadEmail}
             label={`Get the PDF · ${formatUsd(DIGITAL_PRICE)}`}
             inlineAuth
+            disabled={Boolean(unwritten)}
             className="mt-auto pt-4"
             buttonClassName="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-full border-2 border-(--ott-blush) bg-white px-5 text-base font-semibold text-(--ott-rose-deep) transition-colors hover:border-(--ott-rose) disabled:opacity-60"
           />

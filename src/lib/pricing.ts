@@ -347,10 +347,13 @@ export const LAUNCH_SALE = {
   discount: 0.25,
   /** When the sale began: midnight at the start of 1 November, US Central (still CDT that night). */
   startsAt: Date.UTC(2026, 10, 1, 5, 0, 0),
-  /** The first moment the sale is over: midnight at the end of 30 November, US Central. */
-  endsAt: Date.UTC(2026, 11, 1, 6, 0, 0),
+  /**
+   * The first moment the sale is over: midnight at the end of 31 December,
+   * US Central (CST, six hours behind UTC). Extended from 30 November.
+   */
+  endsAt: Date.UTC(2027, 0, 1, 6, 0, 0),
   /** The last day, as it is shown to customers. */
-  lastDayLabel: "November 30",
+  lastDayLabel: "December 31",
 } as const;
 
 /** Whether the launch sale is on at this moment. */
@@ -520,7 +523,7 @@ export function luluInteriorPages(chapterCount: number): number {
  *
  * Lulu's hardcover (casewrap) minimum. A book shorter than this is padded
  * with blank leaves at the back to reach it — the only place blank paper is
- * ever printed. Confirm against the pod package in `LULU_POD_PACKAGE_ID`
+ * ever printed. Confirm against the pod package in `HARDCOVER_POD_PACKAGE_ID` (`lulu/client.ts`)
  * before changing it: ordering below a package's minimum is rejected at the
  * cover-dimensions call, before the customer pays.
  */

@@ -7,7 +7,7 @@ import { PrintUploadNote } from "@/components/checkout/PrintUploadNote";
 import { Field, StepCard, inputClass, primaryButton } from "@/components/checkout/ui";
 import { stateCode } from "@/components/checkout/us-states";
 import { captureClientException } from "@/lib/analytics";
-import { LULU_ADDRESS_LIMITS } from "@/lib/order/address-limits";
+import { LULU_ADDRESS_LIMITS, PHONE_EXAMPLE, phoneProblem } from "@/lib/order/address-limits";
 import { EXTRA_COPY_DISCOUNT, MAX_COPIES, copiesTotal, extraCopyPrice, formatUsd } from "@/lib/pricing";
 import { postHogHeaders } from "@/lib/posthog-client";
 import type { ShippingAddress } from "@/types/order";
@@ -74,6 +74,14 @@ export function AddressStep({
     const missing = missingAddressField(address);
     if (missing) {
       setError(`Please add ${missing} before we look up delivery.`);
+      return;
+    }
+    // Lulu's rule for the courier's phone number, checked here so a number
+    // without its area code is caught at the field it belongs to, not by a
+    // failed delivery quote that seems to blame the address.
+    const phone = phoneProblem(address.phone);
+    if (phone) {
+      setError(phone);
       return;
     }
     // A code or a full name, whichever was typed or autofilled. Saved as the
@@ -172,7 +180,7 @@ export function AddressStep({
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            placeholder="415-555-0134"
+            placeholder={PHONE_EXAMPLE}
             className={inputClass}
           />
         </Field>
@@ -278,7 +286,7 @@ export function AddressStep({
 /** The first required field still empty, named the way the form labels it. */
 function missingAddressField(address: ShippingAddress): string | null {
   if (!address.name.trim()) return "your name";
-  if (address.phone.replace(/\D/g, "").length < 7) return "a phone number with its area code";
+  if (!address.phone.trim()) return "a phone number with its area code";
   if (!address.street1.trim()) return "your street address";
   if (!address.city.trim()) return "your city";
   if (!address.state.trim()) return "your state";

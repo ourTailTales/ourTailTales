@@ -35,7 +35,9 @@ import { layoutTextBlock } from "@/lib/book/design/text";
 import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
 import { STICKERS, forPet, petKind } from "@/lib/book/design/themes/kits";
 import { styleFor } from "@/lib/book/design/themes/styles";
-import { SAFE } from "@/lib/book/layouts";
+import { boundEdge, safeBounds } from "@/lib/book/gutter";
+import { SPINE_SIDE_SAFETY_INCHES } from "@/lib/book/coverGeometry";
+import { BLEED_INCHES, PAGE_INCHES, SAFE } from "@/lib/book/layouts";
 import { photoPageIndex, titlePageHeading } from "@/lib/book/pagination";
 import { brand } from "@/lib/brand";
 import type { AddedOrnament, BookPage, ElementEdit, PageEdits } from "@/types/book";
@@ -156,7 +158,13 @@ export type EditProblem = {
     | "kept-legible"
     | "off-face"
     /** Words too long for their place even at the smallest they read at: printed as they are, they end cut short. */
-    | "words-cut";
+    | "words-cut"
+    /**
+     * Words the owner changed that still reach past the print-safe line after
+     * being moved back and set as small as they read: as they are, they print
+     * into the trim or off the page.
+     */
+    | "past-trim";
   /** `warn` is worth a look before printing; `info` is what the layer did about it. */
   severity: "warn" | "info";
   message: string;
@@ -186,6 +194,12 @@ export type EditedPage = {
    * back never has a dead zone in it.
    */
   effective: Record<string, Required<Pick<ElementEdit, "dx" | "dy" | "scale" | "rotate">>>;
+  /**
+   * How large the page's own content is drawn: 1, or less on a page made
+   * room for the binding or the hinge. Recorded on a sticker as it is placed
+   * (`AddedOrnament.placedScale`).
+   */
+  contentScale: number;
 };
 
 /* ------------------------------ the page's edits ------------------------------ */
@@ -955,6 +969,272 @@ function cloneDesign(design: PageDesign): PageDesign {
   };
 }
 
+/* ------------------------------ the gutter ------------------------------ */
+
+/** How far outside the trim something must reach to be printing into the bleed. */
+const TRIM_EDGE = BLEED_INCHES / PAGE_INCHES;
+
+/**
+ * The page as its theme drew it, made room for the binding.
+ *
+ * A theme lays a page out on the same half inch from every trim. A thick
+ * book needs more than that on the side glued into the spine (`gutter.ts`),
+ * so everything that sits on the page — each element together with the
+ * card, tape, paper and frame that go with it — is drawn a little smaller
+ * and toward the outer edge: the outer safe line stays where it was and the
+ * inner one moves in by the gutter. Each piece keeps its own height on the
+ * page, so words stay on the band or label beside them, and it keeps its
+ * shape: nothing is squeezed, only made smaller (by 1.7% for 61 to 150
+ * pages, 6.7% for 151 to 400, 8.3% for 401 to 600).
+ *
+ * What prints into the bleed is left exactly as it is: the paper, a
+ * pattern, a photograph to the edge, a bouquet coming in from a corner. A
+ * photograph that runs to the edge of the page across the binding is how
+ * photo books are made; words and framed photographs are what must not be
+ * lost in the fold.
+ *
+ * Applied to the theme's page before the owner's edits (`design/index.ts`),
+ * so the editor, the screen and the print file all start from it.
+ */
+export function withGutterSpace(design: PageDesign, args: Omit<EditArgs, "space">): PageDesign {
+  const page = args.page;
+  const gutter = page?.gutter ?? 0;
+  if (!page || !(gutter > 0)) return design;
+  return makeRoomAtEdge(design, {
+    args: { ...args, space: "page" },
+    bound: boundEdge(page.pageNumber),
+    safe: safeBounds(page),
+    baseSafe: SAFE,
+    trimEdge: TRIM_EDGE,
+  });
+}
+
+/** Lulu's safety line on the spine side of a board, as a share of its 8.5in trim. */
+export const COVER_SPINE_SAFE = SPINE_SIDE_SAFETY_INCHES / 8.5;
+
+/**
+ * Where words and photographs keep to on a cover board: half an inch inside
+ * the trim on the head, tail and fore-edge, and Lulu's 0.625in from the
+ * spine (`coverGeometry.ts`). The front is bound on its left, the back on
+ * its right.
+ */
+export function coverSafeBounds(surface: "cover" | "back"): Bounds {
+  const edge = SAFE_EDGE.cover;
+  return {
+    minX: surface === "cover" ? COVER_SPINE_SAFE : edge,
+    minY: edge,
+    maxX: 1 - (surface === "back" ? COVER_SPINE_SAFE : edge),
+    maxY: 1 - edge,
+  };
+}
+
+/**
+ * A cover board as its style drew it, made room for the hinge: everything
+ * that sits on the board moves away from the spine and is drawn 1.7%
+ * smaller, as the pages do for the gutter (`withGutterSpace`), so what was
+ * half an inch from the spine is now Lulu's 0.625in. What runs off the
+ * board is left as it is.
+ */
+export function withSpineSpace(
+  design: PageDesign,
+  args: Omit<EditArgs, "space" | "page">,
+  /** Where nothing may newly go: the pet in an edge-to-edge photograph (`covers/parts` `subjectZone`). */
+  keepClear: readonly Polygon[] = [],
+): PageDesign {
+  const surface = args.surface ?? "cover";
+  return makeRoomAtEdge(design, {
+    args: { ...args, page: null, space: "cover" },
+    bound: surface === "cover" ? "left" : "right",
+    safe: coverSafeBounds(surface),
+    baseSafe: SAFE_EDGE.cover,
+    // The cover's square is its trim: anything outside it prints past the trim.
+    trimEdge: 0,
+    keepClear,
+  });
+}
+
+function makeRoomAtEdge(
+  design: PageDesign,
+  room: {
+    args: EditArgs;
+    /** The edge that is bound. */
+    bound: "left" | "right";
+    /** The safe area wanted, with the extra room on the bound edge. */
+    safe: Bounds;
+    /** The margin the design was drawn to, the same on every side. */
+    baseSafe: number;
+    /** Where the trim is, as a share of the square: past it is bleed. */
+    trimEdge: number;
+    /** Zones nothing moved may newly touch, besides what prints to the edge. */
+    keepClear?: readonly Polygon[];
+  },
+): PageDesign {
+  const { args, safe, baseSafe } = room;
+  const TRIM_EDGE = room.trimEdge;
+  const SAFE = baseSafe;
+  const outer = room.bound === "left" ? safe.maxX : safe.minX;
+  const scale = (safe.maxX - safe.minX) / (1 - 2 * SAFE);
+  const out = cloneDesign(design);
+
+  // Each element with what goes with it, then anything on its own.
+  const units: ElementRef[][] = [];
+  const claimed = new Set<string>();
+  const key = (ref: ElementRef) => `${ref.layer}:${ref.index}`;
+  for (const element of identifyElements(design, args)) {
+    const refs = [element.ref, ...element.followers].filter((ref) => !claimed.has(key(ref)));
+    refs.forEach((ref) => claimed.add(key(ref)));
+    if (refs.length > 0) units.push(refs);
+  }
+  const layers: ElementLayer[] = ["under", "prints", "over", "doodles", "texts", "arcs"];
+  for (const layer of layers) {
+    const list = (layer === "arcs" ? (design.arcs ?? []) : design[layer]) as unknown[];
+    list.forEach((_item, index) => {
+      const ref = { layer, index };
+      if (!claimed.has(key(ref))) units.push([ref]);
+    });
+  }
+
+  // What sits on the page rather than printing into the bleed, with where it is.
+  const floating: { refs: ElementRef[]; bounds: Bounds }[] = [];
+  /** What prints to the edge and stays where it is: nothing moved may newly run into it. */
+  const fixed: Polygon[] = [];
+  for (const refs of units) {
+    const polygons = refs.map((ref) => itemPolygon(ref, itemAt(design, ref)));
+    if (polygons.some((polygon) => !polygon)) continue;
+    const bounds = boundsOf(polygons as Polygon[]);
+    // Reaching the trim counts: a photograph cut to the trim's edge (a
+    // full-photo cover's, exactly 0 to 1) is printed to the edge, and moved
+    // it would leave a line of paper at the fold.
+    const touch = 1e-4;
+    const bleeds =
+      bounds.minX <= TRIM_EDGE + touch ||
+      bounds.minY <= TRIM_EDGE + touch ||
+      bounds.maxX >= 1 - TRIM_EDGE - touch ||
+      bounds.maxY >= 1 - TRIM_EDGE - touch ||
+      refs.some((ref) => ref.layer === "prints" && (itemAt(design, ref) as Print).edgeToEdge);
+    if (!bleeds) floating.push({ refs, bounds });
+    else fixed.push(...(polygons as Polygon[]));
+  }
+  fixed.push(...(room.keepClear ?? []));
+
+  // Pieces close together move as one, so what is near something stays as
+  // near it: a caption by its photograph, a label tucked beside a tilted
+  // print. Each made smaller about its own middle, two neighbours could
+  // close a gap of a few points between them.
+  const NEAR = 0.03;
+  const parent = floating.map((_unit, index) => index);
+  const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index]!)));
+  for (let a = 0; a < floating.length; a += 1) {
+    for (let b = a + 1; b < floating.length; b += 1) {
+      const one = floating[a]!.bounds;
+      const two = floating[b]!.bounds;
+      const apart = Math.max(one.minX - two.maxX, two.minX - one.maxX, one.minY - two.maxY, two.minY - one.maxY);
+      if (apart < NEAR) parent[find(a)] = find(b);
+    }
+  }
+  const groups = new Map<number, { refs: ElementRef[]; bounds: Bounds }>();
+  floating.forEach((unit, index) => {
+    const root = find(index);
+    const known = groups.get(root);
+    groups.set(
+      root,
+      known
+        ? {
+            refs: [...known.refs, ...unit.refs],
+            bounds: {
+              minX: Math.min(known.bounds.minX, unit.bounds.minX),
+              minY: Math.min(known.bounds.minY, unit.bounds.minY),
+              maxX: Math.max(known.bounds.maxX, unit.bounds.maxX),
+              maxY: Math.max(known.bounds.maxY, unit.bounds.maxY),
+            },
+          }
+        : unit,
+    );
+  });
+
+  for (const { refs, bounds } of groups.values()) {
+
+    // Where its middle goes: smaller about a point on the outer safe line at
+    // the piece's own height, so what was at the inner safe line is now at
+    // the new one and what was at the outer one has not moved.
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    const dx = outer + scale * (cx - outer) - cx;
+    // Never smaller than its words read at. Words already at their smallest
+    // keep their size, and the piece is moved rather than shrunk.
+    // Measured again after each try: words fitted to their width do not get
+    // smaller in exact step with the box.
+    let own = scale;
+    const readableAt = (factor: number): number =>
+      refs.reduce((worst, ref) => {
+        if (ref.layer !== "texts") return worst;
+        const moved = moveItem(ref, itemAt(design, ref), { dx: 0, dy: 0, scale: factor, rotate: 0, px: cx, py: cy }) as TextBlock;
+        return Math.min(worst, legibility(moved));
+      }, Infinity);
+    for (let attempt = 0; attempt < 6 && own < 1; attempt += 1) {
+      const worst = readableAt(own);
+      if (!(worst < 1 - 1e-9)) break;
+      own = Math.min(1, own / Math.max(1e-6, worst) + 0.001);
+    }
+    // Already under its smallest as the theme drew it: left the size it was.
+    if (readableAt(own) < 1 - 1e-9) own = 1;
+    let move = { dx, dy: 0, scale: own, rotate: 0, px: cx, py: cy };
+    if (own > scale) {
+      // Larger than the rest of the page was made, so kept inside the new
+      // safe area where the design had it inside the old one.
+      const placed = boundsOf(refs.map((ref) => itemPolygon(ref, moveItem(ref, itemAt(design, ref), move))!));
+      const wasInside = bounds.minX >= SAFE - 1e-6 && bounds.maxX <= 1 - SAFE + 1e-6;
+      if (wasInside) {
+        let shift = 0;
+        if (placed.maxX - placed.minX <= safe.maxX - safe.minX) {
+          if (placed.minX < safe.minX) shift = safe.minX - placed.minX;
+          else if (placed.maxX > safe.maxX) shift = safe.maxX - placed.maxX;
+        } else {
+          // Wider than the room: its outer edge on the outer safe line, and as
+          // far from the binding as it can be.
+          shift = room.bound === "left" ? safe.maxX - placed.maxX : safe.minX - placed.minX;
+        }
+        move = { ...move, dx: move.dx + shift };
+      }
+    }
+    // Moved toward the outer edge, a caption in the column beside a
+    // photograph printed to that edge ran into it (Clean Bold). Eased back
+    // toward where it was, only as far as it takes to clear what it did not
+    // touch before.
+    const polygonsAt = (shift: number) =>
+      refs.map((ref) => itemPolygon(ref, moveItem(ref, itemAt(design, ref), { ...move, dx: move.dx + shift }))!);
+    const original = refs.map((ref) => itemPolygon(ref, itemAt(design, ref))!);
+    // With a little room kept between them, as the design had (0.09in).
+    const CLEAR = 0.01;
+    const touches = (polygons: Polygon[], edge: Polygon, pad: number) =>
+      polygons.some((polygon) => polygonsTouch(polygon, edge, pad));
+    const newlyTouching = (shift: number) =>
+      fixed.some((edge) => {
+        if (touches(original, edge, 0)) return false;
+        // Never into it; and no nearer than the room kept, where the design kept that much.
+        const pad = touches(original, edge, CLEAR) ? 0 : CLEAR;
+        return touches(polygonsAt(shift), edge, pad);
+      });
+    if (fixed.length > 0 && newlyTouching(0)) {
+      const back = -move.dx;
+      if (!newlyTouching(back)) {
+        let low = 0;
+        let high = 1;
+        for (let step = 0; step < 12; step += 1) {
+          const middle = (low + high) / 2;
+          if (newlyTouching(back * middle)) low = middle;
+          else high = middle;
+        }
+        move = { ...move, dx: move.dx + back * high };
+      } else {
+        move = { ...move, dx: 0, scale: 1 };
+      }
+    }
+    for (const ref of refs) putAt(out, ref, moveItem(ref, itemAt(design, ref), move));
+  }
+  return out;
+}
+
 /** The point on the page where the pet's face is in a print, when the design knew. */
 function faceOn(print: Print, known: { x: number; y: number } | undefined): { x: number; y: number; r: number } | null {
   if (!known || !print.photoAspect) return null;
@@ -978,6 +1258,29 @@ function circlePolygon(x: number, y: number, r: number): Polygon {
 }
 
 /**
+ * How a page's content is drawn after room is made at its bound edge: made
+ * `scale` as large about the outer safe line `outer` (`makeRoomAtEdge`).
+ * Scale 1 where no room is made.
+ */
+export function roomOf(args: Pick<EditArgs, "page" | "space" | "surface">): { outer: number; scale: number } {
+  if (args.space === "cover") {
+    const surface = args.surface ?? "cover";
+    const safe = coverSafeBounds(surface);
+    return {
+      outer: surface === "cover" ? safe.maxX : safe.minX,
+      scale: (safe.maxX - safe.minX) / (1 - 2 * SAFE_EDGE.cover),
+    };
+  }
+  const page = args.page;
+  if (!page || !((page.gutter ?? 0) > 0)) return { outer: 1 - SAFE, scale: 1 };
+  const safe = safeBounds(page);
+  return {
+    outer: boundEdge(page.pageNumber) === "left" ? safe.maxX : safe.minX,
+    scale: (safe.maxX - safe.minX) / (1 - 2 * SAFE),
+  };
+}
+
+/**
  * The page with the owner's edits on it.
  *
  * Pure: the same design and edits give the same page, on screen and in
@@ -992,14 +1295,34 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
   const stale = Boolean(edits?.theme && edits.theme !== args.theme);
   const same = !stale;
   const safe = SAFE_EDGE[args.space];
+  // Where words and photographs must stay: the same half inch on every side,
+  // and on an interior page more on the side bound into the spine (`gutter.ts`).
+  const safeBox =
+    args.space === "page" && args.page
+      ? safeBounds(args.page)
+      : args.space === "cover" && args.surface
+        ? coverSafeBounds(args.surface)
+        : { minX: safe, minY: safe, maxX: 1 - safe, maxY: 1 - safe };
   const ornamentEdge = ORNAMENT_EDGE[args.space];
 
-  // What the owner stuck on themselves, from the theme's kit.
+  // What the owner stuck on themselves, from the theme's kit. Put where it
+  // was put on the page as it was drawn then: if the page's content has
+  // since been drawn at another size (room made for the binding of a book
+  // that grew), the sticker goes with it, as everything under it did.
+  const room = roomOf(args);
+  /** The move each sticker took to follow its page, by id, for the editor. */
+  const followed = new Map<string, { dx: number; scale: number }>();
   if (same && edits?.added?.length) {
     const { tint } = stickerKit(args.context, args.theme);
     for (const added of edits.added) {
       if (!hasArt(added.art)) continue;
-      const shape = addedShape(added, tint);
+      const ratio = room.scale / (added.placedScale && added.placedScale > 0 ? added.placedScale : 1);
+      const placed =
+        Math.abs(ratio - 1) > 1e-6
+          ? { ...added, cx: room.outer + ratio * (added.cx - room.outer), size: added.size * ratio }
+          : added;
+      if (placed !== added) followed.set(`a:${added.id}`, { dx: placed.cx - added.cx, scale: ratio });
+      const shape = addedShape(placed, tint);
       design.over.push(shape);
       elements.push({
         id: `a:${added.id}`,
@@ -1033,6 +1356,13 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
   }
 
   const before = new Map(elements.map((element) => [element.id, takeGroup(base, element)]));
+  /**
+   * Words set again in a new length or face. They take the room they need
+   * (below), which can be more than the design gave them, so they go through
+   * the same keeping-inside as words the owner moved: retyped as a longer
+   * date or place, a label grew past the trim and nothing put it back.
+   */
+  const relaid = new Set<string>();
   const hiddenRefs = new Set<string>();
   const hidden: PageElement[] = [];
   const moved = new Set<string>();
@@ -1071,6 +1401,7 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
         }
       }
       if (next !== block) {
+        relaid.add(element.id);
         // Longer words, or a wider face, take the room they need rather than running out of the block.
         const used = layoutTextBlock(next).used / 630;
         if (used > next.h + 1e-6 && !next.paragraphs.some((paragraph) => paragraph.fill)) {
@@ -1110,7 +1441,9 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     }
 
     const wantsMove =
-      element.added || Boolean(edit && (edit.dx || edit.dy || (edit.scale && edit.scale !== 1) || edit.rotate));
+      element.added ||
+      relaid.has(element.id) ||
+      Boolean(edit && (edit.dx || edit.dy || (edit.scale && edit.scale !== 1) || edit.rotate));
     if (!wantsMove) continue;
 
     // Moved, grown and turned about its own middle — and everything that goes with it.
@@ -1157,14 +1490,16 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     const designed = element.added ? null : before.get(element.id);
     const allowedFor = (words: boolean): Bounds => {
       if (!words && element.bleed) return { minX: -0.2, minY: -0.2, maxX: 1.2, maxY: 1.2 };
-      const edge = words ? safe : ornamentEdge;
+      const edge = words
+        ? safeBox
+        : { minX: ornamentEdge, minY: ornamentEdge, maxX: 1 - ornamentEdge, maxY: 1 - ornamentEdge };
       // A sticker the owner added was never anywhere the design put it.
       const own = designed ? of(designed.items, words) : { minX: 1, minY: 1, maxX: 0, maxY: 0 };
       return {
-        minX: Math.min(edge, own.minX),
-        minY: Math.min(edge, own.minY),
-        maxX: Math.max(1 - edge, own.maxX),
-        maxY: Math.max(1 - edge, own.maxY),
+        minX: Math.min(edge.minX, own.minX),
+        minY: Math.min(edge.minY, own.minY),
+        maxX: Math.max(edge.maxX, own.maxX),
+        maxY: Math.max(edge.maxY, own.maxY),
       };
     };
     const allowed = { false: allowedFor(false), true: allowedFor(true) };
@@ -1213,16 +1548,19 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     if (!ornament && has(true)) {
       const bounds = of(items, true);
       const near =
-        bounds.minX < safe + NEAR_TRIM ||
-        bounds.minY < safe + NEAR_TRIM ||
-        bounds.maxX > 1 - safe - NEAR_TRIM ||
-        bounds.maxY > 1 - safe - NEAR_TRIM;
+        bounds.minX < safeBox.minX + NEAR_TRIM ||
+        bounds.minY < safeBox.minY + NEAR_TRIM ||
+        bounds.maxX > safeBox.maxX - NEAR_TRIM ||
+        bounds.maxY > safeBox.maxY - NEAR_TRIM;
       if (near) problems.push({ id: element.id, kind: "near-trim", severity: "info", message: "Close to where the page is trimmed." });
     }
 
     group.refs.forEach((ref, index) => putAt(design, ref, items[index]));
     // For a sticker the owner added, the correction to its own position.
-    effective[element.id] = { dx, dy, scale: s, rotate };
+    // A sticker's correction is to where it is stored, so it carries the
+    // move it took to follow its page as well (`followed`).
+    const follow = followed.get(element.id);
+    effective[element.id] = follow ? { dx: dx + follow.dx, dy, scale: s * follow.scale, rotate } : { dx, dy, scale: s, rotate };
     moved.add(element.id);
     element.edited = true;
   }
@@ -1358,6 +1696,43 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     }
   }
 
+  // Words the owner changed that are still past the print-safe line: moved
+  // back as far as they go and set as small as they read, and too long for
+  // the room even so. As they are they would print into the trim, so it is
+  // said, and the order asks first (`edit-check.ts`). Never for the design's
+  // own words: the line is the safe area or wherever the design put them.
+  for (const element of visible) {
+    if (!element.edited || element.kind !== "text") continue;
+    if (problems.some((problem) => problem.id === element.id && problem.kind === "words-cut")) continue;
+    const now = boundsOf([element.polygon]);
+    // The same allowance the keeping-inside gives (above): the safe line, or
+    // as far out as the design itself put this group's words and photographs.
+    const designed = element.added ? null : before.get(element.id);
+    const designedPolygons = designed
+      ? designed.items
+          .map((item, index) => {
+            const ref = designed.refs[index]!;
+            return ref.layer === "texts" || ref.layer === "prints" || ref.layer === "arcs" ? itemPolygon(ref, item) : null;
+          })
+          .filter((polygon): polygon is Polygon => Boolean(polygon))
+      : [];
+    const was = designedPolygons.length > 0 ? boundsOf(designedPolygons) : { minX: 1, minY: 1, maxX: 0, maxY: 0 };
+    const tolerance = 0.002;
+    const past =
+      now.minX < Math.min(safeBox.minX, was.minX) - tolerance ||
+      now.minY < Math.min(safeBox.minY, was.minY) - tolerance ||
+      now.maxX > Math.max(safeBox.maxX, was.maxX) + tolerance ||
+      now.maxY > Math.max(safeBox.maxY, was.maxY) + tolerance;
+    if (past) {
+      problems.push({
+        id: element.id,
+        kind: "past-trim",
+        severity: "warn",
+        message: "These words reach past where the page is trimmed. Shorten them or make them smaller, or they will print cut off.",
+      });
+    }
+  }
+
   // Off the page entirely, what the owner took off it; refs closed up behind it.
   const keepIndex = new Map<ElementLayer, number[]>();
   const layers: ElementLayer[] = ["texts", "prints", "under", "over", "doodles", "arcs"];
@@ -1388,5 +1763,5 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     shown.push({ ...element, origin: element.ref, ref, followers: element.followers.map(remap).filter((entry): entry is ElementRef => Boolean(entry)) });
   }
 
-  return { design: out, elements: shown, hidden, problems, stale: stale && hasPageEdits(edits), effective };
+  return { design: out, elements: shown, hidden, problems, stale: stale && hasPageEdits(edits), effective, contentScale: room.scale };
 }

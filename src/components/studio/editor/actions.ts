@@ -47,6 +47,8 @@ export function commitGeometry(surface: EditSurface, id: string, result: EditedP
       cy: record.cy + (effective?.dy ?? 0),
       size: record.size * (effective?.scale ?? 1),
       rotation: record.rotation,
+      // Where it is on the page as drawn now (`AddedOrnament.placedScale`).
+      placedScale: result.contentScale,
     };
     store().editPage(surface.target, (edits, theme) => updateAdded(edits, record.id, fixed, theme));
     track("element_edited", { kind: "sticker", how: "gesture" });
@@ -84,6 +86,7 @@ export function adjustElement(
           cy: element.box.cy + dy,
           size: Math.min(0.9, Math.max(0.02, element.box.w * factor)),
           rotation: record.rotation + turn,
+          placedScale: surface.edited.contentScale,
         },
         theme,
       ),
@@ -225,7 +228,19 @@ export function addSticker(surface: EditSurface, piece: KitPiece): string {
   }
   const id = newAddedId();
   store().editPage(surface.target, (edits, theme) =>
-    addOrnament(edits, { id, art: piece.art, ...spot, size, rotation: 0, ...(piece.sticker ? { sticker: true } : {}) }, theme),
+    addOrnament(
+      edits,
+      {
+        id,
+        art: piece.art,
+        ...spot,
+        size,
+        rotation: 0,
+        ...(piece.sticker ? { sticker: true } : {}),
+        placedScale: surface.edited.contentScale,
+      },
+      theme,
+    ),
   );
   useEditor.getState().select(surface.slideKey, `a:${id}`);
   useEditor.getState().announce(`${piece.label} added. Drag it where you want it.`);

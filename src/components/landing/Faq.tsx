@@ -33,7 +33,7 @@ const extraChapterRates = CHAPTER_TIERS.filter((tier) => tier.ratePerChapter > 0
   )
   .join(" and ");
 
-/** "During our launch sale, every hardcover is 25% off until November 30, so it starts at $52.49." */
+/** "During our launch sale, every hardcover is 25% off until December 31, so it starts at $52.49." */
 const saleNote = () =>
   launchSaleActive()
     ? ` During our ${LAUNCH_SALE.name.toLowerCase()}, every hardcover is ${LAUNCH_SALE_PERCENT}% off until ${LAUNCH_SALE.lastDayLabel}, so it starts at ${formatUsd(chargedPrice(BASE_CHAPTERS))}.`

@@ -3,7 +3,7 @@ import { classic } from "@/lib/book/design/designs/classic";
 import { modern } from "@/lib/book/design/designs/modern";
 import { designScrapbookPage } from "@/lib/book/design/designs/scrapbook";
 import { photoCaption, type DesignContext, type PageDesign } from "@/lib/book/design/primitives";
-import { applyEdits, hasPageEdits, pageEditsOf, type EditedPage } from "@/lib/book/design/overrides";
+import { applyEdits, hasPageEdits, pageEditsOf, withGutterSpace, type EditedPage } from "@/lib/book/design/overrides";
 import { isDecorated, legacyTheme, resolveTheme } from "@/lib/book/design/theme";
 import { resolvePalette } from "@/lib/book/palette";
 import { cameraDate } from "@/lib/photo/dates";
@@ -60,8 +60,16 @@ export {
  * written against them.
  */
 
-/** Draws one page of a book in a given theme. */
+/**
+ * Draws one page of a book in a given theme, with room made on its bound
+ * edge for the binding of a thick book (`withGutterSpace`). Every page the
+ * screen, the editor and the print file draw comes through here.
+ */
 function themePage(theme: ThemeId, page: BookPage, context: DesignContext): PageDesign {
+  return withGutterSpace(drawnInTheme(theme, page, context), { page, context, theme });
+}
+
+function drawnInTheme(theme: ThemeId, page: BookPage, context: DesignContext): PageDesign {
   switch (theme) {
     case "classic":
       return classic.designPage(page, context);

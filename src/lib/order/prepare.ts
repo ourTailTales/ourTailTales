@@ -1,4 +1,6 @@
+import { unwrittenChapters } from "@/lib/book/unwritten";
 import {
+  PrintFileProblem,
   forgetPrintFiles,
   postJson,
   printFilesFor,
@@ -65,6 +67,14 @@ export async function prepareOrder(args: PrintFilesInput & {
   placements?: VideoMemoryPlacement[];
   onStatus: (message: string) => void;
 }): Promise<PreparedOrder> {
+  // A chapter with no words would print as photographs under "Chapter 3".
+  // The order button asks first (`Funnel`); this is the same rule where every
+  // order passes, before anything is rendered, created or uploaded.
+  const unwritten = unwrittenChapters(args.chapters, args.pages);
+  if (unwritten) {
+    throw new PrintFileProblem("unwritten_chapters", unwritten.message, unwritten.pages);
+  }
+
   // Usually already made, or under way, while the buy sheet was open
   // (`prerenderPrintFiles`); made now if the book has changed since.
   const files = await printFilesFor(args, args.onStatus);

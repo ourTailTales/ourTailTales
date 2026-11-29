@@ -197,6 +197,7 @@ export function PageEditLayer({
             cy: current.added.cy + dy,
             size: Math.min(0.9, Math.max(0.02, current.added.size * factor)),
             rotation: snapAngle(current.added.rotation + turn),
+            placedScale: surface.edited.contentScale,
           },
           surface.theme,
         );

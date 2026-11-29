@@ -25,9 +25,47 @@ export function luluBaseUrl(): string {
   return readEnv("LULU_ENV") === "production" ? PRODUCTION_BASE : SANDBOX_BASE;
 }
 
+/**
+ * The book we sell, as Lulu names it: 8.5 x 8.5in square (`0850X0850`), full
+ * colour (`FC`), premium quality (`PRE`), hardcover casewrap (`CW`), 80#
+ * coated white paper at 444 pages to the inch (`080CW444`), matte cover
+ * (`MXX`). The package `docs/AI_AGENT_HANDOFF.md` verified, the one every
+ * page and cover is designed for, and the one the price and the delivery
+ * quote on the site were checked against (`lib/offer.ts`).
+ *
+ * Set in code, not read from the environment. It used to come only from
+ * `LULU_POD_PACKAGE_ID`, a sensitive variable nobody can read back, so
+ * nothing could show which book production was buying: a gloss, standard
+ * colour or paperback package would have been quoted, charged and printed
+ * without a word. Production's own answers for the cover (19 x 10.25in at
+ * 24 pages, 19.25 at 124, 19.688 at 304, read 29 November 2026) match Lulu's
+ * template for this package, but they cannot tell colour, paper or finish
+ * apart. Now they need not.
+ */
+export const HARDCOVER_POD_PACKAGE_ID = "0850X0850.FC.PRE.CW.080CW444.MXX";
+
+let reportedOtherPackage = false;
+
 export function luluPodPackageId(): string {
-  const [id] = requireEnv("LULU_POD_PACKAGE_ID");
-  return id;
+  // A different package still set in the environment is said, once, and
+  // never used: changing the book is a change to this file and its designs.
+  const configured = readEnv("LULU_POD_PACKAGE_ID")?.trim();
+  if (configured && configured !== HARDCOVER_POD_PACKAGE_ID && !reportedOtherPackage) {
+    reportedOtherPackage = true;
+    console.error(
+      `[ourTailTales] LULU_POD_PACKAGE_ID is "${configured}", but every book is ordered as ${HARDCOVER_POD_PACKAGE_ID}.`,
+    );
+    void import("@/lib/ops/alert")
+      .then(({ alertOps }) =>
+        alertOps("LULU_POD_PACKAGE_ID differs from the book we sell", {
+          environment: configured,
+          ordered: HARDCOVER_POD_PACKAGE_ID,
+          note: "Books are ordered as the package in code. Remove or correct the variable.",
+        }),
+      )
+      .catch(() => undefined);
+  }
+  return HARDCOVER_POD_PACKAGE_ID;
 }
 
 async function accessToken(): Promise<string> {
