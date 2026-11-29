@@ -194,6 +194,12 @@ export type EditedPage = {
    * back never has a dead zone in it.
    */
   effective: Record<string, Required<Pick<ElementEdit, "dx" | "dy" | "scale" | "rotate">>>;
+  /**
+   * How large the page's own content is drawn: 1, or less on a page made
+   * room for the binding or the hinge. Recorded on a sticker as it is placed
+   * (`AddedOrnament.placedScale`).
+   */
+  contentScale: number;
 };
 
 /* ------------------------------ the page's edits ------------------------------ */
@@ -1252,6 +1258,29 @@ function circlePolygon(x: number, y: number, r: number): Polygon {
 }
 
 /**
+ * How a page's content is drawn after room is made at its bound edge: made
+ * `scale` as large about the outer safe line `outer` (`makeRoomAtEdge`).
+ * Scale 1 where no room is made.
+ */
+export function roomOf(args: Pick<EditArgs, "page" | "space" | "surface">): { outer: number; scale: number } {
+  if (args.space === "cover") {
+    const surface = args.surface ?? "cover";
+    const safe = coverSafeBounds(surface);
+    return {
+      outer: surface === "cover" ? safe.maxX : safe.minX,
+      scale: (safe.maxX - safe.minX) / (1 - 2 * SAFE_EDGE.cover),
+    };
+  }
+  const page = args.page;
+  if (!page || !((page.gutter ?? 0) > 0)) return { outer: 1 - SAFE, scale: 1 };
+  const safe = safeBounds(page);
+  return {
+    outer: boundEdge(page.pageNumber) === "left" ? safe.maxX : safe.minX,
+    scale: (safe.maxX - safe.minX) / (1 - 2 * SAFE),
+  };
+}
+
+/**
  * The page with the owner's edits on it.
  *
  * Pure: the same design and edits give the same page, on screen and in
@@ -1276,12 +1305,24 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
         : { minX: safe, minY: safe, maxX: 1 - safe, maxY: 1 - safe };
   const ornamentEdge = ORNAMENT_EDGE[args.space];
 
-  // What the owner stuck on themselves, from the theme's kit.
+  // What the owner stuck on themselves, from the theme's kit. Put where it
+  // was put on the page as it was drawn then: if the page's content has
+  // since been drawn at another size (room made for the binding of a book
+  // that grew), the sticker goes with it, as everything under it did.
+  const room = roomOf(args);
+  /** The move each sticker took to follow its page, by id, for the editor. */
+  const followed = new Map<string, { dx: number; scale: number }>();
   if (same && edits?.added?.length) {
     const { tint } = stickerKit(args.context, args.theme);
     for (const added of edits.added) {
       if (!hasArt(added.art)) continue;
-      const shape = addedShape(added, tint);
+      const ratio = room.scale / (added.placedScale && added.placedScale > 0 ? added.placedScale : 1);
+      const placed =
+        Math.abs(ratio - 1) > 1e-6
+          ? { ...added, cx: room.outer + ratio * (added.cx - room.outer), size: added.size * ratio }
+          : added;
+      if (placed !== added) followed.set(`a:${added.id}`, { dx: placed.cx - added.cx, scale: ratio });
+      const shape = addedShape(placed, tint);
       design.over.push(shape);
       elements.push({
         id: `a:${added.id}`,
@@ -1516,7 +1557,10 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
 
     group.refs.forEach((ref, index) => putAt(design, ref, items[index]));
     // For a sticker the owner added, the correction to its own position.
-    effective[element.id] = { dx, dy, scale: s, rotate };
+    // A sticker's correction is to where it is stored, so it carries the
+    // move it took to follow its page as well (`followed`).
+    const follow = followed.get(element.id);
+    effective[element.id] = follow ? { dx: dx + follow.dx, dy, scale: s * follow.scale, rotate } : { dx, dy, scale: s, rotate };
     moved.add(element.id);
     element.edited = true;
   }
@@ -1719,5 +1763,5 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
     shown.push({ ...element, origin: element.ref, ref, followers: element.followers.map(remap).filter((entry): entry is ElementRef => Boolean(entry)) });
   }
 
-  return { design: out, elements: shown, hidden, problems, stale: stale && hasPageEdits(edits), effective };
+  return { design: out, elements: shown, hidden, problems, stale: stale && hasPageEdits(edits), effective, contentScale: room.scale };
 }

@@ -120,7 +120,8 @@ describe("the delivery phone number", () => {
 
   it("refuses the number Lulu refused on the live site, and others without an area code", () => {
     // "5541234" passed the old seven-character rule; Lulu's quote then failed.
-    for (const phone of ["5541234", "554-1234", "415-554-400", "", "   "]) {
+    // Also a short number padded out by the country code, and area codes no US number has.
+    for (const phone of ["5541234", "554-1234", "415-554-400", "", "   ", "+1 415 554 400", "1415554400", "015-554-4000", "415-054-4000", "+1 015 554 4000"]) {
       expect(phoneProblem(phone), phone).toMatch(/area code/);
       expect(usAddressSchema.safeParse({ ...address, phone }).success, phone).toBe(false);
     }

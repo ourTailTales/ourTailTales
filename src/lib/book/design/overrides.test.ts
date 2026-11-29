@@ -492,3 +492,46 @@ describe("words retyped longer than the design planned", () => {
     }
   });
 });
+
+describe("stickers on a page made room for the binding", () => {
+  const theme: ThemeId = "lake";
+  const { pages, contextFor } = book(theme);
+  const page = firstPhotoPage(pages);
+  const context = contextFor(page);
+
+  it("stay on the photograph they were put on when the book grows into a gutter", () => {
+    const flat = { ...page, gutter: 0 };
+    const bound = { ...page, gutter: 0.5 };
+    const photoAt = (target: BookPage) => {
+      const base = designBasePage(target, context);
+      const photo = identifyElements(base, argsFor(target, context, theme)).find((entry) => entry.kind === "photo")!;
+      return photo.box;
+    };
+    const before = photoAt(flat);
+    // Put on the photograph's top corner while the book was short.
+    const corner = { cx: before.cx + before.w * 0.4, cy: before.cy - before.h * 0.4 };
+    const edits = addOrnament(undefined, { id: "s1", art: "heart", ...corner, size: 0.05, rotation: 0, sticker: true }, theme);
+    const after = photoAt(bound);
+    const drawn = applyEdits(designBasePage(bound, context), edits, argsFor(bound, context, theme));
+    const sticker = element(drawn.elements, (entry) => entry.id === "a:s1");
+    // Where the corner of the photograph is now, give or take the photograph's own move.
+    const ratio = after.w / before.w;
+    expect(sticker.box.cx).toBeCloseTo(after.cx + (corner.cx - before.cx) * ratio, 2);
+    expect(Math.abs(sticker.box.cy - corner.cy)).toBeLessThan(0.02);
+    // The editor carries on from where it is drawn.
+    expect(drawn.effective["a:s1"]?.scale).toBeCloseTo(drawn.contentScale, 6);
+  });
+
+  it("stay exactly where they were put on the page as it is drawn now", () => {
+    const bound = { ...page, gutter: 0.5 };
+    const args = argsFor(bound, context, theme);
+    const base = designBasePage(bound, context);
+    const scale = applyEdits(base, undefined, args).contentScale;
+    expect(scale).toBeLessThan(1);
+    const edits = addOrnament(undefined, { id: "s2", art: "heart", cx: 0.5, cy: 0.5, size: 0.05, rotation: 0, sticker: true, placedScale: scale }, theme);
+    const drawn = applyEdits(base, edits, args);
+    const sticker = element(drawn.elements, (entry) => entry.id === "a:s2");
+    expect(sticker.box.cx).toBeCloseTo(0.5, 6);
+    expect(drawn.effective["a:s2"]).toMatchObject({ dx: 0, dy: 0, scale: 1 });
+  });
+});

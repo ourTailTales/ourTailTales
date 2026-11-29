@@ -50,8 +50,12 @@ export function phoneProblem(raw: string | null | undefined): string | null {
     if (digits.length >= 8 && digits.length <= 15 && LULU_PHONE_PATTERN.test(value)) return null;
     return `Please check the phone number. It should be a full international number, like +44 20 7946 0000.`;
   }
-  const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-  if (national.length !== 10) {
+  // "+1" or a leading 1 is the country code, and then all ten digits follow.
+  const withCountry = value.startsWith("+") || (digits.length === 11 && digits.startsWith("1"));
+  const national = withCountry && digits.startsWith("1") ? digits.slice(1) : digits;
+  // A US area code and exchange never start with 0 or 1, so a short number
+  // padded out by its country code ("1 415 554 400") is not ten digits of one.
+  if (national.length !== 10 || !/^[2-9]\d{2}[2-9]\d{6}$/.test(national)) {
     return `Please add the full phone number with its area code, like ${PHONE_EXAMPLE}.`;
   }
   if (!LULU_PHONE_PATTERN.test(value)) {

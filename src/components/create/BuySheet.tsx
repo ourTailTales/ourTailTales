@@ -148,7 +148,9 @@ export function BuySheet({
       {unwritten ? (
         <div role="status" className="mt-5 rounded-2xl border border-(--ott-blush) bg-(--ott-blush-wash) px-4 py-3 text-sm leading-6 text-(--ott-ink)">
           <p>{unwritten.message}</p>
-          {unwritten.chapters.some((chapter) => !chapter.writing) ? (
+          {/* Offered even while a chapter says it is being written: a run
+              that stopped part way leaves it saying so. */}
+          {unwritten.chapters.length > 0 ? (
             <button
               type="button"
               onClick={onMakeChanges}

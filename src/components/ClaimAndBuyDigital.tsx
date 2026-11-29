@@ -111,6 +111,9 @@ export function ClaimAndBuyDigital({
   const finishClaimAndBuy = async (
     ids: { draftId: string; secret: string } | null = draftId && secret ? { draftId, secret } : null,
   ): Promise<void> => {
+    // Held by the caller (a chapter still to be written): also after a
+    // sign-in that was opened before it was held.
+    if (disabled) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -132,6 +135,7 @@ export function ClaimAndBuyDigital({
   };
 
   const buy = async (): Promise<void> => {
+    if (disabled) return;
     setBusy(true);
     setNotice(null);
     try {

@@ -451,6 +451,14 @@ export type AddedOrnament = {
   flip?: boolean;
   /** Drawn with the white die-cut edge. */
   sticker?: boolean;
+  /**
+   * How large the page's own content was drawn when this was put where it
+   * is (`EditedPage.contentScale`): below 1 on a page made room for the
+   * binding (`withGutterSpace`) or the hinge (`withSpineSpace`). Absent
+   * means 1, before either existed. If the page is later drawn at another
+   * scale (the book grew past 60 or 150 pages), this moves with it.
+   */
+  placedScale?: number;
 };
 
 /** Everything the owner changed on one page. */
