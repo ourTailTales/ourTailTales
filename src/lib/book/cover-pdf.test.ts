@@ -14,6 +14,7 @@ import {
 } from "@/lib/book/cover-pdf";
 import { coverContext, designBackCover, designFrontCover } from "@/lib/book/design/cover";
 import { polygonBounds, textPolygon } from "@/lib/book/design/geometry";
+import { coverSafeBounds } from "@/lib/book/design/overrides";
 import { fontEmbedding } from "@/lib/book/pdf-embedded-fonts";
 import { drawable, inkExtent, setFontLoader } from "@/lib/book/pdf-fonts";
 import { brand } from "@/lib/brand";
@@ -179,8 +180,10 @@ describe("the printed wrap", () => {
 
   it("keeps the colophon centred on the back and inside its safe area", async () => {
     // The back is a design laid on the back's trim (0..1 of it), so its
-    // safe area is the half inch of an 8.5in board.
+    // safe area is the half inch of an 8.5in board, and Lulu's 0.625in on
+    // the spine side (its right).
     const safe = 0.5 / 8.5;
+    const board = coverSafeBounds("back");
     for (const themeId of ["classic", "bold", "garden", "seaside", "woodland"] as const) {
       const chapters = [{ ...CHAPTER, places: [{ city: "Cannon Beach", region: "Oregon" }] }];
       const back = designBackCover(coverContext({ meta: { ...meta("classic"), themeId }, chapters }));
@@ -189,9 +192,11 @@ describe("the printed wrap", () => {
         expect(block, `${themeId} ${text}`).toBeDefined();
         const box = polygonBounds(textPolygon(block!)!);
         expect(box.minX).toBeGreaterThanOrEqual(safe);
-        expect(box.maxX).toBeLessThanOrEqual(1 - safe);
+        expect(box.maxX).toBeLessThanOrEqual(board.maxX);
         expect(box.maxY).toBeLessThanOrEqual(1 - safe);
-        expect((box.minX + box.maxX) / 2).toBeCloseTo(0.5, 2);
+        // Centred in the board's safe area, which is a sixteenth of an inch
+        // further from the spine than the trim's middle.
+        expect((box.minX + box.maxX) / 2).toBeCloseTo((board.minX + board.maxX) / 2, 2);
       }
       const { drawn } = await renderAndRecord({ themeId });
       expect(drawn.some((entry) => entry.text === brand.name), themeId).toBe(true);

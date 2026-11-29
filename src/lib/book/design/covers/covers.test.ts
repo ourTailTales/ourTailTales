@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import { coverPanels } from "@/lib/book/coverGeometry";
 import { COVER_LAYOUTS } from "@/lib/book/coverLayouts";
 import { coverContext, coverLetterings, designBackCover, designFrontCover, designSpine, editableFrontCover } from "@/lib/book/design/cover";
 import { collagePhotos, dressFor } from "@/lib/book/design/covers";
 import { subjectZone } from "@/lib/book/design/covers/parts";
 import { FACES } from "@/lib/book/design/faces";
-import { insidePage, ornamentPolygon, photoPolygon, polygonsTouch } from "@/lib/book/design/geometry";
+import { insidePage, ornamentPolygon, photoPolygon, polygonBounds, polygonsTouch, textPolygon } from "@/lib/book/design/geometry";
 import { THEMES } from "@/lib/book/design/no-truncation.fixture";
 import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
 import type { OrnamentShape, PageDesign } from "@/lib/book/design/primitives";
+import { contrastRatio, parseHex } from "@/lib/book/palette";
 import type { BookMeta, Chapter, CoverLayoutId } from "@/types/book";
 import type { PhotoAsset } from "@/types/photo";
 import type { SceneId, ThemeId } from "@/types/theme";
@@ -187,5 +189,70 @@ describe("every cover style, in every theme", () => {
         expect(spine.paper).toMatch(/^#[0-9a-f]{6}$/i);
       }
     }
+  });
+});
+
+describe("the cover as it is bound", () => {
+  const inch = 1 / 8.5;
+
+  it("prints the spine on the back's own ground, its name legible on it", () => {
+    for (const theme of THEMES) {
+      for (const layout of COVER_LAYOUTS) {
+        const { context } = book(theme, layout.id);
+        const spine = designSpine(context);
+        const back = designBackCover(context);
+        // Lulu: keep the spine the same colour as the rest of the cover; the folds can shift 0.125in.
+        expect(spine.paper.toLowerCase(), `${theme} ${layout.id}`).toBe(back.paper.toLowerCase());
+        const ground = parseHex(spine.paper)!;
+        const ink = parseHex(spine.ink)!;
+        expect(contrastRatio(ground, ink), `${theme} ${layout.id} ${spine.ink} on ${spine.paper}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("carries an edge-to-edge photograph onto the board's overhang, never onto the spine", () => {
+    for (const theme of THEMES) {
+      for (const layout of COVER_LAYOUTS) {
+        const { context } = book(theme, layout.id);
+        for (const print of designFrontCover(context).prints) {
+          if (!print.edgeToEdge || print.rotation) continue;
+          const left = print.cx - print.w / 2;
+          const right = print.cx + print.w / 2;
+          const top = print.cy - print.h / 2;
+          const bottom = print.cy + print.h / 2;
+          const where = `${theme} ${layout.id}`;
+          // The spine side (the front's left) stops at the fold.
+          expect(left, where).toBeGreaterThanOrEqual(-1e-6);
+          // Every other edge it reaches, it reaches a quarter inch past the trim.
+          if (right > 1 - 1e-3) expect(right, where).toBeCloseTo(1 + 0.25 * inch, 6);
+          if (top < 1e-3) expect(top, where).toBeCloseTo(-0.25 * inch, 6);
+          if (bottom > 1 - 1e-3) expect(bottom, where).toBeCloseTo(1 + 0.25 * inch, 6);
+        }
+      }
+    }
+  });
+
+  it("keeps the words on both boards 0.625in from the spine and half an inch from the other edges", () => {
+    for (const theme of THEMES) {
+      for (const layout of COVER_LAYOUTS) {
+        const { context } = book(theme, layout.id);
+        for (const [surface, design] of [["cover", designFrontCover(context)], ["back", designBackCover(context)]] as const) {
+          for (const block of design.texts) {
+            const polygon = textPolygon(block);
+            if (!polygon) continue;
+            const box = polygonBounds(polygon);
+            const where = `${theme} ${layout.id} ${surface} "${block.paragraphs[0]?.text.slice(0, 20)}"`;
+            if (surface === "cover") expect(box.minX, where).toBeGreaterThanOrEqual(0.625 * inch - 0.002);
+            else expect(box.maxX, where).toBeLessThanOrEqual(1 - 0.625 * inch + 0.002);
+          }
+        }
+      }
+    }
+  });
+
+  it("keeps the spine's name an eighth of an inch from each fold", () => {
+    const panels = coverPanels({ width: 1386, height: 738 });
+    expect(panels.spine.safe.x - panels.spine.trim.x).toBeCloseTo(9, 6);
+    expect(panels.spine.trim.x + panels.spine.trim.width - (panels.spine.safe.x + panels.spine.safe.width)).toBeCloseTo(9, 6);
   });
 });

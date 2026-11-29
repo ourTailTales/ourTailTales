@@ -31,11 +31,36 @@ export type Rect = { x: number; y: number; width: number; height: number };
 
 /**
  * Lulu's guidance for a casewrap cover: keep type and anything else that must
- * not be lost at least half an inch inside the trim of each board, and a
- * sixteenth of an inch clear of each spine fold.
+ * not be lost at least half an inch inside the trim of each board, and an
+ * eighth of an inch clear of each spine fold ("be sure there is 0.125"
+ * blank space on both sides of your type", Lulu's casewrap help; it was a
+ * sixteenth here).
  */
 export const COVER_SAFETY_PT = 0.5 * PT_PER_INCH;
-export const SPINE_SAFETY_PT = 0.0625 * PT_PER_INCH;
+export const SPINE_SAFETY_PT = 0.125 * PT_PER_INCH;
+
+/**
+ * How much of the cover past the 8.5in trim shows on the closed book, on the
+ * head, the tail and the fore-edge of each board (never on the spine side).
+ *
+ * The boards are larger than the pages they hold: Lulu's casewrap help gives
+ * the overhang as 0.125in, "can range from 0.125 inches to 0.25 inches",
+ * and its official template for this book (8.5 x 8.5in casewrap, fetched 29
+ * November 2026 at 24, 124 and 304 pages) draws the board as 8.75 x 9in,
+ * a quarter inch past the trim on those three sides. The code treated that
+ * strip as bleed: a full-photo cover showed the mirrored copy of its photo
+ * there, and a theme's sky that stopped just past the trim left a line of
+ * paper. Up to here is printed as the face of the board.
+ */
+export const BOARD_OVERHANG_INCHES = 0.25;
+
+/**
+ * How far type keeps from the spine on each board: Lulu's template puts the
+ * safety line 0.625in from the spine edge, clear of the hinge (the fold a
+ * quarter inch from the spine) and of the eighth of an inch the cover can
+ * shift. Half an inch on the other three sides, as before.
+ */
+export const SPINE_SIDE_SAFETY_INCHES = 0.625;
 
 /** One board of the cover: what the reader sees, and what is printed for it. */
 export type CoverPanel = {
@@ -184,13 +209,13 @@ export function coverDimensionsFromLulu(data: {
   const expectedHeight = TRIM_INCHES + edgeInches * 2;
   if (Math.abs(heightInches - expectedHeight) > LULU_HEIGHT_TOLERANCE_INCHES) {
     throw new Error(
-      `Lulu's cover is ${heightInches.toFixed(3)}in tall; an ${TRIM_INCHES}in casewrap cover is ${expectedHeight.toFixed(3)}in. Check LULU_POD_PACKAGE_ID.`,
+      `Lulu's cover is ${heightInches.toFixed(3)}in tall; an ${TRIM_INCHES}in casewrap cover is ${expectedHeight.toFixed(3)}in. Check HARDCOVER_POD_PACKAGE_ID (lulu/client.ts).`,
     );
   }
   const spineInches = widthInches - TRIM_INCHES * 2 - edgeInches * 2;
   if (spineInches < -LULU_HEIGHT_TOLERANCE_INCHES || spineInches > MAX_SPINE_INCHES) {
     throw new Error(
-      `Lulu's cover is ${widthInches.toFixed(3)}in wide, which leaves a ${spineInches.toFixed(3)}in spine. Check LULU_POD_PACKAGE_ID.`,
+      `Lulu's cover is ${widthInches.toFixed(3)}in wide, which leaves a ${spineInches.toFixed(3)}in spine. Check HARDCOVER_POD_PACKAGE_ID (lulu/client.ts).`,
     );
   }
 

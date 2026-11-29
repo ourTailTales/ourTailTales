@@ -36,6 +36,7 @@ import { DECOR_EDGE } from "@/lib/book/design/themes/decorate";
 import { STICKERS, forPet, petKind } from "@/lib/book/design/themes/kits";
 import { styleFor } from "@/lib/book/design/themes/styles";
 import { boundEdge, safeBounds } from "@/lib/book/gutter";
+import { SPINE_SIDE_SAFETY_INCHES } from "@/lib/book/coverGeometry";
 import { BLEED_INCHES, PAGE_INCHES, SAFE } from "@/lib/book/layouts";
 import { photoPageIndex, titlePageHeading } from "@/lib/book/pagination";
 import { brand } from "@/lib/brand";
@@ -993,9 +994,79 @@ export function withGutterSpace(design: PageDesign, args: Omit<EditArgs, "space"
   const page = args.page;
   const gutter = page?.gutter ?? 0;
   if (!page || !(gutter > 0)) return design;
+  return makeRoomAtEdge(design, {
+    args: { ...args, space: "page" },
+    bound: boundEdge(page.pageNumber),
+    safe: safeBounds(page),
+    baseSafe: SAFE,
+    trimEdge: TRIM_EDGE,
+  });
+}
 
-  const safe = safeBounds(page);
-  const outer = boundEdge(page.pageNumber) === "left" ? safe.maxX : safe.minX;
+/** Lulu's safety line on the spine side of a board, as a share of its 8.5in trim. */
+export const COVER_SPINE_SAFE = SPINE_SIDE_SAFETY_INCHES / 8.5;
+
+/**
+ * Where words and photographs keep to on a cover board: half an inch inside
+ * the trim on the head, tail and fore-edge, and Lulu's 0.625in from the
+ * spine (`coverGeometry.ts`). The front is bound on its left, the back on
+ * its right.
+ */
+export function coverSafeBounds(surface: "cover" | "back"): Bounds {
+  const edge = SAFE_EDGE.cover;
+  return {
+    minX: surface === "cover" ? COVER_SPINE_SAFE : edge,
+    minY: edge,
+    maxX: 1 - (surface === "back" ? COVER_SPINE_SAFE : edge),
+    maxY: 1 - edge,
+  };
+}
+
+/**
+ * A cover board as its style drew it, made room for the hinge: everything
+ * that sits on the board moves away from the spine and is drawn 1.7%
+ * smaller, as the pages do for the gutter (`withGutterSpace`), so what was
+ * half an inch from the spine is now Lulu's 0.625in. What runs off the
+ * board is left as it is.
+ */
+export function withSpineSpace(
+  design: PageDesign,
+  args: Omit<EditArgs, "space" | "page">,
+  /** Where nothing may newly go: the pet in an edge-to-edge photograph (`covers/parts` `subjectZone`). */
+  keepClear: readonly Polygon[] = [],
+): PageDesign {
+  const surface = args.surface ?? "cover";
+  return makeRoomAtEdge(design, {
+    args: { ...args, page: null, space: "cover" },
+    bound: surface === "cover" ? "left" : "right",
+    safe: coverSafeBounds(surface),
+    baseSafe: SAFE_EDGE.cover,
+    // The cover's square is its trim: anything outside it prints past the trim.
+    trimEdge: 0,
+    keepClear,
+  });
+}
+
+function makeRoomAtEdge(
+  design: PageDesign,
+  room: {
+    args: EditArgs;
+    /** The edge that is bound. */
+    bound: "left" | "right";
+    /** The safe area wanted, with the extra room on the bound edge. */
+    safe: Bounds;
+    /** The margin the design was drawn to, the same on every side. */
+    baseSafe: number;
+    /** Where the trim is, as a share of the square: past it is bleed. */
+    trimEdge: number;
+    /** Zones nothing moved may newly touch, besides what prints to the edge. */
+    keepClear?: readonly Polygon[];
+  },
+): PageDesign {
+  const { args, safe, baseSafe } = room;
+  const TRIM_EDGE = room.trimEdge;
+  const SAFE = baseSafe;
+  const outer = room.bound === "left" ? safe.maxX : safe.minX;
   const scale = (safe.maxX - safe.minX) / (1 - 2 * SAFE);
   const out = cloneDesign(design);
 
@@ -1003,7 +1074,7 @@ export function withGutterSpace(design: PageDesign, args: Omit<EditArgs, "space"
   const units: ElementRef[][] = [];
   const claimed = new Set<string>();
   const key = (ref: ElementRef) => `${ref.layer}:${ref.index}`;
-  for (const element of identifyElements(design, { ...args, space: "page" })) {
+  for (const element of identifyElements(design, args)) {
     const refs = [element.ref, ...element.followers].filter((ref) => !claimed.has(key(ref)));
     refs.forEach((ref) => claimed.add(key(ref)));
     if (refs.length > 0) units.push(refs);
@@ -1025,14 +1096,20 @@ export function withGutterSpace(design: PageDesign, args: Omit<EditArgs, "space"
     const polygons = refs.map((ref) => itemPolygon(ref, itemAt(design, ref)));
     if (polygons.some((polygon) => !polygon)) continue;
     const bounds = boundsOf(polygons as Polygon[]);
+    // Reaching the trim counts: a photograph cut to the trim's edge (a
+    // full-photo cover's, exactly 0 to 1) is printed to the edge, and moved
+    // it would leave a line of paper at the fold.
+    const touch = 1e-4;
     const bleeds =
-      bounds.minX < TRIM_EDGE ||
-      bounds.minY < TRIM_EDGE ||
-      bounds.maxX > 1 - TRIM_EDGE ||
-      bounds.maxY > 1 - TRIM_EDGE;
+      bounds.minX <= TRIM_EDGE + touch ||
+      bounds.minY <= TRIM_EDGE + touch ||
+      bounds.maxX >= 1 - TRIM_EDGE - touch ||
+      bounds.maxY >= 1 - TRIM_EDGE - touch ||
+      refs.some((ref) => ref.layer === "prints" && (itemAt(design, ref) as Print).edgeToEdge);
     if (!bleeds) floating.push({ refs, bounds });
     else fixed.push(...(polygons as Polygon[]));
   }
+  fixed.push(...(room.keepClear ?? []));
 
   // Pieces close together move as one, so what is near something stays as
   // near it: a caption by its photograph, a label tucked beside a tilted
@@ -1109,7 +1186,7 @@ export function withGutterSpace(design: PageDesign, args: Omit<EditArgs, "space"
         } else {
           // Wider than the room: its outer edge on the outer safe line, and as
           // far from the binding as it can be.
-          shift = boundEdge(page.pageNumber) === "left" ? safe.maxX - placed.maxX : safe.minX - placed.minX;
+          shift = room.bound === "left" ? safe.maxX - placed.maxX : safe.minX - placed.minX;
         }
         move = { ...move, dx: move.dx + shift };
       }
@@ -1123,12 +1200,15 @@ export function withGutterSpace(design: PageDesign, args: Omit<EditArgs, "space"
     const original = refs.map((ref) => itemPolygon(ref, itemAt(design, ref))!);
     // With a little room kept between them, as the design had (0.09in).
     const CLEAR = 0.01;
+    const touches = (polygons: Polygon[], edge: Polygon, pad: number) =>
+      polygons.some((polygon) => polygonsTouch(polygon, edge, pad));
     const newlyTouching = (shift: number) =>
-      fixed.some(
-        (edge) =>
-          !original.some((polygon) => polygonsTouch(polygon, edge, CLEAR)) &&
-          polygonsAt(shift).some((polygon) => polygonsTouch(polygon, edge, CLEAR)),
-      );
+      fixed.some((edge) => {
+        if (touches(original, edge, 0)) return false;
+        // Never into it; and no nearer than the room kept, where the design kept that much.
+        const pad = touches(original, edge, CLEAR) ? 0 : CLEAR;
+        return touches(polygonsAt(shift), edge, pad);
+      });
     if (fixed.length > 0 && newlyTouching(0)) {
       const back = -move.dx;
       if (!newlyTouching(back)) {
@@ -1191,7 +1271,9 @@ export function applyEdits(base: PageDesign, edits: PageEdits | null | undefined
   const safeBox =
     args.space === "page" && args.page
       ? safeBounds(args.page)
-      : { minX: safe, minY: safe, maxX: 1 - safe, maxY: 1 - safe };
+      : args.space === "cover" && args.surface
+        ? coverSafeBounds(args.surface)
+        : { minX: safe, minY: safe, maxX: 1 - safe, maxY: 1 - safe };
   const ornamentEdge = ORNAMENT_EDGE[args.space];
 
   // What the owner stuck on themselves, from the theme's kit.

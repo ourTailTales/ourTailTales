@@ -520,7 +520,7 @@ export function luluInteriorPages(chapterCount: number): number {
  *
  * Lulu's hardcover (casewrap) minimum. A book shorter than this is padded
  * with blank leaves at the back to reach it — the only place blank paper is
- * ever printed. Confirm against the pod package in `LULU_POD_PACKAGE_ID`
+ * ever printed. Confirm against the pod package in `HARDCOVER_POD_PACKAGE_ID` (`lulu/client.ts`)
  * before changing it: ordering below a package's minimum is rejected at the
  * cover-dimensions call, before the customer pays.
  */

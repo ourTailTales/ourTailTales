@@ -269,6 +269,18 @@ export function safeCrop(context: DesignContext, photoId: string | undefined): P
  * Ornaments laid over an edge-to-edge photograph keep off it.
  */
 export function subjectZone(print: Print): Polygon {
+  // An edge-to-edge photograph is carried past the trim onto the part of the
+  // board that overhangs (`design/cover.ts`); the subject is kept in the
+  // part that is the board's face, as it was before it was carried out.
+  if (print.edgeToEdge && !(print.rotation ?? 0)) {
+    const left = Math.max(0, print.cx - print.w / 2);
+    const right = Math.min(1, print.cx + print.w / 2);
+    const top = Math.max(0, print.cy - print.h / 2);
+    const bottom = Math.min(1, print.cy + print.h / 2);
+    if (right > left && bottom > top) {
+      print = { ...print, cx: (left + right) / 2, cy: (top + bottom) / 2, w: right - left, h: bottom - top };
+    }
+  }
   const w = print.w - print.side * 2;
   const h = print.h - print.side - print.bottom;
   return boxPolygon({ cx: print.cx, cy: print.cy - (print.bottom - print.side) / 2 - h * 0.06, w: w * 0.64, h: h * 0.62, rotation: print.rotation });
