@@ -37,6 +37,8 @@ export type OrderView = {
   hasDraft: boolean;
   hasFrozenRevision: boolean;
   createdAt: string;
+  /** When the payment was confirmed; null until it is. */
+  paidAt: string | null;
 };
 
 /** Server-only read. Never exposes storage paths or Stripe identifiers. */
@@ -47,7 +49,7 @@ export async function readOrder(orderId: string): Promise<OrderView | null> {
   const { data, error } = await supabaseAdmin()
     .from("orders")
     .select(
-      "id, status, email, pet_name, chapter_count, story_pages, total_pages, book_price, credit_price, quantity, shipping_price, tax_price, video_memory_total_cents, video_memory_pack_count, selected_video_count, fulfillment_stage, lulu_print_job_id, lulu_status_message, review_reason, tracking_urls, interior_path, cover_path, frozen_interior_path, book_snapshot, created_at, draft_id",
+      "id, status, email, pet_name, chapter_count, story_pages, total_pages, book_price, credit_price, quantity, shipping_price, tax_price, video_memory_total_cents, video_memory_pack_count, selected_video_count, fulfillment_stage, lulu_print_job_id, lulu_status_message, review_reason, tracking_urls, interior_path, cover_path, frozen_interior_path, book_snapshot, created_at, paid_at, draft_id",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -84,5 +86,6 @@ export async function readOrder(orderId: string): Promise<OrderView | null> {
     hasDraft: Boolean(data.draft_id),
     hasFrozenRevision: Boolean(data.frozen_interior_path && data.book_snapshot && data.cover_path),
     createdAt: data.created_at,
+    paidAt: data.paid_at ?? null,
   };
 }

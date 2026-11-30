@@ -6,7 +6,9 @@ import { CheckoutShell } from "@/components/checkout/CheckoutShell";
 import { OrderSummary } from "@/components/checkout/OrderSummary";
 import { PaymentStep } from "@/components/checkout/PaymentStep";
 import { readEnv } from "@/lib/env";
+import { SHIPPING_LEVEL_LABELS } from "@/lib/lulu/client";
 import { checkoutAccess, stepHref } from "@/lib/order/checkout-access";
+import { deliveryEstimate } from "@/lib/order/delivery-estimate";
 import { readPaymentClientSecret } from "@/lib/order/payment-intent";
 
 export const metadata: Metadata = {
@@ -35,6 +37,12 @@ export default async function CheckoutPaymentPage({
   // amount was fixed. Delivery is where it is fixed again.
   if (order.shippingPrice === null) redirect(stepHref("shipping", order.id, token));
 
+  // When it should arrive if paid for now, on the speed just chosen.
+  const estimate = deliveryEstimate(shipping.level, new Date());
+  const delivery = estimate
+    ? { speed: SHIPPING_LEVEL_LABELS[shipping.level ?? ""] ?? "Standard", window: estimate.short }
+    : null;
+
   const total =
     order.booksTotal -
     order.creditPrice +
@@ -46,7 +54,7 @@ export default async function CheckoutPaymentPage({
     <CheckoutShell
       current="payment"
       href={(step) => stepHref(step, order.id, token)}
-      aside={<OrderSummary order={order} shippingPrice={order.shippingPrice} />}
+      aside={<OrderSummary order={order} shippingPrice={order.shippingPrice} delivery={delivery} />}
     >
       <PaymentStep
         orderId={order.id}

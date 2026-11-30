@@ -82,9 +82,12 @@ export function orderConfirmationEmailHtml(args: {
   total: string;
   orderUrl: string;
   copies?: number;
+  /** When it should arrive on the speed chosen (`lib/order/delivery-estimate`). */
+  arrives?: { speed: string; between: string } | null;
 }): string {
   const name = args.petName.trim();
   const copies = args.copies ?? 1;
+  const arrives = args.arrives ?? null;
 
   // Sent the moment the payment is confirmed, which is before the files reach
   // the printer. It says what is true at that moment and no more.
@@ -93,9 +96,12 @@ export function orderConfirmationEmailHtml(args: {
     heading: name ? `We have your order for ${possessive(name)} book` : "We have your order",
     body: `
       ${paragraph(
-        "Thank you. Your payment is confirmed. We are getting your book ready to print. Printing and binding take a few days. We will email you again when it ships.",
+        arrives
+          ? `Thank you. Your payment is confirmed. We are getting your book ready to print. With ${arrives.speed.toLowerCase()}, printing included, it should reach you between ${arrives.between}. We will email you again when it ships, with tracking.`
+          : "Thank you. Your payment is confirmed. We are getting your book ready to print. Printing and binding take a few days. We will email you again when it ships.",
       )}
       ${detailRow("Order", args.orderId)}
+      ${arrives ? detailRow("Estimated delivery", arrives.between.replace(" and ", " to ")) : ""}
       ${copies > 1 ? detailRow("Copies", String(copies)) : ""}
       ${detailRow("Total", args.total)}
       ${button("See your order", args.orderUrl)}
