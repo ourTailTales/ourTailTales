@@ -9,6 +9,7 @@ import {
 } from "@/lib/posthog-server";
 import {
   calculatePrintJobCost,
+  fetchShippingOptions,
   isOfferedShippingLevel,
 } from "@/lib/lulu/client";
 import {
@@ -18,6 +19,7 @@ import {
   usAddressSchema,
 } from "@/lib/order/address-rules";
 import { booksAfterCredit, expectedOrderAmount, orderCredit } from "@/lib/order/amount";
+import { QUOTED_DAYS_METADATA } from "@/lib/order/payment-intent";
 import { shippingFingerprint } from "@/lib/order/shipping-fingerprint";
 import { calculateSalesTax } from "@/lib/order/tax";
 import { LIMITS, enforceRateLimit } from "@/lib/rate-limit";
@@ -238,6 +240,23 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const quantity = clampCopies(order.quantity);
+
+    // Lulu's own estimate for this speed to this address, printing included,
+    // saved with the amount so the payment page, the confirmation email and
+    // the order page quote it. Lulu gives it only with the shipping options;
+    // without it they fall back to the speed's usual range.
+    let quotedDays: { min: number; max: number } | null = null;
+    try {
+      const options = await fetchShippingOptions(order.total_pages, address as ShippingAddress, quantity);
+      const chosen = options
+        .filter((option) => option.level === shippingLevel && option.total_days_min && option.total_days_max)
+        .sort((a, b) => Number(a.cost_excl_tax ?? Infinity) - Number(b.cost_excl_tax ?? Infinity))[0];
+      if (chosen?.total_days_min && chosen.total_days_max) {
+        quotedDays = { min: chosen.total_days_min, max: chosen.total_days_max };
+      }
+    } catch (quoteError) {
+      console.warn("[ourTailTales] No delivery estimate from Lulu", orderId, quoteError);
+    }
     // The price stored when the order was opened, not one worked out again
     // from the chapter count. The payment webhook checks what was paid against
     // the stored price, so charging from anything else lets the two disagree
@@ -371,6 +390,9 @@ export async function POST(request: Request): Promise<Response> {
           level: shippingLevel,
           quantity,
         }),
+        // An empty value removes a range saved for an earlier speed.
+        [QUOTED_DAYS_METADATA.min]: quotedDays ? String(quotedDays.min) : "",
+        [QUOTED_DAYS_METADATA.max]: quotedDays ? String(quotedDays.max) : "",
       },
     });
 

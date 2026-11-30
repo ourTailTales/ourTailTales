@@ -26,6 +26,14 @@ export const EXPIRED_CHECKOUT_REASON =
   "This checkout expired before it was paid. Nothing was charged.";
 
 /**
+ * The note on an order whose whole payment went back and that nothing more
+ * will be printed for: refunded before it reached the printer, or refunded
+ * after and cancelled at the printer. The order page reads it to say so,
+ * rather than calling a refunded order one "we're looking into".
+ */
+export const REFUNDED_ORDER_REASON = "This order was refunded.";
+
+/**
  * Whether this link may see this checkout, asked once for every step.
  *
  * The id says which order and the token says it is yours; both are checked on

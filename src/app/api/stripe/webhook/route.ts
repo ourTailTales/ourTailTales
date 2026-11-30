@@ -8,6 +8,7 @@ import {
 } from "@/lib/drafts/grant-digital";
 import { cancelPrintJob, fetchPrintJob, LULU_CANCELLABLE } from "@/lib/lulu/client";
 import { DRAFT_PAYMENT_INTENT_COLUMN } from "@/lib/order/after-payment";
+import { REFUNDED_ORDER_REASON } from "@/lib/order/checkout-access";
 import { fulfillPaidIntent } from "@/lib/order/fulfill-payment";
 import { markNeedsReview } from "@/lib/order/submit-print";
 import {
@@ -231,6 +232,18 @@ async function moneyGoingBack(
     // usually hours after it was submitted. Asking used to be left to a
     // person reading an email, by which time it had often gone.
     const canceledAtPrinter = await cancelIfStillPossible(order.lulu_print_job_id);
+    // Refunded and stopped at the printer: the order is over, and its page
+    // should say it was cancelled and refunded, not that it is on hold. A
+    // dispute, or a job the printer would not cancel, stays on hold for a
+    // person.
+    if (canceledAtPrinter && kind === "refunded") {
+      const { error: closeError } = await supabase
+        .from("orders")
+        .update({ status: "canceled", review_reason: REFUNDED_ORDER_REASON })
+        .eq("id", order.id)
+        .eq("status", "needs_review");
+      if (closeError) console.error("[ourTailTales] Could not close a refunded order", order.id, closeError);
+    }
     await alertOps(`An order was ${kind} after it went to the printer`, {
       order: order.id,
       printJob: order.lulu_print_job_id,
@@ -247,7 +260,7 @@ async function moneyGoingBack(
       status: "canceled",
       review_reason:
         kind === "refunded"
-          ? "This order was refunded."
+          ? REFUNDED_ORDER_REASON
           : "This order is on hold while the payment is disputed.",
     })
     .eq("id", order.id)

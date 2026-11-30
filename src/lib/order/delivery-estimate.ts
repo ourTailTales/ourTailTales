@@ -47,8 +47,23 @@ const SHORT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric",
  * in business days (Monday to Friday) from the next one, as Lulu counts.
  * Null for a speed we have no range for.
  */
-export function deliveryEstimate(level: string | null | undefined, from: Date): DeliveryEstimate | null {
-  const days = level ? DELIVERY_DAYS_BY_LEVEL[level] : undefined;
+export function deliveryEstimate(
+  level: string | null | undefined,
+  from: Date,
+  /**
+   * Lulu's own quote for this order (its `total_days_min`/`max` for the
+   * speed and address chosen, saved on the payment, `readQuotedDeliveryDays`).
+   * Used in place of the speed's usual range whenever it is known: Lulu
+   * quoted 11 to 15 days to Massachusetts where the range said 10 to 13.
+   */
+  quoted?: { min: number; max: number } | null,
+): DeliveryEstimate | null {
+  const days =
+    quoted && quoted.min > 0 && quoted.max >= quoted.min
+      ? quoted
+      : level
+        ? DELIVERY_DAYS_BY_LEVEL[level]
+        : undefined;
   if (!days || Number.isNaN(from.getTime())) return null;
   const earliest = addBusinessDays(from, days.min);
   const latest = addBusinessDays(from, days.max);

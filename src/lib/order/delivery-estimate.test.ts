@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { OFFERED_SHIPPING_LEVELS } from "@/lib/lulu/client";
 import { DELIVERY_BUSINESS_DAYS } from "@/lib/offer";
 import { DELIVERY_DAYS_BY_LEVEL, deliveryEstimate } from "@/lib/order/delivery-estimate";
+import { quotedDaysFrom } from "@/lib/order/payment-intent";
 
 describe("when a paid book should arrive", () => {
   it("has a range for every speed checkout offers, Mail the range the home page quotes", () => {
@@ -33,6 +34,23 @@ describe("when a paid book should arrive", () => {
         expect([0, 6]).not.toContain(estimate.latest.getUTCDay());
       }
     }
+  });
+
+  it("uses Lulu's own quote for the order when it was saved", () => {
+    // Lulu quoted 11 to 15 business days to Dudley, Massachusetts, by mail.
+    const quoted = deliveryEstimate("MAIL", new Date("2026-11-30T18:00:00Z"), { min: 11, max: 15 })!;
+    expect(quoted.min).toBe(11);
+    expect(quoted.max).toBe(15);
+    expect(quoted.short).toBe("Dec 15 – Dec 21");
+    // A quote that makes no sense is ignored, not shown.
+    expect(deliveryEstimate("MAIL", new Date("2026-11-30T18:00:00Z"), { min: 0, max: 0 })!.max).toBe(13);
+  });
+
+  it("reads the quote back from the payment, and nothing from a payment without one", () => {
+    expect(quotedDaysFrom({ deliveryDaysMin: "11", deliveryDaysMax: "15" })).toEqual({ min: 11, max: 15 });
+    expect(quotedDaysFrom({ deliveryDaysMin: "", deliveryDaysMax: "" })).toBeNull();
+    expect(quotedDaysFrom({})).toBeNull();
+    expect(quotedDaysFrom({ deliveryDaysMin: "15", deliveryDaysMax: "11" })).toBeNull();
   });
 
   it("says nothing for a speed it has no range for", () => {
