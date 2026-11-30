@@ -32,7 +32,7 @@ class FakeRequest<T> {
 class FakeTransaction {
   oncomplete: (() => void) | null = null;
   onabort: (() => void) | null = null;
-  onerror: (() => void) | null = null;
+  onerror: ((event: { target: FakeRequest<unknown> }) => void) | null = null;
   error: Error | null = null;
   private pending = 0;
   private finished = false;
@@ -43,6 +43,7 @@ class FakeTransaction {
     names: string[],
     private readonly mode: IDBTransactionMode,
     private readonly failWith: Error | null,
+    private putFailure: Error | null,
   ) {
     // Writes go to a copy, which replaces the real thing only on commit.
     this.working = new Map(
@@ -74,12 +75,26 @@ class FakeTransaction {
         request.result = work();
         request.onsuccess?.();
       } catch (error) {
+        // In this order, as a browser does: the request, then the
+        // transaction while its own `error` is still null, then the abort.
         request.error = error as Error;
         request.onerror?.();
+        this.onerror?.({ target: request });
+        this.finished = true;
+        this.error = request.error;
+        this.onabort?.();
+        return;
       }
       this.scheduleCommit();
     }, 0);
     return request;
+  }
+
+  /** The error the next put fails with, once. */
+  takePutFailure(): Error | null {
+    const failure = this.putFailure;
+    this.putFailure = null;
+    return failure;
   }
 
   write(): void {
@@ -122,7 +137,9 @@ class FakeObjectStore {
   put(value: Row): FakeRequest<string> {
     this.transaction.write();
     const key = String(value[this.store.keyPath]);
+    const failure = this.transaction.takePutFailure();
     return this.transaction.request(() => {
+      if (failure) throw failure;
       this.store.rows.set(key, { ...value });
       return key;
     });
@@ -164,11 +181,14 @@ export type MemoryIndexedDb = {
   seed: (store: string, row: Row) => void;
   /** Makes the next `count` read-write transactions abort, as a full disk does. */
   failNextWrites: (count: number) => void;
+  /** Makes the next put fail with `error`, which aborts its transaction. */
+  failNextPut: (error: Error) => void;
 };
 
 export function memoryIndexedDb(): MemoryIndexedDb {
   const databases = new Map<string, Database>();
   let failures = 0;
+  let putFailure: Error | null = null;
 
   const connection = (database: Database) => ({
     get objectStoreNames() {
@@ -190,7 +210,9 @@ export function memoryIndexedDb(): MemoryIndexedDb {
         failures -= 1;
         failWith = new Error("QuotaExceededError");
       }
-      return new FakeTransaction(database, list, mode, failWith);
+      const failPut = mode === "readwrite" ? putFailure : null;
+      if (failPut) putFailure = null;
+      return new FakeTransaction(database, list, mode, failWith, failPut);
     },
     close() {},
   });
@@ -228,6 +250,9 @@ export function memoryIndexedDb(): MemoryIndexedDb {
     },
     failNextWrites: (count) => {
       failures = count;
+    },
+    failNextPut: (error) => {
+      putFailure = error;
     },
   };
 }

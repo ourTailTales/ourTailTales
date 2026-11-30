@@ -469,10 +469,33 @@ function committed(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () =>
-      reject(transaction.error ?? new Error("Local draft storage is full."));
-    transaction.onerror = () =>
-      reject(transaction.error ?? new Error("Local draft storage failed."));
+      reject(storageError(transaction.error, "Local draft storage is full."));
+    // A failed request reaches here before the transaction aborts, so
+    // `transaction.error` is still null: the reason is on the request.
+    transaction.onerror = (event) =>
+      reject(
+        storageError(
+          (event.target as IDBRequest | null)?.error ?? transaction.error,
+          "Local draft storage failed.",
+        ),
+      );
   });
+}
+
+/**
+ * The browser's reason, as an error that is reported under its own name.
+ *
+ * PostHog files every DOMException under the one type "DOMException", and
+ * Safari's carry no stack, so a full disk and a refused write read as the
+ * same issue with nowhere to point at.
+ */
+function storageError(error: DOMException | null, fallback: string): Error {
+  if (!error) return new Error(fallback);
+  const named = new Error(`Local draft storage: ${error.message || error.name}`, {
+    cause: error,
+  });
+  named.name = error.name;
+  return named;
 }
 
 export async function persistLocalDraft(
@@ -1116,16 +1139,14 @@ function openDatabase(): Promise<IDBDatabase> {
       finish("reject", new Error("Another tab is holding local draft storage."));
     request.onsuccess = () => finish("resolve", request.result);
     request.onerror = () =>
-      finish(
-        "reject",
-        request.error ?? new Error("Local draft storage failed."),
-      );
+      finish("reject", storageError(request.error, "Local draft storage failed."));
   });
 }
 
 function requestPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Local draft storage failed."));
+    request.onerror = () =>
+      reject(storageError(request.error, "Local draft storage failed."));
   });
 }

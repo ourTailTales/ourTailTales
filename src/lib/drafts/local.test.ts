@@ -310,6 +310,26 @@ describe("books saved before books had keys of their own", () => {
   });
 });
 
+describe("a write the browser refuses", () => {
+  it("says why a photograph could not be written", async () => {
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    const refused = new DOMException("The operation failed.", "UnknownError");
+    idb.failNextPut(refused);
+
+    const saving = tab.local.persistLocalDraft(
+      book(tab, { petName: "Rex", email: null, photoIds: ["p1"] }),
+    );
+    await expect(saving).rejects.toMatchObject({
+      name: "UnknownError",
+      message: "Local draft storage: The operation failed.",
+      cause: refused,
+    });
+    expect(idb.rows("drafts")).toHaveLength(0);
+    expect(idb.rows("photos")).toHaveLength(0);
+  });
+});
+
 describe("saves that arrive for a book no longer on screen", () => {
   it("drops a save asked for before a different address was opened", async () => {
     const tab = await openTab();
