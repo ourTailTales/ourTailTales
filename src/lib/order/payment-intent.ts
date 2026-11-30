@@ -70,3 +70,36 @@ export async function readPaymentState(orderId: string): Promise<PaymentState> {
     return "open";
   }
 }
+
+/** Where Lulu's day range for the chosen delivery is kept on the payment. */
+export const QUOTED_DAYS_METADATA = { min: "deliveryDaysMin", max: "deliveryDaysMax" } as const;
+
+/** Lulu's day range from a payment's metadata, or null when it was not saved. */
+export function quotedDaysFrom(metadata: Record<string, string> | null | undefined): { min: number; max: number } | null {
+  const min = Number(metadata?.[QUOTED_DAYS_METADATA.min]);
+  const max = Number(metadata?.[QUOTED_DAYS_METADATA.max]);
+  return Number.isInteger(min) && Number.isInteger(max) && min > 0 && max >= min ? { min, max } : null;
+}
+
+/**
+ * Lulu's quoted business days for this order's delivery, printing included,
+ * as saved on its payment when the speed was chosen (`api/stripe/payment-intent`).
+ * Null for an order paid before it was saved, or when Stripe cannot be asked.
+ * Server only; only called once the order's token has been checked.
+ */
+export async function readQuotedDeliveryDays(orderId: string): Promise<{ min: number; max: number } | null> {
+  if (!supabaseConfigured()) return null;
+  try {
+    const { data } = await supabaseAdmin()
+      .from("orders")
+      .select("stripe_payment_intent_id")
+      .eq("id", orderId)
+      .maybeSingle();
+    const intentId = data?.stripe_payment_intent_id;
+    if (!intentId) return null;
+    const intent = await stripeClient().paymentIntents.retrieve(intentId);
+    return quotedDaysFrom(intent.metadata);
+  } catch {
+    return null;
+  }
+}

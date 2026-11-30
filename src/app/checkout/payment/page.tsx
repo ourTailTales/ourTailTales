@@ -9,7 +9,7 @@ import { readEnv } from "@/lib/env";
 import { SHIPPING_LEVEL_LABELS } from "@/lib/lulu/client";
 import { checkoutAccess, stepHref } from "@/lib/order/checkout-access";
 import { deliveryEstimate } from "@/lib/order/delivery-estimate";
-import { readPaymentClientSecret } from "@/lib/order/payment-intent";
+import { readPaymentClientSecret, readQuotedDeliveryDays } from "@/lib/order/payment-intent";
 
 export const metadata: Metadata = {
   title: "Payment",
@@ -38,7 +38,7 @@ export default async function CheckoutPaymentPage({
   if (order.shippingPrice === null) redirect(stepHref("shipping", order.id, token));
 
   // When it should arrive if paid for now, on the speed just chosen.
-  const estimate = deliveryEstimate(shipping.level, new Date());
+  const estimate = deliveryEstimate(shipping.level, new Date(), await readQuotedDeliveryDays(order.id));
   const delivery = estimate
     ? { speed: SHIPPING_LEVEL_LABELS[shipping.level ?? ""] ?? "Standard", window: estimate.short }
     : null;

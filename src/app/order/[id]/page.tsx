@@ -6,10 +6,10 @@ import { InstagramLink } from "@/components/InstagramLink";
 import { readOrder, type OrderView } from "@/lib/order/read";
 import { AutoRefresh } from "@/components/checkout/AutoRefresh";
 import { SHIPPING_LEVEL_LABELS } from "@/lib/lulu/client";
-import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
+import { EXPIRED_CHECKOUT_REASON, REFUNDED_ORDER_REASON } from "@/lib/order/checkout-access";
 import { deliveryEstimate, type DeliveryEstimate } from "@/lib/order/delivery-estimate";
 import { includedPdfUrl, pdfCopyExpected } from "@/lib/order/included-pdf";
-import { readPaymentState, type PaymentState } from "@/lib/order/payment-intent";
+import { readPaymentState, readQuotedDeliveryDays, type PaymentState } from "@/lib/order/payment-intent";
 import { readOrderShipping } from "@/lib/order/shipping";
 import { orderTokenValid } from "@/lib/order/token";
 import { ShareImages } from "@/components/share/ShareImages";
@@ -102,7 +102,8 @@ export default async function OrderPage({
   // Shown from payment until the carrier says it is delivered.
   const inTransit = order && order.paidAt && ["paid", "submitted", "production", "shipped"].includes(order.status);
   const shipping = inTransit ? await readOrderShipping(order.id) : null;
-  const estimate = inTransit && order.paidAt ? deliveryEstimate(shipping?.level, new Date(order.paidAt)) : null;
+  const quoted = inTransit ? await readQuotedDeliveryDays(order.id) : null;
+  const estimate = inTransit && order.paidAt ? deliveryEstimate(shipping?.level, new Date(order.paidAt), quoted) : null;
   const speed = shipping?.level ? (SHIPPING_LEVEL_LABELS[shipping.level] ?? null) : null;
 
   return (
@@ -193,6 +194,9 @@ function OrderDetail({
       order.reviewReason === VIDEO_MEMORIES_STUCK_CUSTOMER);
   const canceled = order.status === "canceled";
   const expired = canceled && order.reviewReason === EXPIRED_CHECKOUT_REASON;
+  const refunded = canceled && order.reviewReason === REFUNDED_ORDER_REASON;
+  const paidTotal =
+    order.booksTotal - order.creditPrice + order.videoMemoryPrice + (order.shippingPrice ?? 0) + order.taxPrice;
 
   return (
     <>
@@ -252,7 +256,16 @@ function OrderDetail({
         </Callout>
       )}
 
-      {needsAttention && !expired && (
+      {refunded && (
+        <Callout tone="warn" title="This order was cancelled and refunded">
+          Your payment of {formatUsd(paidTotal)} has gone back to the card you paid
+          with, and nothing will be printed or charged. Refunds usually show on
+          your statement within 5 to 10 business days. Questions? Email
+          hello@ourtailtales.com.
+        </Callout>
+      )}
+
+      {needsAttention && !expired && !refunded && (
         <Callout
           tone="warn"
           title={canceled ? "This order has been stopped" : "We're looking into this order"}

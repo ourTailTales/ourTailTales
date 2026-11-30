@@ -1,6 +1,7 @@
 import { sendOrderConfirmationEmail } from "@/lib/email/send";
 import { SHIPPING_LEVEL_LABELS } from "@/lib/lulu/client";
 import { deliveryEstimate } from "@/lib/order/delivery-estimate";
+import { readQuotedDeliveryDays } from "@/lib/order/payment-intent";
 import { readOrderShipping } from "@/lib/order/shipping";
 import { alertOps } from "@/lib/ops/alert";
 import { isMissingColumnError } from "@/lib/supabase/missing-column";
@@ -36,7 +37,8 @@ export async function confirmByEmail(orderId: string): Promise<void> {
     // When it should arrive, from the speed chosen and the moment it was
     // paid for. Left out, not guessed, if either cannot be read.
     const shipping = await readOrderShipping(order.id).catch(() => null);
-    const estimate = deliveryEstimate(shipping?.level, new Date(order.paid_at ?? Date.now()));
+    const quoted = await readQuotedDeliveryDays(order.id);
+    const estimate = deliveryEstimate(shipping?.level, new Date(order.paid_at ?? Date.now()), quoted);
     const arrives = estimate
       ? { speed: SHIPPING_LEVEL_LABELS[shipping?.level ?? ""] ?? "standard delivery", between: estimate.between }
       : null;
