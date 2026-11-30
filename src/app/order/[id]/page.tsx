@@ -5,9 +5,12 @@ import { BrandMark } from "@/components/BrandMark";
 import { InstagramLink } from "@/components/InstagramLink";
 import { readOrder, type OrderView } from "@/lib/order/read";
 import { AutoRefresh } from "@/components/checkout/AutoRefresh";
+import { SHIPPING_LEVEL_LABELS } from "@/lib/lulu/client";
 import { EXPIRED_CHECKOUT_REASON } from "@/lib/order/checkout-access";
+import { deliveryEstimate, type DeliveryEstimate } from "@/lib/order/delivery-estimate";
 import { includedPdfUrl, pdfCopyExpected } from "@/lib/order/included-pdf";
 import { readPaymentState, type PaymentState } from "@/lib/order/payment-intent";
+import { readOrderShipping } from "@/lib/order/shipping";
 import { orderTokenValid } from "@/lib/order/token";
 import { ShareImages } from "@/components/share/ShareImages";
 import { shareCoverUrlForOrder } from "@/lib/share/cover-source";
@@ -95,6 +98,12 @@ export default async function OrderPage({
   // one used to land here as a plain "hasn't been paid yet", with no word
   // about why.
   const cardCheckFailed = query.redirect_status === "failed";
+  // When it should arrive, on the speed chosen, counted from the payment.
+  // Shown from payment until the carrier says it is delivered.
+  const inTransit = order && order.paidAt && ["paid", "submitted", "production", "shipped"].includes(order.status);
+  const shipping = inTransit ? await readOrderShipping(order.id) : null;
+  const estimate = inTransit && order.paidAt ? deliveryEstimate(shipping?.level, new Date(order.paidAt)) : null;
+  const speed = shipping?.level ? (SHIPPING_LEVEL_LABELS[shipping.level] ?? null) : null;
 
   return (
     <main className="mx-auto w-full max-w-2xl flex-1 px-5 pb-24 pt-10 sm:pt-16">
@@ -129,6 +138,8 @@ export default async function OrderPage({
           pdfUrl={pdfUrl}
           shareCover={shareCover}
           cardCheckFailed={cardCheckFailed}
+          estimate={estimate}
+          speed={speed}
         />
       )}
     </main>
@@ -148,6 +159,8 @@ function OrderDetail({
   pdfUrl,
   shareCover,
   cardCheckFailed,
+  estimate,
+  speed,
 }: {
   order: OrderView;
   token: string;
@@ -158,6 +171,10 @@ function OrderDetail({
   shareCover: string | null;
   /** Stripe sent the customer back from a card check that did not pass. */
   cardCheckFailed: boolean;
+  /** When it should arrive (`lib/order/delivery-estimate`); null when not on its way. */
+  estimate: DeliveryEstimate | null;
+  /** The delivery speed's name, "Economy mail". */
+  speed: string | null;
 }) {
   const extraCopies = order.quantity - 1;
   const currentIndex = ORDER.indexOf(order.status);
@@ -290,6 +307,15 @@ function OrderDetail({
             </p>
           </section>
         )}
+
+      {!needsAttention && !preparingMemories && estimate ? (
+        <p className="mt-8 rounded-xl bg-periwinkle-wash/40 px-4 py-3 text-sm leading-6 text-ink">
+          <span className="font-semibold">Estimated delivery:</span> {estimate.between.replace(" and ", " to ")}
+          <span className="block text-ink-soft">
+            {speed ? `${speed}, ` : ""}about {estimate.min} to {estimate.max} business days from your order, printing included.
+          </span>
+        </p>
+      ) : null}
 
       {!needsAttention && !preparingMemories && order.status !== "pending_payment" && (
         <ol className="mt-8 space-y-1">

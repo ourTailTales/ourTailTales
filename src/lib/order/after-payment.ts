@@ -1,4 +1,7 @@
 import { sendOrderConfirmationEmail } from "@/lib/email/send";
+import { SHIPPING_LEVEL_LABELS } from "@/lib/lulu/client";
+import { deliveryEstimate } from "@/lib/order/delivery-estimate";
+import { readOrderShipping } from "@/lib/order/shipping";
 import { alertOps } from "@/lib/ops/alert";
 import { isMissingColumnError } from "@/lib/supabase/missing-column";
 import { booksAfterCredit } from "@/lib/order/amount";
@@ -22,13 +25,21 @@ export async function confirmByEmail(orderId: string): Promise<void> {
     const { data: order, error } = await supabaseAdmin()
       .from("orders")
       .select(
-        "id, email, pet_name, book_price, credit_price, quantity, shipping_price, tax_price, video_memory_total_cents",
+        "id, email, pet_name, book_price, credit_price, quantity, shipping_price, tax_price, video_memory_total_cents, paid_at",
       )
       .eq("id", orderId)
       .maybeSingle();
 
     if (error) throw new Error(error.message);
     if (!order?.email) return;
+
+    // When it should arrive, from the speed chosen and the moment it was
+    // paid for. Left out, not guessed, if either cannot be read.
+    const shipping = await readOrderShipping(order.id).catch(() => null);
+    const estimate = deliveryEstimate(shipping?.level, new Date(order.paid_at ?? Date.now()));
+    const arrives = estimate
+      ? { speed: SHIPPING_LEVEL_LABELS[shipping?.level ?? ""] ?? "standard delivery", between: estimate.between }
+      : null;
 
     const total =
       booksAfterCredit({
@@ -45,6 +56,7 @@ export async function confirmByEmail(orderId: string): Promise<void> {
       petName: order.pet_name ?? "",
       orderId: order.id,
       copies: Number(order.quantity ?? 1),
+      arrives,
       total: new Intl.NumberFormat("en-US", {
         style: "currency",
         currency: "USD",

@@ -13,12 +13,18 @@ export function OrderSummary({
   order,
   shippingPrice,
   taxMayApply = false,
+  delivery = null,
 }: {
   order: OrderView;
   /** Null until a delivery speed has been chosen. */
   shippingPrice: number | null;
   /** Whether sales tax may be added once delivery is chosen. */
   taxMayApply?: boolean;
+  /**
+   * When the book should arrive on the speed chosen: its name and the
+   * window, "Dec 14 – Dec 17" (`lib/order/delivery-estimate`).
+   */
+  delivery?: { speed: string; window: string } | null;
 }) {
   // Tax is locked with the shipping price, so it only counts once that is.
   const taxPrice = shippingPrice === null ? 0 : order.taxPrice;
@@ -90,9 +96,12 @@ export function OrderSummary({
           />
         ) : null}
         <Row
-          label="Shipping"
+          label={delivery ? `Shipping · ${delivery.speed}` : "Shipping"}
           value={shippingPrice === null ? "Calculated next" : formatUsd(shippingPrice)}
         />
+        {delivery && shippingPrice !== null ? (
+          <Row label={`Arrives about ${delivery.window}`} indented />
+        ) : null}
         {taxPrice > 0 ? (
           <Row label="Sales tax" value={formatUsd(taxPrice)} />
         ) : taxMayApply && shippingPrice === null ? (
@@ -106,8 +115,9 @@ export function OrderSummary({
         />
       </dl>
       <p className="mt-4 text-xs leading-5 text-ink-faint">
-        Printed and bound to order. If it arrives damaged or misprinted, tell
-        us within 30 days of delivery and we reprint it free.
+        Printed and bound to order{delivery ? ", and the date includes the printing" : ""}. If it
+        arrives damaged or misprinted, tell us within 30 days of delivery and we
+        reprint it free.
       </p>
     </aside>
   );

@@ -132,6 +132,23 @@ describe("orderConfirmationEmailHtml", () => {
     expect(html).not.toContain("being sent to print");
   });
 
+  it("says when it should arrive, on the speed chosen", () => {
+    const dated = orderConfirmationEmailHtml({
+      petName: "Bailey",
+      orderId: "order-1",
+      total: "$58.18",
+      orderUrl: "https://ourtailtales.com/order/order-1?t=abc",
+      arrives: { speed: "Economy mail", between: "Monday, December 14 and Thursday, December 17" },
+    });
+    expect(dated).toContain(
+      "With economy mail, printing included, it should reach you between Monday, December 14 and Thursday, December 17. We will email you again when it ships, with tracking.",
+    );
+    expect(dated).toContain("Estimated delivery");
+    expect(dated).toContain("Monday, December 14 to Thursday, December 17");
+    // Without a speed it says only what is certain.
+    expect(html).not.toContain("Estimated delivery");
+  });
+
   it("states the reprint promise with its limit and where to write", () => {
     expect(html).toContain(
       "If the book arrives damaged or misprinted, email hello@ourtailtales.com within 30 days of delivery with a photo and we will reprint it free.",

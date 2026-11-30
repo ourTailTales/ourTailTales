@@ -98,6 +98,7 @@ export async function sendOrderConfirmationEmail(args: {
   orderId: string;
   total: string;
   copies?: number;
+  arrives?: { speed: string; between: string } | null;
 }): Promise<SendResult> {
   return send({
     to: args.to,
@@ -108,6 +109,7 @@ export async function sendOrderConfirmationEmail(args: {
       total: args.total,
       copies: args.copies ?? 1,
       orderUrl: orderPageUrl(args.orderId),
+      arrives: args.arrives ?? null,
     }),
   });
 }
