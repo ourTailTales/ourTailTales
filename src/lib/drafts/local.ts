@@ -87,8 +87,9 @@ type StoredPhotoFile = {
   key: string;
   draftKey: string;
   id: string;
-  file: File;
-  thumbBlob: Blob;
+  /** Bytes when this browser would not store the file itself (`StoredBytes`). */
+  file: File | StoredBytes;
+  thumbBlob: Blob | StoredBytes;
 };
 
 function photoFileKey(draftKey: string, photoId: string): string {
@@ -98,11 +99,11 @@ function photoFileKey(draftKey: string, photoId: string): string {
 type StoredVideo = {
   id: string;
   fileName: string;
-  file: File;
-  posterBlob: Blob;
+  file: File | StoredBytes;
+  posterBlob: Blob | StoredBytes;
 };
 
-type StoredCustomCover = CustomCoverMeta & { file: File };
+type StoredCustomCover = CustomCoverMeta & { file: File | StoredBytes };
 
 type StoredDraft = {
   /** `keyForBook(localDraftId)`, or an address key on a record not yet moved across. */
@@ -134,7 +135,7 @@ type StoredDraft = {
   photos: StoredPhoto[];
   videos: StoredVideo[];
   customCover?: StoredCustomCover;
-  previewPdf?: Blob;
+  previewPdf?: Blob | StoredBytes;
   /** The book as generated, so "reset to original" survives a reload. */
   originalBook?: BookSnapshot;
   /**
@@ -470,9 +471,148 @@ function committed(transaction: IDBTransaction): Promise<void> {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () =>
       reject(transaction.error ?? new Error("Local draft storage is full."));
-    transaction.onerror = () =>
-      reject(transaction.error ?? new Error("Local draft storage failed."));
+    // The request that failed is the one that knows why. `transaction.error`
+    // is still empty while its error event is passing through here, so
+    // reading only that reported every refusal as the same generic line and
+    // hid what Safari was actually saying.
+    transaction.onerror = (event?: Event) =>
+      reject(
+        (event?.target as IDBRequest | null | undefined)?.error ??
+          transaction.error ??
+          new Error("Local draft storage failed."),
+      );
   });
+}
+
+/**
+ * A file's bytes, for a browser whose IndexedDB will not take a Blob.
+ *
+ * Safari in a Private Browsing tab refuses every Blob and File put into
+ * IndexedDB ("UnknownError: Error preparing Blob/File data to be stored in
+ * object store", WebKit bug 268037). The photographs are written in the same
+ * transaction as the book, so one refused photograph meant not one save ever
+ * landed: every edit came up "Not saved", the book could not be saved to an
+ * account ("no local draft to save"), and it was gone when the tab closed.
+ * An ArrayBuffer is kept inside the record itself, which that browser takes.
+ */
+type StoredBytes = {
+  bytes: ArrayBuffer;
+  type: string;
+  /** Present when it was a File, so it comes back as one. */
+  name?: string;
+  lastModified?: number;
+};
+
+/** Set once this browser has refused a Blob: every save after writes bytes instead. */
+let blobsRefused = false;
+
+/** Whether a failed write was the browser refusing Blob or File data, rather than anything else. */
+function refusesBlobs(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  return (
+    (name === "UnknownError" || name === "DataCloneError") &&
+    /blob|file/i.test(String(message ?? ""))
+  );
+}
+
+function isStoredBytes(value: unknown): value is StoredBytes {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.prototype.toString.call((value as { bytes?: unknown }).bytes) ===
+      "[object ArrayBuffer]"
+  );
+}
+
+/**
+ * The book's own files — preview PDF, video clips, custom cover — are written
+ * again with every save, so in bytes mode each is read once and the bytes
+ * reused. Photographs are not kept here: each is written once and never
+ * again, and holding a copy of every one for the life of the tab is memory a
+ * phone does not have.
+ */
+const recordBytes = new WeakMap<Blob, StoredBytes>();
+
+async function bytesOf(blob: Blob, keep = false): Promise<StoredBytes> {
+  const cached = recordBytes.get(blob);
+  if (cached) return cached;
+  const stored: StoredBytes = {
+    bytes: await blob.arrayBuffer(),
+    type: blob.type,
+    ...(typeof File !== "undefined" && blob instanceof File
+      ? { name: blob.name, lastModified: blob.lastModified }
+      : {}),
+  };
+  if (keep) recordBytes.set(blob, stored);
+  return stored;
+}
+
+/** A stored Blob, or stored bytes made into one again. */
+function blobFrom(value: Blob | StoredBytes): Blob {
+  return isStoredBytes(value) ? new Blob([value.bytes], { type: value.type }) : value;
+}
+
+/** A stored File, or stored bytes made into one again under the name it had. */
+function fileFrom(value: File | Blob | StoredBytes, fallbackName: string): File {
+  if (!isStoredBytes(value)) {
+    return typeof File !== "undefined" && value instanceof File
+      ? value
+      : new File([value], fallbackName, { type: value.type });
+  }
+  return new File([value.bytes], value.name ?? fallbackName, {
+    type: value.type,
+    lastModified: value.lastModified,
+  });
+}
+
+/** How many photographs go to disk per transaction in bytes mode. */
+const BYTES_BATCH = 6;
+
+/**
+ * Bytes mode: the photographs not on disk yet, a few at a time, ahead of the
+ * book's record.
+ *
+ * Reading a file is not something an IndexedDB transaction can wait for — it
+ * commits underneath the wait — so the bytes are read first and written in
+ * small transactions of their own, which also keeps a large album from
+ * sitting in memory twice at once. A photograph that lands without its record
+ * is harmless: the next save finds it already on disk and the record names it.
+ */
+async function writePhotoBytes(
+  database: IDBDatabase,
+  photoKey: string,
+  inMemory: { metadata: { id: string }; file?: File; thumbBlob?: Blob }[],
+): Promise<void> {
+  const onDisk = new Set(
+    (await requestPromise(
+      database
+        .transaction(PHOTO_STORE, "readonly")
+        .objectStore(PHOTO_STORE)
+        .index(PHOTO_INDEX)
+        .getAllKeys(photoKey),
+    )) as string[],
+  );
+  const pending = inMemory.filter(
+    ({ metadata, file, thumbBlob }) =>
+      file && thumbBlob && !onDisk.has(photoFileKey(photoKey, metadata.id)),
+  );
+  for (let start = 0; start < pending.length; start += BYTES_BATCH) {
+    const rows = await Promise.all(
+      pending.slice(start, start + BYTES_BATCH).map(async ({ metadata, file, thumbBlob }) => ({
+        key: photoFileKey(photoKey, metadata.id),
+        draftKey: photoKey,
+        id: metadata.id,
+        file: await bytesOf(file!),
+        thumbBlob: await bytesOf(thumbBlob!),
+      })),
+    );
+    const transaction = database.transaction(PHOTO_STORE, "readwrite");
+    const done = committed(transaction);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+    for (const row of rows) photoStore.put(row satisfies StoredPhotoFile);
+    await done;
+  }
 }
 
 export async function persistLocalDraft(
@@ -502,7 +642,7 @@ export async function persistLocalDraft(
     };
   });
 
-  const videos: StoredVideo[] = [];
+  const videos: (StoredVideo & { file: File; posterBlob: Blob })[] = [];
   for (const video of state.albumVideos) {
     const stored = getStoredVideoPreview(video.id);
     if (!stored) continue;
@@ -515,7 +655,7 @@ export async function persistLocalDraft(
   }
 
   const customCoverFile = state.customCover ? getCustomCoverFile() : null;
-  const customCover: StoredCustomCover | undefined =
+  const customCover: (StoredCustomCover & { file: File }) | undefined =
     state.customCover && customCoverFile
       ? { ...state.customCover, file: customCoverFile }
       : undefined;
@@ -544,90 +684,129 @@ export async function persistLocalDraft(
   const photoKey = activePhotoKey ?? key;
   const legacyKey = activeLegacyKey;
   if (previewPdf) activePreviewPdf = previewPdf;
-  const draft: StoredDraft = {
-    key,
-    version: VERSION,
-    localDraftId,
-    emailKey,
-    photoKey,
-    savedAt: Date.now(),
-    funnelState: state.funnelState === "editing" ? "editing" : "album_ready",
-    progress: { ...state.progress, phase: "done" },
-    meta: state.meta,
-    chapterCount: state.chapterCount,
-    chapters: state.chapters,
-    pages: state.pages,
-    leadEmail: state.leadEmail,
-    photos: [],
-    videos,
-    customCover,
-    previewPdf: previewPdf ?? activePreviewPdf ?? undefined,
-    originalBook: state.originalBook ?? undefined,
-    bookExpiresAt: state.bookExpiresAt?.toISOString() ?? null,
-    bookUrl: state.bookUrl,
-    claimedAt: state.claimedAt,
-  };
+  const bookPdf = previewPdf ?? activePreviewPdf ?? undefined;
 
-  let missingPhotos = 0;
+  /**
+   * One attempt at the save, returning how many photographs it had to leave
+   * out. `asBytes` is the Private Browsing way (see `StoredBytes`): the book's
+   * own files go in as their bytes, and the photographs are written ahead of
+   * the record by `writePhotoBytes`.
+   */
+  const write = async (asBytes: boolean): Promise<number> => {
+    const draft: StoredDraft = {
+      key,
+      version: VERSION,
+      localDraftId,
+      emailKey,
+      photoKey,
+      savedAt: Date.now(),
+      funnelState: state.funnelState === "editing" ? "editing" : "album_ready",
+      progress: { ...state.progress, phase: "done" },
+      meta: state.meta,
+      chapterCount: state.chapterCount,
+      chapters: state.chapters,
+      pages: state.pages,
+      leadEmail: state.leadEmail,
+      photos: [],
+      videos: asBytes
+        ? await Promise.all(
+            videos.map(async (video) => ({
+              ...video,
+              file: await bytesOf(video.file, true),
+              posterBlob: await bytesOf(video.posterBlob, true),
+            })),
+          )
+        : videos,
+      customCover:
+        asBytes && customCover
+          ? { ...customCover, file: await bytesOf(customCover.file, true) }
+          : customCover,
+      previewPdf: asBytes && bookPdf ? await bytesOf(bookPdf, true) : bookPdf,
+      originalBook: state.originalBook ?? undefined,
+      bookExpiresAt: state.bookExpiresAt?.toISOString() ?? null,
+      bookUrl: state.bookUrl,
+      claimedAt: state.claimedAt,
+    };
 
-  await withDatabase(async (database) => {
-    // One transaction over both stores: the record and the files it names
-    // land together or not at all.
-    const transaction = database.transaction([STORE, PHOTO_STORE], "readwrite");
-    const done = committed(transaction);
-    const objectStore = transaction.objectStore(STORE);
-    const photoStore = transaction.objectStore(PHOTO_STORE);
+    let missingPhotos = 0;
 
-    // Asked of the disk each time, not remembered: keys only, so it is cheap,
-    // and it cannot drift from what is really there. Only this book's: the
-    // photographs of every other book stay exactly where they are.
-    const onDisk = new Set(
-      (await requestPromise(
-        photoStore.index(PHOTO_INDEX).getAllKeys(photoKey),
-      )) as string[],
-    );
+    await withDatabase(async (database) => {
+      if (asBytes) await writePhotoBytes(database, photoKey, inMemory);
 
-    const wanted = new Set<string>();
-    for (const { metadata, file, thumbBlob } of inMemory) {
-      const fileKey = photoFileKey(photoKey, metadata.id);
-      if (onDisk.has(fileKey)) {
-        // Already written, and a photograph does not change. This is the
-        // whole saving: nothing is rewritten for an edit to the book.
+      // One transaction over both stores: the record and the files it names
+      // land together or not at all. (In bytes mode the photographs are
+      // already down, and this only names them.)
+      const transaction = database.transaction([STORE, PHOTO_STORE], "readwrite");
+      const done = committed(transaction);
+      const objectStore = transaction.objectStore(STORE);
+      const photoStore = transaction.objectStore(PHOTO_STORE);
+
+      // Asked of the disk each time, not remembered: keys only, so it is cheap,
+      // and it cannot drift from what is really there. Only this book's: the
+      // photographs of every other book stay exactly where they are.
+      const onDisk = new Set(
+        (await requestPromise(
+          photoStore.index(PHOTO_INDEX).getAllKeys(photoKey),
+        )) as string[],
+      );
+
+      const wanted = new Set<string>();
+      for (const { metadata, file, thumbBlob } of inMemory) {
+        const fileKey = photoFileKey(photoKey, metadata.id);
+        if (onDisk.has(fileKey)) {
+          // Already written, and a photograph does not change. This is the
+          // whole saving: nothing is rewritten for an edit to the book.
+          wanted.add(fileKey);
+          draft.photos.push(metadata);
+          continue;
+        }
+        // Counted rather than passed over in silence. The chapters and pages
+        // still name this photo, so a record saved without it restores a book
+        // with a hole in it and a PDF that cannot resolve what it points at.
+        // In bytes mode everything that could be written already was.
+        if (!file || !thumbBlob || asBytes) {
+          missingPhotos += 1;
+          continue;
+        }
+        photoStore.put({
+          key: fileKey,
+          draftKey: photoKey,
+          id: metadata.id,
+          file,
+          thumbBlob,
+        } satisfies StoredPhotoFile);
         wanted.add(fileKey);
         draft.photos.push(metadata);
-        continue;
       }
-      // Counted rather than passed over in silence. The chapters and pages
-      // still name this photo, so a record saved without it restores a book
-      // with a hole in it and a PDF that cannot resolve what it points at.
-      if (!file || !thumbBlob) {
-        missingPhotos += 1;
-        continue;
+
+      // A photograph taken out of the album is taken off the disk.
+      for (const fileKey of onDisk) {
+        if (!wanted.has(fileKey)) photoStore.delete(fileKey);
       }
-      photoStore.put({
-        key: fileKey,
-        draftKey: photoKey,
-        id: metadata.id,
-        file,
-        thumbBlob,
-      } satisfies StoredPhotoFile);
-      wanted.add(fileKey);
-      draft.photos.push(metadata);
-    }
 
-    // A photograph taken out of the album is taken off the disk.
-    for (const fileKey of onDisk) {
-      if (!wanted.has(fileKey)) photoStore.delete(fileKey);
-    }
+      objectStore.put(draft);
 
-    objectStore.put(draft);
+      // The same book's record under its old address key, when it could not be
+      // moved across on the way in. Same id, same book: it is this record now.
+      if (legacyKey && legacyKey !== key) objectStore.delete(legacyKey);
 
-    // The same book's record under its old address key, when it could not be
-    // moved across on the way in. Same id, same book: it is this record now.
-    if (legacyKey && legacyKey !== key) objectStore.delete(legacyKey);
+      await done;
+    });
 
-    await done;
-  });
+    return missingPhotos;
+  };
+
+  let missingPhotos: number;
+  try {
+    missingPhotos = await write(blobsRefused);
+  } catch (error) {
+    if (blobsRefused || !refusesBlobs(error)) throw error;
+    // Safari's Private Browsing: the same save again as bytes, and every
+    // save after it. Nothing of the refused attempt landed — it was one
+    // transaction — so this is a clean second try, not a repair.
+    blobsRefused = true;
+    missingPhotos = await write(true);
+  }
 
   setActive(localDraftId);
   activePhotoKey = photoKey;
@@ -782,7 +961,9 @@ async function readBook(
   setActive(stored.localDraftId);
   activePhotoKey = stored.photoKey ?? stored.key;
   activeLegacyKey = stillUnderAddress ? stored.key : null;
-  activePreviewPdf = stored.previewPdf ?? null;
+  // Bytes, when it was saved in a Private Browsing tab (`StoredBytes`).
+  const storedPdf = stored.previewPdf ? blobFrom(stored.previewPdf) : undefined;
+  activePreviewPdf = storedPdf ?? null;
   // Nothing has been changed yet, so nothing is asked of the browser; but a
   // book that is coming back is one worth keeping.
   if (stored.chapters.length > 0) askToKeepStorage();
@@ -799,19 +980,27 @@ async function readBook(
     if (!file || !thumbBlob) continue;
     photos.push({
       ...metadata,
-      thumbUrl: assetStore.putAsset(metadata.id, file, thumbBlob),
+      thumbUrl: assetStore.putAsset(
+        metadata.id,
+        fileFrom(file, metadata.fileName),
+        blobFrom(thumbBlob),
+      ),
     });
   }
   const albumVideos = stored.videos.map((video) => ({
     id: video.id,
     fileName: video.fileName,
-    ...restoreVideoPreview(video.id, video.file, video.posterBlob),
+    ...restoreVideoPreview(
+      video.id,
+      fileFrom(video.file, video.fileName),
+      blobFrom(video.posterBlob),
+    ),
   }));
 
   let customCover: CustomCoverMeta | null = null;
   if (stored.customCover) {
     const { file, ...meta } = stored.customCover;
-    setCustomCoverFile(file);
+    setCustomCoverFile(fileFrom(file, "custom-cover"));
     customCover = meta;
   } else {
     clearCustomCoverFile();
@@ -863,7 +1052,7 @@ async function readBook(
     photos,
     albumVideos,
     customCover,
-    previewPdf: stored.previewPdf,
+    previewPdf: storedPdf,
     originalBook: stored.originalBook ?? null,
     bookExpiresAt: stored.bookExpiresAt ?? null,
     bookUrl: stored.bookUrl ?? null,

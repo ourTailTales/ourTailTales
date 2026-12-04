@@ -446,3 +446,79 @@ describe("the owner's page edits", () => {
     });
   });
 });
+
+describe("a browser that will not store files (Safari's Private Browsing)", () => {
+  const ids = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"];
+
+  it("saves the book anyway, and a reload brings back every photograph as it was", async () => {
+    idb.refuseBlobs();
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    const pdf = new Blob(["%PDF preview"], { type: "application/pdf" });
+
+    const saved = await tab.local.persistLocalDraft(
+      book(tab, { petName: "Rex", email: "owner@example.com", photoIds: ids }),
+      pdf,
+    );
+
+    expect(saved?.localDraftId).toBeTruthy();
+    expect(saved?.missingPhotos).toBe(0);
+    expect(idb.rows("drafts")).toHaveLength(1);
+    expect(idb.rows("photos").map((row) => row.id).sort()).toEqual(ids);
+
+    const again = await openTab();
+    const restored = await again.local.restoreLocalDraft("owner@example.com");
+    expect(restored?.meta.petName).toBe("Rex");
+    expect(restored?.missingPhotos).toBe(0);
+    expect(restored?.photos.map((entry) => entry.id).sort()).toEqual(ids);
+    const file = again.assets.getFile("p3")!;
+    expect(file).toBeInstanceOf(File);
+    expect(file.name).toBe("p3.jpg");
+    expect(file.type).toBe("image/jpeg");
+    expect(await file.text()).toBe("original p3");
+    expect(await again.assets.getThumbBlob("p3")!.text()).toBe("thumb p3");
+    expect(await restored!.previewPdf!.text()).toBe("%PDF preview");
+    expect(await again.local.getLocalPreviewPdf()!.text()).toBe("%PDF preview");
+  });
+
+  it("keeps saving every edit after the first refusal", async () => {
+    idb.refuseBlobs();
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    const state = book(tab, { petName: "Rex", email: "owner@example.com", photoIds: ids.slice(0, 2) });
+    const first = await tab.local.persistLocalDraft(state);
+
+    const edited = await tab.local.persistLocalDraft({
+      ...state,
+      meta: { ...state.meta, petName: "Rexy" },
+      localDraftId: first!.localDraftId,
+    } as OurTailTalesStore);
+
+    expect(edited?.localDraftId).toBe(first?.localDraftId);
+    const records = idb.rows("drafts");
+    expect(records).toHaveLength(1);
+    expect((records[0]!.meta as { petName: string }).petName).toBe("Rexy");
+    expect(idb.rows("photos")).toHaveLength(2);
+  });
+
+  it("still stores the files themselves in a browser that takes them", async () => {
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    await tab.local.persistLocalDraft(
+      book(tab, { petName: "Rex", email: "owner@example.com", photoIds: ["p1"] }),
+    );
+    expect(idb.rows("photos")[0]!.file).toBeInstanceOf(File);
+  });
+
+  it("still fails, and says so, when the refusal is about something else", async () => {
+    const tab = await openTab();
+    await tab.local.restoreLocalDraft(null);
+    idb.failNextWrites(10);
+    await expect(
+      tab.local.persistLocalDraft(
+        book(tab, { petName: "Rex", email: "owner@example.com", photoIds: ["p1"] }),
+      ),
+    ).rejects.toThrow();
+    expect(idb.rows("drafts")).toHaveLength(0);
+  });
+});

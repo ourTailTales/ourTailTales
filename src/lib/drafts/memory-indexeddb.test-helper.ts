@@ -32,7 +32,7 @@ class FakeRequest<T> {
 class FakeTransaction {
   oncomplete: (() => void) | null = null;
   onabort: (() => void) | null = null;
-  onerror: (() => void) | null = null;
+  onerror: ((event: { target: FakeRequest<unknown> }) => void) | null = null;
   error: Error | null = null;
   private pending = 0;
   private finished = false;
@@ -42,7 +42,9 @@ class FakeTransaction {
     private readonly database: Database,
     names: string[],
     private readonly mode: IDBTransactionMode,
-    private readonly failWith: Error | null,
+    private failWith: Error | null,
+    /** Values this browser will not store (see `refuseBlobs`). */
+    readonly refuses: ((value: unknown) => boolean) | null = null,
   ) {
     // Writes go to a copy, which replaces the real thing only on commit.
     this.working = new Map(
@@ -74,8 +76,12 @@ class FakeTransaction {
         request.result = work();
         request.onsuccess?.();
       } catch (error) {
+        // As a browser does: the request hears of it, the error passes up to
+        // the transaction, and the transaction aborts — nothing it wrote lands.
         request.error = error as Error;
         request.onerror?.();
+        this.onerror?.({ target: request as FakeRequest<unknown> });
+        this.failWith ??= error as Error;
       }
       this.scheduleCommit();
     }, 0);
@@ -123,6 +129,12 @@ class FakeObjectStore {
     this.transaction.write();
     const key = String(value[this.store.keyPath]);
     return this.transaction.request(() => {
+      if (this.transaction.refuses?.(value)) {
+        throw Object.assign(
+          new Error("Error preparing Blob/File data to be stored in object store"),
+          { name: "UnknownError" },
+        );
+      }
       this.store.rows.set(key, { ...value });
       return key;
     });
@@ -164,11 +176,26 @@ export type MemoryIndexedDb = {
   seed: (store: string, row: Row) => void;
   /** Makes the next `count` read-write transactions abort, as a full disk does. */
   failNextWrites: (count: number) => void;
+  /**
+   * From now on, refuses any value holding a Blob or File, as Safari does in
+   * a Private Browsing tab (WebKit bug 268037).
+   */
+  refuseBlobs: () => void;
 };
+
+/** Whether a value holds a Blob anywhere inside it. */
+function holdsBlob(value: unknown, depth = 0): boolean {
+  if (value instanceof Blob) return true;
+  if (depth > 4 || !value || typeof value !== "object") return false;
+  if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") return false;
+  const children = Array.isArray(value) ? value : Object.values(value);
+  return children.some((child) => holdsBlob(child, depth + 1));
+}
 
 export function memoryIndexedDb(): MemoryIndexedDb {
   const databases = new Map<string, Database>();
   let failures = 0;
+  let refusing = false;
 
   const connection = (database: Database) => ({
     get objectStoreNames() {
@@ -190,7 +217,7 @@ export function memoryIndexedDb(): MemoryIndexedDb {
         failures -= 1;
         failWith = new Error("QuotaExceededError");
       }
-      return new FakeTransaction(database, list, mode, failWith);
+      return new FakeTransaction(database, list, mode, failWith, refusing ? holdsBlob : null);
     },
     close() {},
   });
@@ -228,6 +255,9 @@ export function memoryIndexedDb(): MemoryIndexedDb {
     },
     failNextWrites: (count) => {
       failures = count;
+    },
+    refuseBlobs: () => {
+      refusing = true;
     },
   };
 }
